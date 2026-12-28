@@ -26,6 +26,7 @@ restaura tudo ao final, mesmo em falha.
 ```
 
 Opções da verificação: `--wait-battery 300` (espera desconectar o carregador),
+`--d3cold-wait 45` (espera o D3cold inicial no boot),
 `--window 12` (janela sem wake após cada ação), `--return-timeout 35` (tempo
 máximo para voltar a `D3cold` estável após um wake), `--no-direct-cardwire`
 (pula o diagnóstico `cardwire set integrated` direto).

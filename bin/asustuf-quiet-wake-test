@@ -1381,6 +1381,12 @@ def run_self_test() -> int:
               "[ 1.1] PshareStatus",
               "[ 1.2] unrelated line",
           ])) == 2)
+    parsed = build_arg_parser().parse_args([])
+    needed = ("reboot", "abort", "status", "self_test", "wait_battery", "d3cold_wait",
+              "window", "return_timeout", "no_direct_cardwire")
+    check("argparse cobre todos os atributos usados pelo fluxo herdado (inc. d3cold_wait)",
+          all(hasattr(parsed, k) for k in needed),
+          f"faltando={[k for k in needed if not hasattr(parsed, k)]}")
 
     # integração estática com os scripts existentes
     check("helper compilado presente", HELPER.is_file() and os.access(HELPER, os.X_OK), str(HELPER))
@@ -1414,7 +1420,7 @@ def ensure_root(argv: list[str]) -> None:
     os.execvp("sudo", cmd)
 
 
-def main() -> int:
+def build_arg_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--reboot", action="store_true", help="no setup, reinicia automaticamente após armar")
     ap.add_argument("--abort", action="store_true", help="desarma/restaura o snapshot sem reiniciar/verificar")
@@ -1422,13 +1428,19 @@ def main() -> int:
     ap.add_argument("--self-test", action="store_true", help="executa testes internos sem tocar no hardware e sai")
     ap.add_argument("--wait-battery", type=float, default=300.0,
                     help="segundos aguardando o carregador ser desconectado (padrão 300)")
+    ap.add_argument("--d3cold-wait", type=float, default=eco.D3COLD_TIMEOUT_S,
+                    help=f"segundos aguardando D3cold no boot (padrão {eco.D3COLD_TIMEOUT_S})")
     ap.add_argument("--window", type=float, default=12.0,
                     help="janela de observação sem wake, em segundos (padrão 12)")
     ap.add_argument("--return-timeout", type=float, default=35.0,
                     help="tempo máximo aguardando retorno a D3cold estável após wake (padrão 35)")
     ap.add_argument("--no-direct-cardwire", action="store_true",
                     help="não executa o diagnóstico cardwire set integrated direto")
-    args = ap.parse_args()
+    return ap
+
+
+def main() -> int:
+    args = build_arg_parser().parse_args()
 
     if args.self_test:
         return run_self_test()
