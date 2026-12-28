@@ -1779,6 +1779,19 @@ class FinalHardwareTest(eco.EcoBootTest):
             "nvidia": last.get("nvidia_text") or "",
         }
 
+    def _reapply_mode_brightness(self, mode: str) -> dict:
+        """Reaplica o brilho salvo do modo depois que KWin/PowerDevil estabiliza.
+
+        O KWin/PowerDevil reaplica o brilho do output novo (eDP-2/eDP-1) no
+        hotplug, sobrescrevendo o valor aplicado dentro do mux-switch. Espera
+        o backend assentar e reaplica o alvo do modo (duas vezes, com folga).
+        """
+        time.sleep(1.0)
+        r1 = self._brightness_cmd(["target", mode, "--apply", "--json"], timeout=20)
+        time.sleep(0.6)
+        r2 = self._brightness_cmd(["target", mode, "--apply", "--json"], timeout=20)
+        return {"first": r1, "second": r2}
+
     def _record_mux_brightness(self, cycle: int, mode: str, parsed: dict, igpu_pct: int, dgpu_pct: int):
         log_ok = bool(parsed.get("has_brightness_por_modo") and parsed.get("has_bruto_ec"))
         line_txt = parsed.get("brightness_por_modo_line") or parsed.get("bruto_ec_line") or ""
@@ -1884,6 +1897,7 @@ class FinalHardwareTest(eco.EcoBootTest):
             )
             return False
 
+        self._reapply_mode_brightness("dgpu")
         self._record_mux_brightness(cycle, "dgpu", parsed, igpu_pct, dgpu_pct)
 
         self.check_gamevisual_dgpu(cycle)
@@ -1924,6 +1938,7 @@ class FinalHardwareTest(eco.EcoBootTest):
             )
             return False
 
+        self._reapply_mode_brightness("igpu")
         self._record_mux_brightness(cycle, "igpu", parsed2, igpu_pct, dgpu_pct)
         time.sleep(1.5)
         kpids2 = eco.find_kwin_pids(self.uid)

@@ -107,14 +107,40 @@ fn mux_switch(root: &Path, target: &str) -> Value {
         )
     };
     let logtext = fs::read_to_string(&logf).unwrap_or_default();
-    let panel = panel_mux_state();
+    // O KWin/PowerDevil reaplica o brilho do output novo (eDP-2/eDP-1) alguns
+    // instantes depois do hotplug, sobrescrevendo o valor do modo aplicado
+    // dentro do script. Reaplica o brilho salvo do modo de destino depois que
+    // o KWin/kscreen estabiliza, para manter os dois níveis (igpu/dgpu).
+    let panel_after = panel_mux_state();
     let expected = if target == "dgpu" { "dgpu" } else { "igpu" };
+    let mut brightness_reapply = Value::Null;
+    if rc == 0 && panel_after == expected {
+        let btool = root.join("bin/asustuf-brightness");
+        if btool.is_file() {
+            thread::sleep(Duration::from_millis(1300));
+            let (brc1, bout1, berr1) = cmd_output(
+                btool.to_str().unwrap_or(""),
+                &["target", target, "--apply", "--json"],
+            );
+            thread::sleep(Duration::from_millis(700));
+            let (brc2, bout2, _berr2) = cmd_output(
+                btool.to_str().unwrap_or(""),
+                &["target", target, "--apply", "--json"],
+            );
+            brightness_reapply = json!({
+                "first": {"rc": brc1, "out": bout1.trim(), "err": berr1.trim()},
+                "second": {"rc": brc2, "out": bout2.trim()},
+            });
+        }
+    }
+    let panel = panel_mux_state();
     json!({
         "ok": rc == 0 && panel == expected,
         "rc": rc,
         "target": target,
         "panel_mux_after": panel,
         "panel_expected": expected,
+        "brightness_reapply": brightness_reapply,
         "log": logf_s,
         "log_tail": tail(&logtext, 60),
         "stdout": out.trim(),

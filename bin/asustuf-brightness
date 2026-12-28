@@ -215,7 +215,7 @@ def cmd_record(state_path: Path, mode: str, as_json: bool) -> int:
     return 0
 
 
-def cmd_target(state_path: Path, mode: str, fallback: int | None, as_json: bool) -> int:
+def cmd_target(state_path: Path, mode: str, fallback: int | None, as_json: bool, apply: bool = False) -> int:
     mode = valid_mode(mode)
     raw_after = current_pct()
     st = load_state(state_path)
@@ -241,14 +241,16 @@ def cmd_target(state_path: Path, mode: str, fallback: int | None, as_json: bool)
             if as_json:
                 print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False))
             return 1
-    out = {"ok": True, "mode": mode, "raw_after_pct": raw_after, "chosen_pct": chosen,
-           "source": source, "saved": saved, "modes": st.get("modes", {})}
+    applied = write_pct(chosen) if apply else []
+    out = {"ok": (not apply) or any(a["ok"] for a in applied),
+           "mode": mode, "raw_after_pct": raw_after, "chosen_pct": chosen,
+           "source": source, "saved": saved, "applied": applied, "modes": st.get("modes", {})}
     if as_json:
         print(json.dumps(out, ensure_ascii=False, indent=2))
     else:
         # formato simples para o shell do mux-switch: "<bruto> <escolhido> <origem>"
         print(f"{raw_after if raw_after is not None else '?'} {chosen} {source}")
-    return 0
+    return 0 if out["ok"] else 1
 
 
 def cmd_set(state_path: Path, mode: str, pct: int, apply: bool, as_json: bool) -> int:
@@ -366,6 +368,7 @@ def main() -> int:
     p = sub.add_parser("current"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("record"); p.add_argument("mode"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("target"); p.add_argument("mode"); p.add_argument("--fallback", default=None)
+    p.add_argument("--apply", action="store_true")
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("set"); p.add_argument("mode"); p.add_argument("pct"); p.add_argument("--apply", action="store_true")
     p.add_argument("--json", action="store_true")
@@ -386,7 +389,7 @@ def main() -> int:
         if args.cmd == "record":
             return cmd_record(st_path, args.mode, args.json)
         if args.cmd == "target":
-            return cmd_target(st_path, args.mode, args.fallback, args.json)
+            return cmd_target(st_path, args.mode, args.fallback, args.json, apply=args.apply)
         if args.cmd == "set":
             return cmd_set(st_path, args.mode, args.pct, args.apply, args.json)
         if args.cmd == "apply":
