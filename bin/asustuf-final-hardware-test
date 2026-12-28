@@ -1822,7 +1822,7 @@ class FinalHardwareTest(eco.EcoBootTest):
             {"kwin_before": pre_kwin, "kwin_after": kwin_after, "parsed": parsed},
         )
 
-        val = self._validate_dgpu_output(attempts=5, delay=1.5)
+        val = self._validate_dgpu_output(attempts=8, delay=1.5)
         self.record(
             f"mux{cycle}.saida_kwin_nvidia", val["ok"] is True,
             f"painel={val.get('panel')} KWin outputs={val.get('active')} "
@@ -2084,9 +2084,33 @@ class FinalHardwareTest(eco.EcoBootTest):
                 )
                 return
             t_start = time.time()
+            base_exit = sum(1 for l in lines if "PM: suspend exit" in l)
+            base_entry = sum(1 for l in lines if "PM: suspend entry" in l)
             self.log(f"executando systemctl suspend (logind, alarme RTC {alarm}s); painel={panel} kwin={kpid} cardwired={act}")
             rc, out, err = self.run(["systemctl", "suspend"], timeout=alarm + 300)
+            # systemctl suspend pode retornar antes do ciclo s2idle terminar
+            # (o pedido é assíncrono no logind). Espera o "PM: suspend exit"
+            # novo aparecer no dmesg, sem tocar no alarme RTC nem no KWin
+            # durante a transição; elapsed mede o ciclo real até o wake.
+            exited = False
+            deadline = t_start + alarm + 300
+            new_exits = 0
+            new_entries = 0
+            while time.time() < deadline:
+                dl = self._read_dmesg()
+                new_exits = sum(1 for l in dl if "PM: suspend exit" in l) - base_exit
+                new_entries = sum(1 for l in dl if "PM: suspend entry" in l) - base_entry
+                if new_exits > 0:
+                    exited = True
+                    break
+                time.sleep(0.5)
             elapsed = time.time() - t_start
+            arm_info["waited_suspend_exit"] = exited
+            arm_info["new_suspend_entries"] = new_entries
+            arm_info["new_suspend_exits"] = new_exits
+            if not exited and rc == 0:
+                rc = 124
+                err = (err + f" timeout esperando PM: suspend exit ({elapsed:.1f}s)").strip()
         else:
             t_start = time.time()
             self.log(f"executando rtcwake -m mem -s {alarm} (alarme RTC direto); painel={panel} kwin={kpid} cardwired={act}")

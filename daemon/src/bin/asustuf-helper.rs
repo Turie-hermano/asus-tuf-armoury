@@ -70,6 +70,8 @@ fn mux_switch(root: &Path, target: &str) -> Value {
     let unit = format!("asustuf-mux-h-{target}-{ts}-{}", std::process::id());
     let logf_s = logf.to_string_lossy().to_string();
     let script_s = script.to_string_lossy().to_string();
+    let brightness_tool = root.join("bin/asustuf-brightness");
+    let brightness_tool_s = brightness_tool.to_string_lossy().to_string();
     let unit_arg = format!("--unit={unit}");
     let systemd_ok = Path::new("/run/systemd/system").is_dir();
     let (rc, out, err) = if systemd_ok {
@@ -84,6 +86,7 @@ fn mux_switch(root: &Path, target: &str) -> Value {
                 "--setenv=ASUSTUF_MUX_OPT_IN=1",
                 &format!("--setenv=MUX_SELF={script_s}"),
                 &format!("--setenv=LOGF={logf_s}"),
+                &format!("--setenv=ASUSTUF_BRIGHTNESS_TOOL={brightness_tool_s}"),
                 "/bin/sh",
                 &script_s,
                 target,
@@ -99,6 +102,7 @@ fn mux_switch(root: &Path, target: &str) -> Value {
                 ("ASUSTUF_MUX_OPT_IN", "1"),
                 ("MUX_SELF", &script_s),
                 ("LOGF", &logf_s),
+                ("ASUSTUF_BRIGHTNESS_TOOL", &brightness_tool_s),
             ],
         )
     };
