@@ -1622,9 +1622,14 @@ class FinalHardwareTest(eco.EcoBootTest):
     # ------------------------------------------------------------------ GameVisual
     def apply_gv_mode(self, tag: str, mode: str, allow_fallback: bool = False) -> bool:
         self.user_run(["kscreen-doctor", "--dpms", "on"], timeout=15)
-        bas = self._baseline_brightness()
-        if bas:
-            eco.restore_brightness(bas)
+        # Respeita o brilho por modo: no dGPU mantém o valor salvo do modo
+        # dgpu (não restaura o basal da iGPU, que sobrescreveria 80% -> 11%).
+        if self.panel_current() == "dgpu":
+            self._brightness_cmd(["target", "dgpu", "--apply", "--json"], timeout=20)
+        else:
+            bas = self._baseline_brightness()
+            if bas:
+                eco.restore_brightness(bas)
         tradeoffs = ["preferEfficiency"] + (["preferAccuracy"] if allow_fallback else [])
         attempts = []
         for tradeoff in tradeoffs:
