@@ -45,6 +45,8 @@ O driver precisa estar compilado/instalado para as funções de MUX
 ./bin/asustuf-final-hardware-test --self-test  # valida o teste guiado AC+bateria
 ./bin/asustuf-final-hardware-test --plan       # roteiro A/B/C (tomada + bateria)
 ./bin/asustuf-final-hardware-test             # executa o teste final guiado (sudo/reboot)
+./bin/asustuf-quiet-wake-test --self-test     # valida o teste direcionado do wake do Quiet
+./bin/asustuf-quiet-wake-test                 # arma Eco/bateria (sudo/reboot); após o login roda de novo
 ```
 
 ## Conteúdo
@@ -56,7 +58,8 @@ O driver precisa estar compilado/instalado para as funções de MUX
 - `gamevisual/`: 10 perfis 3×256 (LUTs 1D medidas) + aplicação ICC/vcgt + KMS.
 - `bin/`: scripts de software (`asustuf-gamevisual`, `asustuf-brightness`,
   `asustuf-eco-boot`, `asustuf-battery-test`, `asustuf-night-lab`,
-  `asustuf-final-test`, `asustuf-final-hardware-test`, `asustuf-policy-daemon`,
+  `asustuf-final-test`, `asustuf-final-hardware-test`,
+  `asustuf-quiet-wake-test`, `asustuf-policy-daemon`,
   `asustuf-build-*`, `asustuf-control`).
 - `systemd/`: `asustufd.service` (usuário) e `asustuf-policy.service` (sistema,
   opt-in, instalada mas não habilitada).
@@ -64,6 +67,7 @@ O driver precisa estar compilado/instalado para as funções de MUX
 - `docs/`: [software.md](docs/software.md),
   [laboratorio-noturno.md](docs/laboratorio-noturno.md),
   [eco-boot.md](docs/eco-boot.md), [battery-test.md](docs/battery-test.md),
+  [quiet-wake-test.md](docs/quiet-wake-test.md),
   [brilho-por-modo.md](docs/brilho-por-modo.md), [final-test.md](docs/final-test.md),
   [final-hardware-test.md](docs/final-hardware-test.md),
   [pendencias-tecnicas.md](docs/pendencias-tecnicas.md) e

@@ -1,0 +1,1457 @@
+#!/usr/bin/env python3
+"""Teste direcionado do wake transitório da dGPU ao aplicar o perfil `Quiet`.
+
+Objetivo: isolar por que `asusctl profile set Quiet` (ou a política
+Optimized/bateria) acorda a dGPU de D3cold→D0 por ~22 s e gera
+`NVRM nvAssert PlatformRequestHandler/PshareStatus` mesmo com a dGPU bloqueada
+pelo cardwire, e validar uma mitigação por configuração do asusd.
+
+O teste só faz sentido em boot Eco (cardwired Integrated ANTES do display
+manager), com a dGPU em D3cold e na bateria (os valores de tuning do perfil
+Quiet em DC são diferentes dos de AC). O setup arma exatamente esse cenário
+(snapshot completo + drop-ins + cardwired Integrated persistido) e pede
+reboot; após o login, a verificação roda como root (pede sudo), mede D3cold/D0
+pelo daemon do cardwire, coleta dmesg/journal do asusd e restaura tudo.
+
+Fases da verificação (pós-reboot):
+  1. baseline D3cold sem ação (controle);
+  2. `asustuf-helper cardwire set integrated` já no modo (early-return) — não
+     deve acordar;
+  3. diagnóstico opcional `cardwire set integrated` direto;
+  4. `asusctl profile set Quiet` com `/etc/asusd/asusd.ron` original — mede o
+     wake conhecido, atributos alterados, NVRM assert e tempo de retorno;
+  5. escrita direta de `platform_profile` com asusd ativo e depois com asusd
+     parado — separa o efeito do kernel/ACPI do efeito do tuning do asusd;
+  6. isolamento dos atributos `asus-armoury` um a um (asusd parado):
+     `nv_temp_target`, `nv_dynamic_boost`, `ppt_pl1_spl`, `ppt_pl2_sppt`,
+     `panel_overdrive` (escreve um valor alternativo válido a partir de D3cold,
+     observa D0/NVRM assert e restaura o valor anterior);
+  7. mitigação por `/etc/asusd/asusd.ron` (com reload a quente via inotify):
+     variante 1 desabilita `dc_profile_tunings.Quiet.enabled`;
+     se ainda acordar, variante 2 também esvazia `armoury_settings` (remove o
+     restore de `PanelOverdrive` em troca de perfil). Para a variante que
+     passar, valida `profile set Quiet`, `asustuf-helper policy --execute`
+     (bateria) e a repetição idempotente de `policy --execute`, exigindo
+     0 transições D3cold→não-D3cold e 0 NVRM asserts em cada janela;
+  8. limpeza/restauração: asusd.ron, atributos asus-armoury, perfil de
+     plataforma, cardwire/drop-ins/serviço, nvidia-powerd, brilho e sessão.
+
+Uso (usuário normal; chama sudo quando necessário):
+  ./bin/asustuf-quiet-wake-test              # arma Eco/bateria e pede reboot
+  ./bin/asustuf-quiet-wake-test --reboot     # arma e reinicia automaticamente
+  ./bin/asustuf-quiet-wake-test              # após o login: mede, valida e restaura
+  ./bin/asustuf-quiet-wake-test --no-direct-cardwire  # pula o diagnóstico direto
+  ./bin/asustuf-quiet-wake-test --window 12 --return-timeout 35
+  ./bin/asustuf-quiet-wake-test --abort      # desarma/restaura sem verificar
+  ./bin/asustuf-quiet-wake-test --status
+  ./bin/asustuf-quiet-wake-test --self-test  # não precisa root/hardware
+
+Relatórios: /var/log/asustuf-lab/quiet-wake-<timestamp>/ e symlink
+/var/log/asustuf-lab/quiet-wake-latest.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import datetime as dt
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import sys
+import time
+import traceback
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LOG_ROOT = Path("/var/log/asustuf-lab")
+STATE_DIR = Path("/var/lib/asustuf-quiet-wake-test")
+STATE_FILE = STATE_DIR / "state.json"
+
+ATTRS_BASE = Path("/sys/class/firmware-attributes/asus-armoury/attributes")
+PLATFORM_PROFILE = Path("/sys/firmware/acpi/platform_profile")
+ASUSD_RON = Path("/etc/asusd/asusd.ron")
+ATTR_NAMES = ["nv_temp_target", "nv_dynamic_boost", "ppt_pl1_spl", "ppt_pl2_sppt", "panel_overdrive"]
+DEFAULT_ATTR_TARGETS = {
+    "nv_temp_target": "87",
+    "nv_dynamic_boost": "0",
+    "ppt_pl1_spl": "45",
+    "ppt_pl2_sppt": "60",
+    "panel_overdrive": "1",
+}
+NVRM_ASSERT_RE = re.compile(r"nvAssert|PlatformRequestHandler|PshareStatus", re.I)
+ASUSD_RELOAD_OK = "asusd.ron updated externally"
+ASUSD_RELOAD_FAIL_RE = re.compile(r"Failed to reload|New version failed|Could not set asusd config", re.I)
+
+# Reaproveita snapshot/Eco boot/persistência já validados.
+_loader = importlib.machinery.SourceFileLoader("asustuf_battery_test", str(ROOT / "bin/asustuf-battery-test"))
+_spec = importlib.util.spec_from_loader("asustuf_battery_test", _loader)
+bt = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(bt)
+eco = bt.eco
+HELPER = bt.HELPER
+
+
+def now_iso() -> str:
+    return dt.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+# ---------------------------------------------------------------------- pure helpers (self-test)
+def _find_matching(text: str, open_idx: int, open_ch: str, close_ch: str) -> int:
+    """Retorna o índice do delimitador que fecha `text[open_idx]`, ignorando strings."""
+    depth = 0
+    in_str = False
+    esc = False
+    for i in range(open_idx, len(text)):
+        c = text[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif c == "\\":
+                esc = True
+            elif c == '"':
+                in_str = False
+            continue
+        if c == '"':
+            in_str = True
+        elif c == open_ch:
+            depth += 1
+        elif c == close_ch:
+            depth -= 1
+            if depth == 0:
+                return i
+    return -1
+
+
+def patch_asusd_ron(text: str, disable_dc_quiet: bool = True, clear_armoury: bool = False) -> tuple[str, dict]:
+    """Edita o asusd.ron preservando o restante do arquivo.
+
+    - disable_dc_quiet: dentro de `dc_profile_tunings`, no bloco `Quiet: (...)`,
+      troca `enabled: true` por `enabled: false` (mantém AC/outros perfis).
+    - clear_armoury: troca o mapa `armoury_settings: { ... }` por `{}` para o
+      asusd não restaurar `PanelOverdrive` em cada troca de perfil.
+    """
+    info: dict = {"changed": False, "actions": [], "errors": []}
+    new = text
+    if disable_dc_quiet:
+        m = re.search(r"\bdc_profile_tunings\s*:\s*\{", new)
+        if not m:
+            info["errors"].append("dc_profile_tunings não encontrado")
+        else:
+            ob = m.end() - 1
+            cb = _find_matching(new, ob, "{", "}")
+            if cb < 0:
+                info["errors"].append("dc_profile_tunings sem '}' correspondente")
+            else:
+                block = new[ob:cb + 1]
+                m2 = re.search(r"\bQuiet\s*:\s*\(", block)
+                if not m2:
+                    info["errors"].append("dc_profile_tunings.Quiet não encontrado")
+                else:
+                    op = m2.end() - 1
+                    cp = _find_matching(block, op, "(", ")")
+                    if cp < 0:
+                        info["errors"].append("dc_profile_tunings.Quiet sem ')' correspondente")
+                    else:
+                        tup = block[op:cp + 1]
+                        if re.search(r"\benabled\s*:\s*false\b", tup):
+                            info["actions"].append("dc_profile_tunings.Quiet.enabled já era false")
+                        else:
+                            new_tup, n = re.subn(r"\benabled\s*:\s*true\b", "enabled: false", tup, count=1)
+                            if n != 1:
+                                info["errors"].append("dc_profile_tunings.Quiet.enabled=true não encontrado")
+                            else:
+                                new_block = block[:op] + new_tup + block[cp + 1:]
+                                new = new[:ob] + new_block + new[cb + 1:]
+                                info["changed"] = True
+                                info["actions"].append("dc_profile_tunings.Quiet.enabled: true → false")
+    if clear_armoury and not info["errors"]:
+        m = re.search(r"\barmoury_settings\s*:\s*\{", new)
+        if not m:
+            info["actions"].append("armoury_settings ausente (nada a limpar)")
+        else:
+            ob = m.end() - 1
+            cb = _find_matching(new, ob, "{", "}")
+            if cb < 0:
+                info["errors"].append("armoury_settings sem '}' correspondente")
+            else:
+                inner = new[ob + 1:cb].strip()
+                if not inner:
+                    info["actions"].append("armoury_settings já estava vazio")
+                else:
+                    new = new[:m.start()] + "armoury_settings: {}" + new[cb + 1:]
+                    info["changed"] = True
+                    info["actions"].append("armoury_settings esvaziado (remove restore de PanelOverdrive)")
+    return new, info
+
+
+def choose_alt_value(name: str, current: str, spec: dict) -> str:
+    """Escolhe um valor alternativo válido (diferente do atual quando possível)."""
+    cur = str(current).strip()
+    if name == "panel_overdrive" or spec.get("possible_values"):
+        vals = [v.strip() for v in str(spec.get("possible_values") or "0;1").split(";") if v.strip()]
+        for v in vals:
+            if v != cur:
+                return v
+        return cur
+    try:
+        lo = int(spec.get("min_value") or 0)
+        hi = int(spec.get("max_value") or 0)
+    except Exception:
+        lo, hi = 0, 0
+    candidates = []
+    for raw in (DEFAULT_ATTR_TARGETS.get(name), spec.get("default_value"),
+                str(lo), str(hi), str((lo + hi) // 2), str(lo + 1)):
+        try:
+            v = int(raw)
+        except Exception:
+            continue
+        if lo <= v <= hi and str(v) not in candidates:
+            candidates.append(str(v))
+    for v in candidates:
+        if v != cur:
+            return v
+    return cur
+
+
+def find_nvrm_asserts(lines: list[str]) -> list[str]:
+    return [l for l in lines if NVRM_ASSERT_RE.search(l)]
+
+
+def max_dmesg_ts(lines: list[str]) -> float:
+    mx = 0.0
+    for l in lines:
+        ts = eco.parse_journal_ts(l)
+        if ts is not None and ts > mx:
+            mx = ts
+    return mx
+
+
+def read_attr(name: str) -> str:
+    return eco.read_text(ATTRS_BASE / name / "current_value")
+
+
+def read_attr_spec(name: str) -> dict:
+    d = ATTRS_BASE / name
+    out = {"value": eco.read_text(d / "current_value")}
+    for k in ("min_value", "max_value", "default_value", "possible_values", "type", "scalar_increment"):
+        v = eco.read_text(d / k)
+        if v:
+            out[k] = v
+    return out
+
+
+def read_attrs_all() -> dict:
+    return {name: read_attr_spec(name) for name in ATTR_NAMES}
+
+
+def sysfs_write(path: Path, value) -> dict:
+    data = (str(value).strip() + "\n").encode()
+    try:
+        fd = os.open(str(path), os.O_WRONLY)
+        try:
+            n = os.write(fd, data)
+        finally:
+            os.close(fd)
+        return {"ok": n == len(data), "written": len(data), "value": eco.read_text(path)}
+    except OSError as e:
+        return {"ok": False, "errno": e.errno, "error": e.strerror or str(e), "value": eco.read_text(path)}
+
+
+# ---------------------------------------------------------------------- test class
+class QuietWakeTest(bt.BatteryTest):
+    LABEL = "ASUSTUF QUIET WAKE TEST"
+    SCRIPT_HINT = "./bin/asustuf-quiet-wake-test"
+
+    def __init__(self, args):
+        super().__init__(args)
+        self.probe_rows: list[dict] = []
+        self.attr_probe_results: dict = {}
+        self.mitigation_results: list[dict] = []
+        self.mitigation_winner: str | None = None
+        self.start_attrs: dict = {}
+        self.ron_at_verify: str = ""
+        self.dgpu_id = None
+
+    # ------------------------------------------------------------------ state/log paths
+    def persist_state(self):
+        if not self.state_doc:
+            return
+        self.state_doc["results"] = self.results
+        self.state_doc["counts"] = self.counts
+        self.state_doc["updated_iso"] = now_iso()
+        try:
+            STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+            try:
+                os.chmod(STATE_DIR, 0o700)
+            except Exception:
+                pass
+            tmp = STATE_FILE.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.state_doc, ensure_ascii=False, indent=2, default=str) + "\n")
+            os.replace(tmp, STATE_FILE)
+        except Exception as e:
+            try:
+                self.log(f"AVISO: falha ao persistir estado em {STATE_FILE}: {e}", level="WARN")
+            except Exception:
+                pass
+
+    def load_state(self) -> dict | None:
+        try:
+            if STATE_FILE.is_file():
+                return json.loads(STATE_FILE.read_text())
+        except Exception:
+            pass
+        return None
+
+    def make_log_dir(self, prefix: str = "quiet-wake", link_name: str = "quiet-wake-latest"):
+        return super().make_log_dir(prefix=prefix, link_name=link_name)
+
+    # ------------------------------------------------------------------ snapshot/restore extras
+    def snapshot_system(self) -> dict:
+        backup = super().snapshot_system()
+        try:
+            ron = ASUSD_RON.read_bytes() if ASUSD_RON.is_file() else None
+            backup["asusd_ron"] = {
+                "path": str(ASUSD_RON),
+                "existed": ASUSD_RON.is_file(),
+                "content_b64": base64.b64encode(ron).decode() if ron is not None else None,
+                "mode": (ASUSD_RON.stat().st_mode & 0o777) if ASUSD_RON.is_file() else None,
+            }
+            backup["asusd_active"] = eco.systemctl_active("asusd.service")
+            backup["asus_attrs"] = read_attrs_all()
+            try:
+                (self.snapshot_dir / "meta.json").write_text(
+                    json.dumps(backup, ensure_ascii=False, indent=2, default=str) + "\n")
+                os.chmod(self.snapshot_dir / "meta.json", 0o600)
+            except Exception:
+                pass
+        except Exception as e:
+            self.log(f"AVISO: snapshot extra (asusd/attrs) falhou: {e}", level="WARN")
+        return backup
+
+    def _journal_unit_since(self, unit: str, since_iso: str | None) -> list[str]:
+        cmd = ["journalctl", "-b", "0", "--no-pager", "-o", "short-monotonic", "-u", unit]
+        if since_iso:
+            cmd += ["--since", since_iso]
+        _, out, _ = self.run(cmd, timeout=25)
+        return out.splitlines()
+
+    def _wait_ron_reload(self, iso0: str, timeout: float = 4.5) -> dict:
+        t0 = time.time()
+        updated = False
+        lines: list[str] = []
+        while time.time() - t0 < timeout:
+            lines = self._journal_unit_since("asusd", iso0)
+            fails = [l for l in lines if ASUSD_RELOAD_FAIL_RE.search(l)]
+            if fails:
+                return {"ok": False, "failure": fails[-1][-400:], "events": lines[-12:]}
+            if any(ASUSD_RELOAD_OK in l for l in lines):
+                updated = True
+                time.sleep(0.45)
+                lines = self._journal_unit_since("asusd", iso0)
+                fails = [l for l in lines if ASUSD_RELOAD_FAIL_RE.search(l)]
+                if fails:
+                    return {"ok": False, "failure": fails[-1][-400:], "events": lines[-12:]}
+                return {"ok": True, "via": "inotify", "events": lines[-12:]}
+            time.sleep(0.25)
+        return {"ok": False, "timeout": True, "updated": updated, "events": lines[-12:]}
+
+    def _apply_ron_text(self, new_text: str) -> dict:
+        """Grava asusd.ron e confirma reload (inotify); se não houver evento, reinicia asusd."""
+        iso0 = now_iso()
+        try:
+            ASUSD_RON.write_text(new_text)
+            if ASUSD_RON.is_file():
+                os.chmod(ASUSD_RON, 0o644)
+        except Exception as e:
+            return {"ok": False, "error": f"falha ao gravar asusd.ron: {e}"}
+        r = self._wait_ron_reload(iso0, 4.5)
+        if r.get("ok"):
+            return {"ok": True, "via": "inotify", "events": r.get("events", [])}
+        if r.get("failure"):
+            return {"ok": False, "via": "inotify", "error": r["failure"], "events": r.get("events", [])}
+        # sem evento de inotify: fallback controlado por restart
+        iso1 = now_iso()
+        rc, out, err = self.run(["systemctl", "restart", "asusd.service"], timeout=30)
+        for _ in range(20):
+            time.sleep(0.3)
+            if eco.systemctl_active("asusd.service") == "active":
+                break
+        active = eco.systemctl_active("asusd.service")
+        lines = self._journal_unit_since("asusd", iso1)
+        fails = [l for l in lines if ASUSD_RELOAD_FAIL_RE.search(l)]
+        ok = (rc == 0 and active == "active" and not fails)
+        return {"ok": ok, "via": "restart", "rc": rc, "active": active,
+                "error": (fails[-1][-400:] if fails else (err.strip() or f"asusd active={active}")),
+                "events": lines[-12:]}
+
+    def _restore_asusd_ron(self, backup: dict) -> dict:
+        info = backup.get("asusd_ron") or {}
+        path = Path(info.get("path") or ASUSD_RON)
+        existed = bool(info.get("existed"))
+        orig = base64.b64decode(info["content_b64"]) if info.get("content_b64") else None
+        try:
+            if existed and orig is not None:
+                cur = path.read_bytes() if path.is_file() else None
+                changed = cur != orig
+                if changed:
+                    path.write_bytes(orig)
+                    try:
+                        os.chmod(path, int(info.get("mode") or 0o644))
+                    except Exception:
+                        pass
+            elif not existed:
+                changed = path.exists()
+                if changed:
+                    path.unlink()
+            else:
+                changed = False
+            file_ok = (path.is_file() and path.read_bytes() == orig) if existed else (not path.exists())
+            reload_info = {"ok": True, "via": "not_needed"}
+            if changed and eco.systemctl_active("asusd.service") == "active":
+                iso0 = now_iso()
+                r = self._wait_ron_reload(iso0, 3.0)
+                if r.get("ok"):
+                    reload_info = {"ok": True, "via": "inotify"}
+                else:
+                    rc, out, err = self.run(["systemctl", "restart", "asusd.service"], timeout=30)
+                    time.sleep(0.8)
+                    reload_info = {"ok": rc == 0, "via": "restart", "rc": rc,
+                                   "error": err.strip()[:200]}
+            elif changed:
+                reload_info = {"ok": True, "via": "asusd_inactive"}
+            return {"file_ok": file_ok, "changed": changed, "reload": reload_info}
+        except Exception as e:
+            return {"file_ok": False, "changed": False, "reload": {"ok": False, "error": str(e)}}
+
+    def _restore_attrs_snapshot(self, snap: dict) -> dict:
+        details = {}
+        ok = True
+        for name in ATTR_NAMES:
+            info = snap.get(name) or {}
+            want = str(info.get("value") if isinstance(info, dict) else info or "").strip()
+            if not want:
+                continue
+            cur = read_attr(name)
+            if cur == want:
+                details[name] = {"ok": True, "before": cur, "after": cur, "written": False}
+                continue
+            w: dict = {}
+            after = cur
+            for attempt in range(3):
+                w = sysfs_write(ATTRS_BASE / name / "current_value", want)
+                time.sleep(0.3)
+                after = read_attr(name)
+                if after == want:
+                    break
+                time.sleep(0.4)
+            good = bool(w.get("ok")) and after == want
+            details[name] = {"ok": good, "before": cur, "after": after, "written": True, "write": w}
+            if not good:
+                ok = False
+                self.log(f"cleanup: falha ao restaurar atributo {name} para {want!r}: {w}", level="WARN")
+        return {"ok": ok, "details": details}
+
+    def restore_system(self, meta: dict) -> dict:
+        backup = (meta or {}).get("backup", {})
+        self.log("=== RESTAURANDO ESTADO PRÉ-TESTE (quiet-wake) ===")
+        ron_check = self._restore_asusd_ron(backup)
+        checks = super().restore_system(meta)
+
+        want_active = backup.get("asusd_active") == "active"
+        cur = eco.systemctl_active("asusd.service")
+        if want_active and cur != "active":
+            self.run(["systemctl", "start", "asusd.service"], timeout=30)
+            time.sleep(0.8)
+        elif not want_active and cur == "active":
+            self.run(["systemctl", "stop", "asusd.service"], timeout=20)
+            time.sleep(0.4)
+        cur2 = eco.systemctl_active("asusd.service")
+        checks["asusd_ron_ok"] = bool(ron_check.get("file_ok"))
+        checks["asusd_active_ok"] = (cur2 == "active") if want_active else (cur2 != "active")
+        self.log(f"cleanup: asusd.ron restaurado={checks['asusd_ron_ok']} ({ron_check}); "
+                 f"asusd active={cur2!r} (basal={backup.get('asusd_active')!r})")
+
+        attrs_check = self._restore_attrs_snapshot(backup.get("asus_attrs") or {})
+        checks["asus_attrs_ok"] = bool(attrs_check.get("ok"))
+        checks["asus_attrs_details"] = attrs_check.get("details", {})
+        attrs_txt = ", ".join(f"{k}={v.get('after')}" for k, v in (attrs_check.get("details") or {}).items())
+        self.log(f"cleanup: atributos asus-armoury restaurados={checks['asus_attrs_ok']} ({attrs_txt})")
+
+        base_prof = str(backup.get("platform_profile") or "").strip()
+        if base_prof:
+            after = eco.read_text(PLATFORM_PROFILE)
+            if after.lower() != base_prof.lower():
+                w = sysfs_write(PLATFORM_PROFILE, base_prof)
+                time.sleep(0.4)
+                self.log(f"cleanup: platform_profile divergente ({after!r} != {base_prof!r}); reescrito: {w}", level="WARN")
+                attrs_check2 = self._restore_attrs_snapshot(backup.get("asus_attrs") or {})
+                checks["asus_attrs_ok"] = checks["asus_attrs_ok"] and bool(attrs_check2.get("ok"))
+                checks["asus_attrs_details"] = attrs_check2.get("details", {})
+            after2 = eco.read_text(PLATFORM_PROFILE)
+            checks["platform_profile_ok"] = after2.lower() == base_prof.lower()
+            self.log(f"cleanup: platform_profile={after2!r} (basal={base_prof!r})")
+        return checks
+
+    def _record_cleanup(self, checks: dict):
+        super()._record_cleanup(checks)
+        self.record("cleanup.asusd_ron", checks.get("asusd_ron_ok") is True,
+                    f"/etc/asusd/asusd.ron restaurado={checks.get('asusd_ron_ok')}",
+                    {"ok": checks.get("asusd_ron_ok")})
+        self.record("cleanup.asusd_servico", checks.get("asusd_active_ok") is True,
+                    f"asusd ativo/estado basal restaurado={checks.get('asusd_active_ok')}",
+                    {"ok": checks.get("asusd_active_ok")})
+        details = checks.get("asus_attrs_details") or {}
+        self.record("cleanup.atributos_asus_armoury", checks.get("asus_attrs_ok") is True,
+                    "atributos restaurados=" + str(checks.get("asus_attrs_ok")) + "; " +
+                    ", ".join(f"{k}={v.get('after')}" for k, v in details.items()),
+                    details)
+
+    # ------------------------------------------------------------------ probes
+    def _power(self, dgpu_id) -> tuple[str, dict]:
+        pw = self._cardwire_power_dgpu(dgpu_id)
+        return str(pw.get("power_state") or "").strip(), pw
+
+    def _wait_d3cold_stable_strict(self, label: str, timeout: float = 60.0) -> dict:
+        res = self._wait_d3cold_stable(self.dgpu_id, timeout, label)
+        return res
+
+    def _ensure_d3cold(self, label: str, timeout: float = 60.0):
+        res = self._wait_d3cold_stable_strict(label, timeout)
+        if not res.get("stable"):
+            raise RuntimeError(f"D3cold não estabilizou em {label} ({timeout:.0f}s): "
+                               f"amostras={res.get('samples')} final={res.get('final')}")
+        return res
+
+    def _cmd_action(self, cmd: list[str], timeout: float = 35, parse_json: bool = False) -> dict:
+        rc, out, err = self.run(cmd, timeout=timeout)
+        d = {"cmd": cmd, "rc": rc, "stdout": out.strip()[:8000], "stderr": err.strip()[:2000]}
+        if parse_json:
+            try:
+                d["json"] = json.loads(out)
+            except Exception as e:
+                d["json_error"] = str(e)
+        return d
+
+    def _run_probe(self, label: str, action_fn, window_s: float, return_timeout_s: float,
+                   note: str = "") -> dict:
+        pre_ps, _ = self._power(self.dgpu_id)
+        if pre_ps.lower() != "d3cold":
+            raise RuntimeError(f"probe {label}: pré-condição D3cold falhou (estado={pre_ps!r})")
+        lines0 = self._read_dmesg()
+        dmesg_ts0 = max_dmesg_ts(lines0)
+        iso0 = now_iso()
+        t0 = time.monotonic()
+        try:
+            action = action_fn()
+        except Exception as e:
+            action = {"action_exception": f"{type(e).__name__}: {e}"}
+        t_action = time.monotonic() - t0
+        interval = 0.25
+        samples = [{"t": 0.0, "power_state": pre_ps, "phase": "pre"}]
+        transitions: list[dict] = []
+        last_ps = pre_ps
+        wake = False
+        wake_t = None
+        first_return_t = None
+        back_stable = False
+        d3_times: list[float] = []
+        non_intervals: list[dict] = []
+        non_start = None
+        read_errors = 0
+        last_valid_time = time.monotonic()
+        while True:
+            now = time.monotonic()
+            elapsed = now - t0
+            pw = self._cardwire_power_dgpu(self.dgpu_id)
+            ps = str(pw.get("power_state") or "").strip()
+            if pw.get("rc") != 0 or not ps:
+                read_errors += 1
+                if read_errors >= 8 and last_valid_time < t0:
+                    break
+            else:
+                read_errors = 0
+                last_valid_time = now
+                if ps != last_ps:
+                    samples.append({"t": round(elapsed, 2), "power_state": ps})
+                    transitions.append({"t": round(elapsed, 2), "from": last_ps, "to": ps})
+                    last_ps = ps
+                low = ps.lower()
+                if low != "d3cold":
+                    if not wake:
+                        wake = True
+                        wake_t = elapsed
+                    if non_start is None:
+                        non_start = now
+                    d3_times.clear()
+                else:
+                    if non_start is not None:
+                        non_intervals.append({"start": round(non_start - t0, 2),
+                                              "duration": round(now - non_start, 2), "state": "fora_d3cold"})
+                        non_start = None
+                        if first_return_t is None:
+                            first_return_t = elapsed
+                    d3_times.append(now)
+                    if wake and bt.d3cold_streak_stable(d3_times):
+                        back_stable = True
+            if (wake and (back_stable or (now - t0 >= return_timeout_s))) or \
+               ((not wake) and (now - t0 >= window_s)):
+                break
+            time.sleep(interval)
+        t_end = time.monotonic()
+        if non_start is not None:
+            non_intervals.append({"start": round(non_start - t0, 2),
+                                  "duration": round(t_end - non_start, 2), "state": "fora_d3cold", "open": True})
+        total_non_d3 = round(sum(float(x.get("duration") or 0) for x in non_intervals), 2)
+        lines1 = self._read_dmesg()
+        new_lines = [l for l in lines1
+                     if (ts := eco.parse_journal_ts(l)) is not None and ts > dmesg_ts0 + 1e-9]
+        asserts = find_nvrm_asserts(new_lines)
+        asusd_lines = self._journal_unit_since("asusd", iso0)
+        seq = len(self.results) + 1
+        safe_label = re.sub(r"[^A-Za-z0-9_.-]+", "_", label)[:60]
+        if self.artifacts:
+            try:
+                (self.artifacts / f"probe-{seq:03d}-{safe_label}-dmesg.txt").write_text(
+                    "\n".join(new_lines) + "\n")
+                (self.artifacts / f"probe-{seq:03d}-{safe_label}-asusd.log").write_text(
+                    "\n".join(asusd_lines) + "\n")
+            except Exception:
+                pass
+        measurement_ok = read_errors < 8
+        result = {
+            "label": label, "note": note, "pre_state": pre_ps,
+            "action": action, "action_elapsed_s": round(t_action, 2),
+            "window_s": window_s, "return_timeout_s": return_timeout_s,
+            "wall_s": round(t_end - t0, 2),
+            "woke": bool(wake),
+            "first_non_d3cold_t": round(wake_t, 2) if wake_t is not None else None,
+            "returned_d3cold": bool(wake and back_stable),
+            "first_return_t": round(first_return_t, 2) if first_return_t is not None else None,
+            "non_d3cold_intervals": non_intervals,
+            "non_d3cold_total_s": total_non_d3,
+            "transitions": transitions, "samples": samples,
+            "final_state": last_ps, "read_errors": read_errors,
+            "measurement_ok": measurement_ok,
+            "dmesg_nvrm_assert_count": len(asserts),
+            "dmesg_nvrm_asserts": asserts[:10],
+            "dmesg_new_lines_count": len(new_lines),
+            "asusd_events": asusd_lines[-40:],
+        }
+        self.probe_rows.append({"name": label, "result": result, "seq": seq})
+        return result
+
+    def _probe_summary(self, res: dict) -> str:
+        a = res.get("action") or {}
+        extra = ""
+        if isinstance(a, dict) and isinstance(a.get("json"), dict):
+            j = a["json"]
+            if "skipped" in j:
+                extra += f" skipped={j.get('skipped')!r}"
+            if "platform_profile" in j:
+                extra += f" profile={j.get('platform_profile')!r}"
+            if j.get("ok") is not None:
+                extra += f" action_ok={j.get('ok')}"
+        attrs = res.get("attrs_after_changed")
+        return (f"acordou={res.get('woke')} (1º fora D3cold={res.get('first_non_d3cold_t')}s; "
+                f"retorno D3cold estável={res.get('returned_d3cold')} em {res.get('first_return_t')}s; "
+                f"fora D3cold total={res.get('non_d3cold_total_s')}s; "
+                f"NVRM asserts={res.get('dmesg_nvrm_assert_count')}; "
+                f"ação={res.get('action_elapsed_s')}s{extra})"
+                + (f"; attrs_alterados={attrs}" if attrs else ""))
+
+    def _probe_and_record(self, name: str, label: str, action_fn, window_s: float,
+                          return_timeout_s: float, ok_rule=None, note: str = "") -> dict:
+        res = self._run_probe(label, action_fn, window_s, return_timeout_s, note=note)
+        ok = bool(res.get("measurement_ok")) if ok_rule is None else bool(ok_rule(res))
+        self.record(name, ok, self._probe_summary(res), {"probe": res})
+        return res
+
+    # ------------------------------------------------------------------ profile/attrs helpers
+    def _set_profile(self, target: str, use_asusctl: bool = True) -> dict:
+        cur = eco.read_text(PLATFORM_PROFILE)
+        if cur.lower() == target.lower():
+            return {"ok": True, "skipped": "already_current", "before": cur, "after": cur}
+        steps = []
+        if use_asusctl:
+            r = self._cmd_action(["asusctl", "profile", "set", target], timeout=25)
+            steps.append(r)
+        else:
+            w = sysfs_write(PLATFORM_PROFILE, target)
+            steps.append({"write": w})
+        time.sleep(0.8)
+        after = eco.read_text(PLATFORM_PROFILE)
+        if after.lower() != target.lower():
+            w = sysfs_write(PLATFORM_PROFILE, target)
+            steps.append({"fallback_write": w})
+            time.sleep(0.6)
+            after = eco.read_text(PLATFORM_PROFILE)
+        return {"ok": after.lower() == target.lower(), "skipped": None,
+                "before": cur, "after": after, "steps": steps}
+
+    def _write_attr_and_check(self, name: str, value: str) -> dict:
+        before = read_attr(name)
+        w = sysfs_write(ATTRS_BASE / name / "current_value", value)
+        after = read_attr(name)
+        return {"ok": bool(w.get("ok")), "before": before, "written": value,
+                "after": after, "write": w}
+
+    def _prepare_working_state(self, target_profile: str = "balanced",
+                               set_defaults: bool = False, label: str = "prep") -> dict:
+        prof = self._set_profile(target_profile, use_asusctl=True)
+        time.sleep(0.6)
+        attr_writes = {}
+        if set_defaults:
+            for name, val in DEFAULT_ATTR_TARGETS.items():
+                cur = read_attr(name)
+                if cur != val:
+                    attr_writes[name] = self._write_attr_and_check(name, val)
+                else:
+                    attr_writes[name] = {"ok": True, "before": cur, "after": cur,
+                                         "written": False, "skipped": "already_default"}
+        time.sleep(0.5)
+        d3 = self._ensure_d3cold(f"{label} (aguardando D3cold)")
+        return {"ok": True, "profile": prof, "attr_writes": attr_writes,
+                "attrs": read_attrs_all(), "d3": d3}
+
+    # ------------------------------------------------------------------ verify
+    def cmd_verify_quiet(self) -> int:
+        st = self.load_state()
+        if not st:
+            print("ERRO: nenhum estado de teste encontrado. Rode ./bin/asustuf-quiet-wake-test para armar primeiro.",
+                  file=sys.stderr)
+            return 2
+        if st.get("status") not in ("armed", "verifying"):
+            print(f"Nada a verificar: status atual={st.get('status')!r}. Relatório: {st.get('log_dir')}/report.md",
+                  file=sys.stderr)
+            return 2
+        if st.get("armed_boot_id") == self.boot_id:
+            print("ERRO: ainda estamos no mesmo boot em que o teste foi armado.\n"
+                  "Reinicie a máquina primeiro (ou use --abort para desarmar e restaurar).", file=sys.stderr)
+            return 2
+
+        self.state_doc = st
+        self.meta = st.get("meta", {})
+        self.results = st.get("results", [])
+        self.counts = st.get("counts", {"PASS": 0, "FAIL": 0, "SKIP": 0})
+        self.use_existing_log_dir(self.meta)
+        self.refresh_user_env()
+        self.log("=" * 78)
+        self.log(f"{self.LABEL} — verificação pós-reboot — boot armado={str(st.get('armed_boot_id',''))[:8]}… "
+                 f"atual={self.boot_id[:8]}…")
+        self.log(f"log dir: {self.log_dir}")
+
+        kpids = []
+        for _ in range(30):
+            kpids = eco.find_kwin_pids(self.uid)
+            if kpids:
+                break
+            time.sleep(0.5)
+        if not kpids:
+            print(f"ERRO: KWin do usuário {self.user} não está rodando. Abra a sessão gráfica e rode novamente.",
+                  file=sys.stderr)
+            return 3
+        self.refresh_user_env()
+        self.state_doc["status"] = "verifying"
+        self.persist_state()
+
+        fatal = None
+        win_s = float(self.args.window)
+        ret_s = float(self.args.return_timeout)
+        try:
+            self.record("boot.reboot_confirmado", True,
+                        f"boot armado={str(st.get('armed_boot_id',''))[:8]}… → boot atual={self.boot_id[:8]}…",
+                        {"armed_boot_id": st.get("armed_boot_id"), "current_boot_id": self.boot_id})
+
+            ps0 = self._wait_for_battery()
+            b0 = ps0["battery"]
+            self.record("battery.fonte_bateria", (not ps0["on_ac"]) and str(b0.get("status", "")).lower() not in ("charging", "full"),
+                        f"on_ac={ps0['on_ac']} status={b0.get('status')!r} capacidade={b0.get('capacity')}% "
+                        f"potência={(b0.get('power_now') or 0)/1e6:.2f}W",
+                        ps0)
+
+            asusd_state = eco.systemctl_active("asusd.service")
+            self.record("pre.asusd_ativo", asusd_state == "active",
+                        f"asusd.service={asusd_state!r}; /etc/asusd/asusd.ron existe={ASUSD_RON.is_file()}",
+                        {"state": asusd_state, "ron_exists": ASUSD_RON.is_file()})
+            if asusd_state != "active":
+                raise RuntimeError("asusd.service não está ativo; o teste direcionado precisa dele para aplicar Quiet")
+
+            self.ron_at_verify = eco.read_text(ASUSD_RON)
+            if not self.ron_at_verify:
+                raise RuntimeError("não foi possível ler /etc/asusd/asusd.ron")
+
+            # checks de boot/Eco/cardwire/sessão/D3cold/kernel já validados
+            super().run_verify_checks()
+
+            cw = self._cardwire_commands()
+            dgpu = cw["list"].get("dgpu") or {}
+            self.dgpu_id = dgpu.get("id")
+            if self.dgpu_id is None:
+                raise RuntimeError("dGPU não encontrada no cardwire list")
+            self._ensure_d3cold("inicial")
+            self.start_attrs = read_attrs_all()
+            self.record("baseline.atributos_iniciais", True,
+                        "; ".join(f"{k}={v.get('value')}" for k, v in self.start_attrs.items()),
+                        {"attrs": self.start_attrs,
+                         "platform_profile": eco.read_text(PLATFORM_PROFILE),
+                         "asusd_ron": {"path": str(ASUSD_RON),
+                                       "sha256_len": len(self.ron_at_verify),
+                                       "dc_quiet_enabled": "dc_profile_tunings" in self.ron_at_verify}})
+
+            # perfil de trabalho balanced (baseline é balanced; se não for, ajusta e aguarda D3cold)
+            prep0 = self._prepare_working_state("balanced", set_defaults=False, label="perfil de trabalho")
+            self.record("baseline.perfil_trabalho_balanced", prep0["ok"],
+                        f"platform_profile={eco.read_text(PLATFORM_PROFILE)!r}; "
+                        f"ação={prep0['profile']}; D3cold estável={prep0['d3'].get('stable')}",
+                        prep0)
+            self._ensure_d3cold("baseline")
+
+            # 1. baseline sem ação
+            self._probe_and_record(
+                "probe.baseline_sem_acao", "baseline_sem_acao",
+                lambda: {"noop": True}, 8.0, ret_s,
+                ok_rule=lambda r: r["measurement_ok"] and not r["woke"] and r["dmesg_nvrm_assert_count"] == 0,
+                note="controle: D3cold deve permanecer estável sem ação")
+
+            # 2. helper cardwire no modo já aplicado (early-return)
+            def act_helper_cardwire():
+                return self._cmd_action([str(HELPER), "--root", str(ROOT), "cardwire", "set", "integrated"],
+                                        timeout=40, parse_json=True)
+            r_helper_cw = self._probe_and_record(
+                "probe.cardwire_helper_early_return", "cardwire_helper_integrated",
+                act_helper_cardwire, win_s, ret_s,
+                ok_rule=lambda r: (r["measurement_ok"] and not r["woke"]
+                                   and r["dmesg_nvrm_assert_count"] == 0
+                                   and ((r.get("action") or {}).get("json") or {}).get("skipped") == "already_in_mode"),
+                note="helper deve retornar skipped=already_in_mode sem tocar no cardwire")
+
+            # 3. diagnóstico opcional: cardwire set integrated direto
+            if not self.args.no_direct_cardwire:
+                self._ensure_d3cold("antes cardwire direto")
+                self._probe_and_record(
+                    "diagnostico.cardwire_set_direto", "cardwire_set_integrated_direto",
+                    lambda: self._cmd_action(["cardwire", "set", "integrated"], timeout=30),
+                    win_s, ret_s,
+                    note="diagnóstico: cardwire set direto (sem early-return) sobre D3cold")
+                self._ensure_d3cold("pós cardwire direto")
+
+            # 4. perfil Quiet com asusd.ron original (deve reproduzir o wake conhecido)
+            self._ensure_d3cold("antes perfil Quiet original")
+            r_quiet_orig = self._probe_and_record(
+                "probe.perfil_quiet_original", "perfil_quiet_original",
+                lambda: self._cmd_action(["asusctl", "profile", "set", "Quiet"], timeout=25),
+                win_s, ret_s,
+                note="asusd.ron original: asusctl profile set Quiet a partir de balanced")
+            r_quiet_orig["attrs_after_changed"] = self._attrs_diff(self.start_attrs, read_attrs_all())
+            # restaura perfil balanced para o próximo probe (pode acordar via asusd)
+            prof_restore = self._set_profile("balanced", use_asusctl=True)
+            self.log(f"restaurando perfil balanced pós probe original: {prof_restore}")
+            # registra atributos após Quiet/restore
+            r_quiet_orig["attrs_after_balanced"] = read_attrs_all()
+            self._ensure_d3cold("pós perfil Quiet original/restore")
+
+            # 5a. platform_profile direto com asusd ativo
+            self._probe_and_record(
+                "probe.platform_profile_direto_asusd_ativo", "platform_profile_direto_asusd_ativo",
+                lambda: {"write": sysfs_write(PLATFORM_PROFILE, "quiet"),
+                         "value_after": eco.read_text(PLATFORM_PROFILE)},
+                win_s, ret_s,
+                note="escrita direta do sysfs platform_profile=quiet com asusd ativo (asusd reage)")
+            time.sleep(0.5)
+            sysfs_write(PLATFORM_PROFILE, "balanced")
+            time.sleep(0.8)
+            self._ensure_d3cold("pós platform_profile direto ativo")
+
+            # 6/5b. para asusd e isola platform_profile direto + atributos
+            self.asusd_touched = True
+            rc_stop, out_s, err_s = self.run(["systemctl", "stop", "asusd.service"], timeout=25)
+            time.sleep(0.8)
+            stopped = eco.systemctl_active("asusd.service") != "active"
+            self.record("pre.asusd_parado_para_isolamento", rc_stop == 0 and stopped,
+                        f"systemctl stop asusd rc={rc_stop} active={eco.systemctl_active('asusd.service')!r}",
+                        {"rc": rc_stop, "err": err_s.strip()[:300]})
+            if not stopped:
+                raise RuntimeError("não foi possível parar o asusd para isolar os atributos")
+            # perfil direto balanced (asusd parado)
+            if eco.read_text(PLATFORM_PROFILE).lower() != "balanced":
+                sysfs_write(PLATFORM_PROFILE, "balanced")
+                time.sleep(0.4)
+            self._ensure_d3cold("asusd parado")
+
+            self._probe_and_record(
+                "probe.platform_profile_direto_asusd_parado", "platform_profile_direto_asusd_parado",
+                lambda: {"write": sysfs_write(PLATFORM_PROFILE, "quiet"),
+                         "value_after": eco.read_text(PLATFORM_PROFILE)},
+                win_s, ret_s,
+                note="escrita direta platform_profile=quiet com asusd parado (sem tuning do asusd)")
+            sysfs_write(PLATFORM_PROFILE, "balanced")
+            time.sleep(0.4)
+            self._ensure_d3cold("pós platform_profile direto parado")
+
+            # 6. atributos asus-armoury um a um (asusd parado)
+            for name in ATTR_NAMES:
+                self._ensure_d3cold(f"antes atributo {name}")
+                cur = read_attr(name)
+                spec = read_attr_spec(name)
+                alt = choose_alt_value(name, cur, spec)
+                self.log(f"isolando atributo {name}: atual={cur!r} -> alternativo={alt!r}")
+                res = self._run_probe(
+                    f"atributo_{name}", lambda n=name, a=alt: self._write_attr_and_check(n, a),
+                    win_s, ret_s,
+                    note=f"escrita direta {name}={alt} (era {cur}) com asusd parado")
+                res["attr_name"] = name
+                res["attr_before"] = cur
+                res["attr_alt"] = alt
+                res["attr_after_write"] = read_attr(name)
+                self.attr_probe_results[name] = res
+                self.record(f"probe.atributo_{name}", bool(res.get("measurement_ok")),
+                            f"{name}: {cur!r}→{alt!r} (após={res['attr_after_write']!r}); " + self._probe_summary(res),
+                            {"probe": res})
+                # restaura valor anterior
+                if read_attr(name) != cur:
+                    w = self._write_attr_and_check(name, cur)
+                    self.log(f"restaurando atributo {name}={cur!r}: ok={w.get('ok')} após={w.get('after')!r}")
+                    time.sleep(0.3)
+                self._ensure_d3cold(f"pós atributo {name}")
+
+            # religa asusd
+            self.asusd_touched = True
+            rc_start, out_st, err_st = self.run(["systemctl", "start", "asusd.service"], timeout=30)
+            for _ in range(20):
+                time.sleep(0.3)
+                if eco.systemctl_active("asusd.service") == "active":
+                    break
+            active_now = eco.systemctl_active("asusd.service")
+            self.record("pre.asusd_religado", rc_start == 0 and active_now == "active",
+                        f"systemctl start asusd rc={rc_start} active={active_now!r}",
+                        {"rc": rc_start, "err": err_st.strip()[:300]})
+            if active_now != "active":
+                raise RuntimeError("asusd não voltou a ficar ativo após o isolamento")
+            time.sleep(1.2)
+            self._ensure_d3cold("asusd religado")
+
+            # análise do isolamento
+            culprits = [n for n, r in self.attr_probe_results.items()
+                        if r.get("woke") or r.get("dmesg_nvrm_assert_count")]
+            profile_wake = bool(r_quiet_orig.get("woke") or r_quiet_orig.get("dmesg_nvrm_assert_count"))
+            self.record("analise.isolamento_atributos", True,
+                        f"perfil Quiet original acordou={profile_wake}; atributos que acordam={culprits or 'nenhum'}; "
+                        f"platform_profile direto (asusd ativo) acordou={self._probe_attr('probe.platform_profile_direto_asusd_ativo')}; "
+                        f"platform_profile direto (asusd parado) acordou={self._probe_attr('probe.platform_profile_direto_asusd_parado')}",
+                        {"atributos_que_acordam": culprits,
+                         "perfil_quiet_original": self._probe_result("probe.perfil_quiet_original"),
+                         "atributos": {n: self._probe_result(f"probe.atributo_{n}") for n in ATTR_NAMES}})
+
+            # 7. mitigação por configuração do asusd (reload a quente)
+            variants = [
+                ("v1_sem_tuning_quiet", True, False),
+                ("v2_sem_tuning_e_sem_armoury_settings", True, True),
+            ]
+            for vlabel, disable_tuning, clear_armoury in variants:
+                ok = self._run_mitigation_variant(vlabel, disable_tuning, clear_armoury)
+                if ok:
+                    self.mitigation_winner = vlabel
+                    break
+
+            self.record("resultado.mitigacao", self.mitigation_winner is not None,
+                        f"mitigação eficaz={self.mitigation_winner!r}; "
+                        f"atributos que acordam={culprits or 'nenhum'}; perfil original acordou={profile_wake}",
+                        {"winner": self.mitigation_winner, "variants": self.mitigation_results})
+
+            # kernel pós-testes (asserts benignos já classificados; críticos/Xid reprovam)
+            lines_end = self._read_dmesg()
+            crit, warn, benign = eco.classify_dmesg_lines(lines_end)
+            self.record("kernel.sem_anomalias_apos_testes", len(crit) == 0,
+                        f"dmesg completo: críticas={len(crit)} avisos={len(warn)} benignas={len(benign)}"
+                        + (f"; primeira crítica: {crit[0][:160]}" if crit else ""),
+                        {"critical": crit[:20], "warnings": warn[:20], "benign_count": len(benign)})
+
+            # estado da sessão antes do cleanup
+            post = self._session_snapshot()
+            jerr2 = self._session_journal_errors(post.get("kwin_pid"))
+            sup = post.get("kwin_support", {})
+            rndr = f"{sup.get('vendor', '')} / {sup.get('renderer', '')}"
+            sess_ok = (post.get("kwin_pid") is not None and post.get("panel") == "igpu"
+                       and post.get("kscreen", {}).get("ok") is True
+                       and "intel" in rndr.lower() and "eDP-1" in sup.get("outputs", [])
+                       and jerr2["ok"])
+            self.record("session.estavel_apos_probes", sess_ok,
+                        f"kwin={post.get('kwin_pid')} painel={post.get('panel')} renderer={rndr!r} "
+                        f"outputs={sup.get('outputs')} kscreen_ok={post.get('kscreen', {}).get('ok')} "
+                        f"erros_saida={len(jerr2['kwin_errors']) + len(jerr2['uid_no_outputs'])}",
+                        {"session": post, "journal": jerr2})
+
+        except Exception as e:
+            fatal = f"verify: {type(e).__name__}: {e}"
+            self.fatal_error = fatal
+            self.log(f"ERRO na verificação: {fatal}\n{traceback.format_exc()}", level="ERRO")
+            try:
+                self.record("verify.excecao", False, fatal)
+            except Exception:
+                pass
+        finally:
+            cleanup = self.safe_restore(self.meta)
+            self._record_cleanup(cleanup)
+            try:
+                kwin_now = eco.find_kwin_pids(self.uid)
+                panel_now = eco.panel_current()
+                br = eco.brightness_info()
+                rest_ok = bool(kwin_now) and panel_now == "igpu" and bool(br) and br.get("cur", 0) > 0
+                self.record("cleanup.sessao_intacta", rest_ok,
+                            f"após restaurar: kwin={kwin_now[-1] if kwin_now else None} painel={panel_now} "
+                            f"brilho={br.get('pct')}%",
+                            {"kwin_pids": kwin_now, "panel": panel_now, "brightness": br})
+            except Exception as e:
+                self.record("cleanup.sessao_intacta", False, f"erro ao conferir sessão pós-cleanup: {e}")
+            all_cleanup = all(bool(v) for k, v in cleanup.items() if not isinstance(v, dict)) if cleanup else False
+            self.state_doc["cleanup_ok"] = all_cleanup
+            self.state_doc["cleanup"] = cleanup
+            self.state_doc["finished_iso"] = now_iso()
+            self.state_doc["fatal_error"] = fatal
+            fails = [r for r in self.results if r["status"] == "FAIL"]
+            if fatal:
+                status = "failed"
+            elif not fails and all_cleanup:
+                status = "passed"
+            else:
+                status = "completed_with_failures"
+            self.state_doc["status"] = status
+            self.write_report(status, fatal)
+            self.persist_state()
+            self.print_summary(status)
+        return 0 if (not fatal and not any(r["status"] == "FAIL" for r in self.results)) else 1
+
+    # ------------------------------------------------------------------ mitigation helpers
+    def _attrs_diff(self, before: dict, after: dict) -> dict:
+        diff = {}
+        for name in ATTR_NAMES:
+            b = (before.get(name) or {}).get("value") if isinstance(before.get(name), dict) else before.get(name)
+            a = (after.get(name) or {}).get("value") if isinstance(after.get(name), dict) else after.get(name)
+            if str(b) != str(a):
+                diff[name] = [b, a]
+        return diff
+
+    def _probe_result(self, record_name: str) -> dict | None:
+        for r in reversed(self.results):
+            if r.get("test") == record_name:
+                return ((r.get("data") or {}).get("probe"))
+        return None
+
+    def _probe_attr(self, record_name: str):
+        p = self._probe_result(record_name) or {}
+        return bool(p.get("woke") or p.get("dmesg_nvrm_assert_count"))
+
+    def _run_mitigation_variant(self, label: str, disable_tuning: bool, clear_armoury: bool) -> bool:
+        patched, info = patch_asusd_ron(self.ron_at_verify, disable_dc_quiet=disable_tuning,
+                                        clear_armoury=clear_armoury)
+        if info.get("errors") or not patched:
+            self.record(f"mitigacao.{label}.config_patch", False,
+                        f"falha ao gerar asusd.ron: {info.get('errors')}", info)
+            return False
+        self.asusd_touched = True
+        apply_res = self._apply_ron_text(patched)
+        self.record(f"mitigacao.{label}.config_aplicada", apply_res.get("ok") is True,
+                    f"patch={info.get('actions')}; reload={apply_res.get('via')!r} ok={apply_res.get('ok')}; "
+                    f"erro={apply_res.get('error', '')[:200]}",
+                    {"patch": info, "apply": apply_res, "patched_ron": patched})
+        if not apply_res.get("ok"):
+            # restaura config original imediatamente e tenta manter asusd ativo
+            self._apply_ron_text(self.ron_at_verify)
+            if eco.systemctl_active("asusd.service") != "active":
+                self.run(["systemctl", "start", "asusd.service"], timeout=30)
+                time.sleep(0.8)
+            self.mitigation_results.append({"label": label, "ok": False, "stage": "config",
+                                            "error": apply_res.get("error")})
+            return False
+
+        # prepara estado controlado: balanced + atributos default + D3cold estável
+        try:
+            prep = self._prepare_working_state("balanced", set_defaults=True, label=f"{label} prep")
+        except Exception as e:
+            self.record(f"mitigacao.{label}.preparacao", False, f"erro: {e}")
+            self.mitigation_results.append({"label": label, "ok": False, "stage": "prep", "error": str(e)})
+            return False
+        attrs_before = read_attrs_all()
+        self.record(f"mitigacao.{label}.preparacao", True,
+                    f"perfil={eco.read_text(PLATFORM_PROFILE)!r}; atributos="
+                    + ", ".join(f"{k}={v.get('value')}" for k, v in attrs_before.items())
+                    + f"; escritas_default={ {k: (v.get('written'), v.get('write', {}).get('errno')) for k, v in prep['attr_writes'].items()} }",
+                    {"prep": prep, "attrs_before": attrs_before})
+
+        # perfil Quiet via helper (é o que a política usa)
+        res_q = self._run_probe(
+            f"{label}_profile_set_quiet",
+            lambda: self._cmd_action([str(HELPER), "--root", str(ROOT), "profile", "set", "Quiet"],
+                                     timeout=35, parse_json=True),
+            float(self.args.window), float(self.args.return_timeout),
+            note="mitigação: helper profile set Quiet a partir de balanced")
+        prof_after = eco.read_text(PLATFORM_PROFILE)
+        attrs_after = read_attrs_all()
+        changed = self._attrs_diff(attrs_before, attrs_after)
+        res_q["attrs_after_changed"] = changed
+        aj = ((res_q.get("action") or {}).get("json") or {})
+        clean = (not res_q.get("woke")) and res_q.get("dmesg_nvrm_assert_count") == 0
+        ok = clean and prof_after.lower() == "quiet" and aj.get("ok") is True
+        self.record(f"mitigacao.{label}.quiet_sem_wake", ok,
+                    f"{self._probe_summary(res_q)}; perfil_final={prof_after!r}; attrs_delta={changed}",
+                    {"probe": res_q, "profile_after": prof_after, "attrs_after": attrs_after,
+                     "attrs_changed": changed, "clean": clean, "helper_ok": aj.get("ok")})
+        variant_doc = {"label": label, "disable_tuning": disable_tuning,
+                       "clear_armoury": clear_armoury, "ok": False,
+                       "profile_set": {"clean": clean, "profile_after": prof_after,
+                                       "woke": res_q.get("woke"),
+                                       "first_non_d3cold_t": res_q.get("first_non_d3cold_t"),
+                                       "d0_total_s": res_q.get("non_d3cold_total_s"),
+                                       "nvrm_asserts": res_q.get("dmesg_nvrm_assert_count"),
+                                       "attrs_changed": changed}}
+        if not ok:
+            self.mitigation_results.append(variant_doc)
+            return False
+
+        # valida helper policy --execute (bateria) com a configuração mitigada
+        try:
+            prep2 = self._prepare_working_state("balanced", set_defaults=True, label=f"{label} policy prep")
+            prep2_ok = True
+        except Exception as e:
+            prep2 = {"error": str(e)}
+            prep2_ok = False
+        self.record(f"mitigacao.{label}.policy_preparacao", prep2_ok,
+                    f"preparado perfil=balanced attrs default D3cold={prep2_ok}",
+                    {"prep": prep2})
+        if not prep2_ok:
+            variant_doc["policy_error"] = prep2.get("error")
+            self.mitigation_results.append(variant_doc)
+            return False
+
+        res_pol = self._run_probe(
+            f"{label}_policy_execute",
+            lambda: self._cmd_action([str(HELPER), "--root", str(ROOT), "policy", "--execute"],
+                                     timeout=120, parse_json=True),
+            max(float(self.args.window), 12.0), float(self.args.return_timeout),
+            note="mitigação: helper policy --execute em bateria (cardwire early-return + Quiet)")
+        prof_pol = eco.read_text(PLATFORM_PROFILE)
+        pj = ((res_pol.get("action") or {}).get("json") or {})
+        plan = pj.get("plan") or {}
+        steps_res = pj.get("results") or []
+        cw_skip = None
+        prof_skip = None
+        for sr in steps_res:
+            step = sr.get("step") or {}
+            if step.get("action") == "cardwire":
+                cw_skip = (sr.get("result") or {}).get("skipped")
+            if step.get("action") == "asus_profile":
+                prof_skip = (sr.get("result") or {}).get("skipped")
+        pol_clean = (not res_pol.get("woke")) and res_pol.get("dmesg_nvrm_assert_count") == 0
+        pol_ok = (pol_clean and pj.get("ok") is True and prof_pol.lower() == "quiet"
+                  and plan.get("policy") == "optimized-battery")
+        self.record(f"mitigacao.{label}.policy_execute_sem_wake", pol_ok,
+                    f"{self._probe_summary(res_pol)}; policy={plan.get('policy')!r}; "
+                    f"perfil_final={prof_pol!r}; cardwire_skipped={cw_skip!r}; profile_skipped={prof_skip!r}",
+                    {"probe": res_pol, "helper": pj, "profile_after": prof_pol,
+                     "cardwire_skipped": cw_skip, "profile_skipped": prof_skip,
+                     "clean": pol_clean})
+
+        # repetição idempotente (já em Quiet/Integrated) — não deve reaplicar nem acordar
+        res_rep = self._run_probe(
+            f"{label}_policy_repetida",
+            lambda: self._cmd_action([str(HELPER), "--root", str(ROOT), "policy", "--execute"],
+                                     timeout=120, parse_json=True),
+            max(6.0, float(self.args.window) / 2.0), float(self.args.return_timeout),
+            note="mitigação: repetição de policy --execute já em Quiet/Integrated")
+        rj = ((res_rep.get("action") or {}).get("json") or {})
+        rep_clean = (not res_rep.get("woke")) and res_rep.get("dmesg_nvrm_assert_count") == 0
+        rep_ok = rep_clean and rj.get("ok") is True
+        res_rep["attrs_after_changed"] = {}
+        self.record(f"mitigacao.{label}.policy_repetida_sem_wake", rep_ok,
+                    f"{self._probe_summary(res_rep)}; helper_ok={rj.get('ok')}",
+                    {"probe": res_rep, "helper": rj, "clean": rep_clean})
+
+        variant_doc["ok"] = bool(pol_ok and rep_ok)
+        variant_doc["policy"] = {"clean": pol_clean, "ok": pol_ok,
+                                 "policy": plan.get("policy"), "profile_after": prof_pol,
+                                 "cardwire_skipped": cw_skip, "profile_skipped": prof_skip,
+                                 "woke": res_pol.get("woke"),
+                                 "nvrm_asserts": res_pol.get("dmesg_nvrm_assert_count")}
+        variant_doc["policy_repetida"] = {"clean": rep_clean, "ok": rep_ok,
+                                          "woke": res_rep.get("woke"),
+                                          "nvrm_asserts": res_rep.get("dmesg_nvrm_assert_count")}
+        self.mitigation_results.append(variant_doc)
+        return variant_doc["ok"]
+
+    # ------------------------------------------------------------------ report
+    def write_report(self, status: str, fatal_error: str | None = None):
+        if self.log_dir is None:
+            return
+        backup = (self.meta or {}).get("backup", {})
+        counts = self.counts
+        lines: list[str] = []
+        lines.append("# Teste direcionado do wake da dGPU no perfil Quiet — ASUS TUF FX507VV\n")
+        lines.append(f"- **Status:** `{status}`")
+        lines.append(f"- **Criado:** {self.state_doc.get('created_iso')}  **Atualizado:** {now_iso()}")
+        lines.append(f"- **Boot armado:** `{self.state_doc.get('armed_boot_id')}`  **Boot atual:** `{self.boot_id}`")
+        lines.append(f"- **Modelo / BIOS / kernel:** {backup.get('model', '?')} / {backup.get('bios', '?')} / {backup.get('kernel', '?')}")
+        lines.append(f"- **Driver NVIDIA / cardwire:** {backup.get('nvidia_driver', '?')} / {backup.get('cardwire_version', '?')}")
+        lines.append(f"- **Log dir:** `{self.log_dir}`")
+        lines.append(f"- **Resultados:** PASS={counts.get('PASS', 0)}  FAIL={counts.get('FAIL', 0)}  SKIP={counts.get('SKIP', 0)}")
+        if self.state_doc.get("cleanup_ok") is not None:
+            lines.append(f"- **Limpeza/restauração:** {'OK' if self.state_doc.get('cleanup_ok') else 'COM PENDÊNCIAS'}")
+        if fatal_error:
+            lines.append(f"- **ERRO:** {fatal_error}")
+        lines.append("")
+
+        if status == "armed":
+            lines.append("Teste armado. O `cardwired` iniciará antes do display manager com `Integrated`; "
+                         "após o reboot e o login (na bateria), rode `./bin/asustuf-quiet-wake-test` novamente.\n")
+        else:
+            # conclusão do isolamento
+            iso_rec = next((r for r in self.results if r["test"] == "analise.isolamento_atributos"), None)
+            winner = next((r for r in self.results if r["test"] == "resultado.mitigacao"), None)
+            lines.append("## Conclusão\n")
+            if iso_rec:
+                lines.append(f"- **Isolamento:** {iso_rec['summary']}")
+            if winner:
+                lines.append(f"- **Mitigação:** {winner['summary']}")
+            lines.append("")
+
+            # tabela dos probes
+            lines.append("## Sondas D3cold↔D0\n")
+            lines.append("| Sonda | Acordou | 1º fora D3cold | Retorno D3cold estável | Fora D3cold total | NVRM asserts | Ação |")
+            lines.append("|---|---:|---:|---:|---:|---:|---|")
+            for row in self.probe_rows:
+                r = row["result"]
+                a = r.get("action") or {}
+                act = ""
+                if isinstance(a, dict):
+                    if "cmd" in a:
+                        act = " ".join(str(x) for x in a["cmd"][:6]) + f" rc={a.get('rc')}"
+                    elif "write" in a:
+                        w = a["write"] if isinstance(a["write"], dict) else {}
+                        act = f"write={a.get('written') or w.get('written') or w.get('value')} ok={w.get('ok')}"
+                    elif "noop" in a:
+                        act = "noop"
+                lines.append(
+                    f"| `{row['name']}` | {'sim' if r.get('woke') else 'não'} | "
+                    f"{r.get('first_non_d3cold_t')}s | "
+                    f"{('sim' if r.get('returned_d3cold') else 'não')} ({r.get('first_return_t')}s) | "
+                    f"{r.get('non_d3cold_total_s')}s | {r.get('dmesg_nvrm_assert_count')} | {act} |")
+            lines.append("")
+
+            # atributos isolados
+            if self.attr_probe_results:
+                lines.append("## Isolamento dos atributos `asus-armoury` (asusd parado)\n")
+                lines.append("| Atributo | Antes | Escrito | Depois | Acordou | 1º D0 | Fora D3cold | NVRM asserts |")
+                lines.append("|---|---|---|---|---:|---:|---:|---:|")
+                for n, r in self.attr_probe_results.items():
+                    lines.append(f"| `{n}` | {r.get('attr_before')} | {r.get('attr_alt')} | "
+                                 f"{r.get('attr_after_write')} | {'sim' if r.get('woke') else 'não'} | "
+                                 f"{r.get('first_non_d3cold_t')} | {r.get('non_d3cold_total_s')}s | "
+                                 f"{r.get('dmesg_nvrm_assert_count')} |")
+                lines.append("")
+
+            if self.mitigation_results:
+                lines.append("## Mitigações testadas (`/etc/asusd/asusd.ron`)\n")
+                for m in self.mitigation_results:
+                    lines.append(f"- **`{m.get('label')}`** — ok={m.get('ok')}; "
+                                 f"disable_tuning={m.get('disable_tuning')}; clear_armoury={m.get('clear_armoury')}; "
+                                 f"profile_set={m.get('profile_set')}; policy={m.get('policy')}; "
+                                 f"policy_repetida={m.get('policy_repetida')}"
+                                 + (f"; erro={m.get('error')}" if m.get("error") else ""))
+                lines.append("")
+
+            fails = [r for r in self.results if r["status"] == "FAIL"]
+            lines.append("## Resumo\n")
+            if fails:
+                lines.append(f"Foram registradas **{len(fails)} falhas**:\n")
+                for r in fails[:20]:
+                    lines.append(f"- `{r['test']}` — {r['summary']}")
+                lines.append("")
+            else:
+                lines.append("Nenhuma falha registrada.\n")
+
+        lines.append("## Resultados\n")
+        lines.append("| Teste | Status | Resumo |")
+        lines.append("|---|---|---|")
+        for r in self.results:
+            lines.append(f"| `{r['test']}` | {r['status']} | {str(r['summary']).replace('|', '/')[:800]} |")
+        lines.append("")
+
+        if backup:
+            lines.append("## Snapshot / estado original\n")
+            lines.append(f"- `/etc/cardwire` existia: {backup.get('dirs', {}).get('etc', {}).get('existed')}; "
+                         f"`/var/lib/cardwire` existia: {backup.get('dirs', {}).get('var', {}).get('existed')}")
+            lines.append(f"- cardwired: enabled={backup.get('cardwired_enabled')!r} active={backup.get('cardwired_active')!r}")
+            lines.append(f"- asusd active={backup.get('asusd_active')!r}; nvidia-powerd active={backup.get('nvidia_powerd_active')!r}; "
+                         f"painel={backup.get('panel')}; brilho basal={backup.get('brightness', {}).get('pct')}%")
+            lines.append(f"- perfil de plataforma basal={backup.get('platform_profile')!r}")
+            attrs0 = backup.get("asus_attrs") or {}
+            if attrs0:
+                lines.append("- atributos asus-armoury basais: " +
+                             ", ".join(f"`{k}`={v.get('value')}" for k, v in attrs0.items()))
+            lines.append("")
+
+        try:
+            (self.log_dir / "report.md").write_text("\n".join(lines) + "\n")
+            (self.log_dir / "report.json").write_text(json.dumps({
+                "schema": 1, "test": "quiet-wake", "status": status, "fatal_error": fatal_error,
+                "created": self.state_doc.get("created_iso"), "updated": now_iso(),
+                "armed_boot_id": self.state_doc.get("armed_boot_id"), "current_boot_id": self.boot_id,
+                "counts": self.counts, "results": self.results,
+                "cleanup_ok": self.state_doc.get("cleanup_ok"),
+                "cleanup": self.state_doc.get("cleanup"),
+                "mitigation_winner": self.mitigation_winner,
+                "mitigation_results": self.mitigation_results,
+                "attrs_start": self.start_attrs,
+                "meta": {"backup": {k: v for k, v in backup.items() if k != "asusd_ron"}},
+            }, ensure_ascii=False, indent=2, default=str) + "\n")
+        except Exception as e:
+            self.log(f"AVISO: falha ao gravar relatório: {e}", level="WARN")
+
+
+# ---------------------------------------------------------------------- self-test
+def run_self_test() -> int:
+    passes, fails = [], []
+
+    def check(name, cond, detail=""):
+        (passes if cond else fails).append(name)
+        print(f"[{'PASS' if cond else 'FAIL'}] {name}" + (f" — {detail}" if detail else ""))
+
+    import subprocess
+    p = subprocess.run([sys.executable, "-m", "py_compile", str(Path(__file__).resolve())],
+                       capture_output=True, text=True)
+    check("py_compile asustuf-quiet-wake-test", p.returncode == 0, p.stderr.strip()[:200])
+    check("arquivo executável", os.access(Path(__file__).resolve(), os.X_OK))
+
+    sample_ron = """(
+    dc_profile_tunings: {
+        Quiet: (
+            enabled: true,
+            group: {
+                PptPl2Sppt: 60,
+                PptPl1Spl: 40,
+                NvTempTarget: 85,
+                NvDynamicBoost: 0,
+            },
+        ),
+        Balanced: (
+            enabled: false,
+            group: {},
+        ),
+    },
+    ac_profile_tunings: {
+        Quiet: (
+            enabled: true,
+            group: {
+                PptPl2Sppt: 95,
+                NvTempTarget: 85,
+            },
+        ),
+    },
+    armoury_settings: {
+        PanelOverdrive: 1,
+    },
+)
+"""
+    p1, i1 = patch_asusd_ron(sample_ron, disable_dc_quiet=True, clear_armoury=False)
+    dc_block = p1[p1.index("dc_profile_tunings"):p1.index("ac_profile_tunings")]
+    ac_block = p1[p1.index("ac_profile_tunings"):p1.index("armoury_settings")]
+    check("patch desabilita apenas dc_profile_tunings.Quiet.enabled",
+          not i1["errors"] and "enabled: false" in dc_block and "enabled: true" not in dc_block
+          and "enabled: true" in ac_block and "PanelOverdrive: 1" in p1, str(i1))
+    p2, i2 = patch_asusd_ron(sample_ron, disable_dc_quiet=True, clear_armoury=True)
+    check("patch clear_armoury esvazia armoury_settings",
+          not i2["errors"] and "armoury_settings: {}" in p2 and "PanelOverdrive" not in p2, str(i2))
+    p3, i3 = patch_asusd_ron(sample_ron.replace("dc_profile_tunings", "x_tunings"))
+    check("patch informa erro quando bloco ausente", bool(i3["errors"]) and p3 == sample_ron.replace("dc_profile_tunings", "x_tunings"))
+
+    alt_nv = choose_alt_value("nv_temp_target", "87", {"min_value": "75", "max_value": "87", "default_value": "87"})
+    alt_pl1 = choose_alt_value("ppt_pl1_spl", "45", {"min_value": "25", "max_value": "45", "default_value": "45"})
+    alt_pl2 = choose_alt_value("ppt_pl2_sppt", "60", {"min_value": "35", "max_value": "60", "default_value": "60"})
+    check("choose_alt_value escolhe valor diferente e dentro da faixa",
+          alt_nv != "87" and 75 <= int(alt_nv) <= 87
+          and alt_pl1 != "45" and 25 <= int(alt_pl1) <= 45
+          and alt_pl2 != "60" and 35 <= int(alt_pl2) <= 60
+          and choose_alt_value("panel_overdrive", "1", {"possible_values": "0;1"}) == "0"
+          and choose_alt_value("nv_dynamic_boost", "0", {"min_value": "0", "max_value": "0", "default_value": "0"}) == "0",
+          f"{alt_nv},{alt_pl1},{alt_pl2}")
+    check("find_nvrm_asserts detecta PlatformRequestHandler/PshareStatus",
+          len(find_nvrm_asserts([
+              "[ 1.0] NVRM: nvAssertOkFailedNoLog: Assertion failed: ... PlatformRequestHandler failed",
+              "[ 1.1] PshareStatus",
+              "[ 1.2] unrelated line",
+          ])) == 2)
+
+    # integração estática com os scripts existentes
+    check("helper compilado presente", HELPER.is_file() and os.access(HELPER, os.X_OK), str(HELPER))
+    if HELPER.is_file():
+        rc, out, err = eco.run_cmd([str(HELPER), "--root", str(ROOT), "policy", "--dry-run", "--simulate-ac", "0"], timeout=20)
+        try:
+            plan = json.loads(out)
+        except Exception:
+            plan = {}
+        acts = [(s.get("action"), s.get("mode") or s.get("profile"))
+                for s in (plan.get("steps") or []) if isinstance(s, dict)]
+        check("helper: plano bateria inclui cardwire Integrated e asus_profile Quiet",
+              plan.get("ok") is True and plan.get("policy") == "optimized-battery"
+              and ("cardwire", "integrated") in acts and ("asus_profile", "Quiet") in acts, str(acts))
+
+    print(f"\nSELF-TEST: {len(passes)} PASS, {len(fails)} FAIL")
+    return 0 if not fails else 1
+
+
+def ensure_root(argv: list[str]) -> None:
+    if os.geteuid() == 0:
+        return
+    try:
+        import pwd
+        user = pwd.getpwuid(os.getuid()).pw_name
+    except Exception:
+        user = os.environ.get("USER", "turie")
+    env_user = os.environ.get("ASUSTUF_USER") or user
+    script = str(Path(__file__).resolve())
+    cmd = ["sudo", "-E", "env", f"ASUSTUF_USER={env_user}", f"ASUSTUF_ROOT={ROOT}", sys.executable, script, *argv]
+    os.execvp("sudo", cmd)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--reboot", action="store_true", help="no setup, reinicia automaticamente após armar")
+    ap.add_argument("--abort", action="store_true", help="desarma/restaura o snapshot sem reiniciar/verificar")
+    ap.add_argument("--status", action="store_true", help="mostra o estado do teste")
+    ap.add_argument("--self-test", action="store_true", help="executa testes internos sem tocar no hardware e sai")
+    ap.add_argument("--wait-battery", type=float, default=300.0,
+                    help="segundos aguardando o carregador ser desconectado (padrão 300)")
+    ap.add_argument("--window", type=float, default=12.0,
+                    help="janela de observação sem wake, em segundos (padrão 12)")
+    ap.add_argument("--return-timeout", type=float, default=35.0,
+                    help="tempo máximo aguardando retorno a D3cold estável após wake (padrão 35)")
+    ap.add_argument("--no-direct-cardwire", action="store_true",
+                    help="não executa o diagnóstico cardwire set integrated direto")
+    args = ap.parse_args()
+
+    if args.self_test:
+        return run_self_test()
+
+    ensure_root(sys.argv[1:])
+
+    t = QuietWakeTest(args)
+    if args.status:
+        return t.cmd_status()
+    if args.abort:
+        return t.cmd_abort()
+
+    st = t.load_state()
+    if st and st.get("status") in ("armed", "verifying") and st.get("armed_boot_id") != t.boot_id:
+        return t.cmd_verify_quiet()
+    if st and st.get("status") in ("armed", "arming", "verifying") and st.get("armed_boot_id") == t.boot_id:
+        if args.reboot:
+            print("Já existe teste armado neste boot; reinicie para verificar.")
+            return 2
+        print("Já existe um teste armado neste boot. Reinicie a máquina e rode novamente para verificar, ou use --abort para desarmar.")
+        return 2
+    return t.cmd_setup()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

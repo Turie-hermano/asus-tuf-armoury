@@ -745,9 +745,20 @@ push_step(&mut steps, json!({"action": "cardwire", "mode": "integrated"}));
 
 ### 4.5 Teste de isolamento e validação
 
-Executar em boot Eco (cardwired Integrated antes do DM) com dGPU em D3cold,
-coletando `cardwire gpu 1 --power` a cada 0,5 s + `journalctl -k` +
-`journalctl -u asusd`; restaurar atributos/perfil ao final.
+Automatizado em `bin/asustuf-quiet-wake-test` (ver
+[quiet-wake-test.md](quiet-wake-test.md)): arma o boot Eco, mede o baseline,
+o helper cardwire (early-return), o `cardwire set integrated` direto,
+`asusctl profile set Quiet` original, a escrita direta de `platform_profile`
+(com `asusd` ativo e parado) e cada atributo `asus-armoury` um a um; depois
+testa as variantes de `/etc/asusd/asusd.ron` (desabilitar
+`dc_profile_tunings.Quiet.enabled` e, se preciso, esvaziar
+`armoury_settings`), valida `profile set Quiet`/`policy --execute`/repetição
+sem nenhum wake e restaura tudo.
+
+Roteiro manual equivalente (o script segue esta ordem): executar em boot Eco
+(cardwired Integrated antes do DM) com dGPU em D3cold, coletando
+`cardwire gpu 1 --power` a cada 0,5 s + `journalctl -k` + `journalctl -u asusd`;
+restaurar atributos/perfil ao final.
 
 1. **Baseline:** `cardwire gpu 1 --power` = D3cold; aguardar 30 s → deve
    permanecer D3cold.
