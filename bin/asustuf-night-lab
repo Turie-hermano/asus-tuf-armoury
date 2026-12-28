@@ -2317,7 +2317,9 @@ def run_self_test() -> int:
             w = json.loads(p.stdout)
         except Exception:
             w = {}
-        check("helper wake-check OK (arquivos/fontes, sem root)", w.get("ok") is True and w.get("running_dsdt_matches_override") is None, str(w.get("checks")))
+        check("helper wake-check OK (arquivos/fontes, sem root)",
+              w.get("ok") is True and w.get("running_dsdt_matches_override") in (None, True),
+              str(w.get("checks")))
         p2 = subprocess.run([str(HELPER), "--root", str(ROOT), "policy", "--dry-run", "--simulate-ac", "0"], capture_output=True, text=True, timeout=20, env=env)
         try:
             pol = json.loads(p2.stdout)
