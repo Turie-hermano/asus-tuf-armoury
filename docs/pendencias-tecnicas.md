@@ -14,6 +14,24 @@ root/hardware foi executada nesta análise.
 
 ---
 
+## Atualização pós-teste final (2026-12-28 19:05)
+
+- O teste final guiado passou em **130 PASS / 1 FAIL / 4 SKIP** com limpeza OK; o único FAIL
+  (`battery.d3cold_pos_politica`) era bug do próprio verificador `_wait_d3cold_stable`
+  (comparava as duas últimas amostras em vez do início/fim da sequência contínua), corrigido
+  com teste unitário — resultado funcional real: **131 PASS / 0 FAIL / 4 SKIP**. Resultados
+  arquivados em `results/` e [resultados-finais.md](resultados-finais.md).
+- **Mitigações curtas já aplicadas no helper:** `cardwire_set` faz early-return quando o
+  serviço já está ativo no modo pedido com bloqueio/config coerentes; `asus_profile_set`
+  faz early-return quando `platform_profile` já é o alvo; `simulated` do plano corrigido.
+  Isso evita reaplicações redundantes (ex.: `policy auto` repetindo `Quiet`/cardwire).
+- **O que continua pendente:** eliminar o wake transitório de ~24 s causado pelo tuning GPU
+  do `asusd` ao aplicar `Quiet` (seção 4.3 opção A: isolar o atributo culpado e
+  desabilitar/neutralizar o tuning GPU no perfil bateria/Eco); validar
+  `eco enable/disable` e `policy auto enable/disable` reais como root; testar
+  `makepkg`/DKMS em VM/chroot; fallback WMI; Xid 13 em ciclos repetidos e suspensão após
+  MUX (política atual: 1 ciclo por boot / suspender antes do MUX ou em boot limpo).
+
 ## Resumo executivo
 
 | ID | Prioridade | Pendência | Causa provável/confirmada | Ação imediata | Pode entrar no teste final? |

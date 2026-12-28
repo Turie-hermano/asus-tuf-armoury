@@ -1,0 +1,1784 @@
+{
+  "status": "completed_with_failures",
+  "fatal_error": null,
+  "created": "2026-12-28T18:57:35-03:00",
+  "updated": "2026-12-28T19:03:59-03:00",
+  "armed_boot_id": "6190c6f2-d0f4-442a-bca7-9cc68b0ed884",
+  "current_boot_id": "c9f98268-79bc-447b-af38-737237901657",
+  "counts": {
+    "PASS": 42,
+    "FAIL": 1,
+    "SKIP": 0
+  },
+  "results": [
+    {
+      "seq": 1,
+      "ts": "2026-12-28T18:57:35-03:00",
+      "test": "setup.snapshot",
+      "status": "PASS",
+      "ok": true,
+      "summary": "snapshot salvo em /var/log/asustuf-lab/battery-test-20261228-185735/snapshot: /etc/cardwire=sim /var/lib/cardwire=sim; cardwired enabled='disabled' active='inactive'; nvidia-powerd active='active'; painel=igpu; brilho=11.0%",
+      "data": {
+        "backup_summary": {
+          "cardwired_enabled": "disabled",
+          "cardwired_active": "inactive",
+          "nvidia_powerd_active": "active",
+          "brightness": {
+            "name": "nvidia_wmi_ec_backlight",
+            "cur": 11,
+            "max": 100,
+            "pct": 11.0
+          },
+          "panel": "igpu",
+          "dm_unit": "plasmalogin.service",
+          "gpu_mux_mode": "1",
+          "dgpu_disable": "0"
+        }
+      }
+    },
+    {
+      "seq": 2,
+      "ts": "2026-12-28T18:57:35-03:00",
+      "test": "setup.cardwire_configurado",
+      "status": "PASS",
+      "ok": true,
+      "summary": "cardwire set integrated rc=0 out='Mode has been set to Integrated'; configs={'experimental-nvidia-block': {'rc': 0, 'out': 'ExperimentalNvidiaBlock set to true', 'err': ''}, 'battery-auto-switch': {'rc': 0, 'out': 'BatteryAutoSwitch set to false', 'err': ''}}",
+      "data": {
+        "set": {
+          "rc": 0,
+          "out": "Mode has been set to Integrated",
+          "err": ""
+        },
+        "config": {
+          "experimental-nvidia-block": {
+            "rc": 0,
+            "out": "ExperimentalNvidiaBlock set to true",
+            "err": ""
+          },
+          "battery-auto-switch": {
+            "rc": 0,
+            "out": "BatteryAutoSwitch set to false",
+            "err": ""
+          }
+        }
+      }
+    },
+    {
+      "seq": 3,
+      "ts": "2026-12-28T18:57:36-03:00",
+      "test": "setup.mode_integrated_persistido",
+      "status": "PASS",
+      "ok": true,
+      "summary": "cardwire get mode='Integrated'; mode.json='{\\n  \"mode\": \"integrated\"\\n}'",
+      "data": {
+        "get": "Current Mode: Integrated\nAvailable Mode: integrated, hybrid, smart",
+        "mode_json": "{\n  \"mode\": \"integrated\"\n}"
+      }
+    },
+    {
+      "seq": 4,
+      "ts": "2026-12-28T18:57:36-03:00",
+      "test": "setup.cardwired_parado_antes_do_reboot",
+      "status": "PASS",
+      "ok": true,
+      "summary": "cardwired active='inactive' (aplica no próximo boot)",
+      "data": {
+        "active": "inactive"
+      }
+    },
+    {
+      "seq": 5,
+      "ts": "2026-12-28T18:57:37-03:00",
+      "test": "setup.dropins_e_habilitacao",
+      "status": "PASS",
+      "ok": true,
+      "summary": "daemon-reload rc=0; enable rc=0; cardwired enabled='enabled'; dropins carregados=True (cardwired=/etc/systemd/system/cardwired.service.d/10-asustuf-eco-boot.conf; plasmalogin.service=/etc/systemd/system/plasmalogin.service.d/10-asustuf-eco-boot.conf)",
+      "data": {
+        "cardwired_dropin": "/etc/systemd/system/cardwired.service.d/10-asustuf-eco-boot.conf",
+        "dm_dropin": "/etc/systemd/system/plasmalogin.service.d/10-asustuf-eco-boot.conf",
+        "show_cardwired": {
+          "FragmentPath": "/usr/lib/systemd/system/cardwired.service",
+          "DropInPaths": "/etc/systemd/system/cardwired.service.d/10-asustuf-eco-boot.conf"
+        },
+        "show_dm": {
+          "Wants": "cardwired.service",
+          "After": "sysinit.target system.slice plymouth-quit.service systemd-journald.socket getty@tty1.service systemd-user-sessions.service kmsconvt@tty1.service basic.target cardwired.service systemd-logind.service switcheroo-control.service",
+          "DropInPaths": "/etc/systemd/system/plasmalogin.service.d/10-asustuf-eco-boot.conf"
+        },
+        "enable": {
+          "rc": 0,
+          "out": "",
+          "err": "Created symlink '/etc/systemd/system/multi-user.target.wants/cardwired.service' → '/usr/lib/systemd/system/cardwired.service'."
+        }
+      }
+    },
+    {
+      "seq": 6,
+      "ts": "2026-12-28T18:57:37-03:00",
+      "test": "setup.armado",
+      "status": "PASS",
+      "ok": true,
+      "summary": "teste armado para o próximo boot (boot atual 6190c6f2…): cardwired iniciará antes de plasmalogin.service com modo Integrated persistido",
+      "data": {
+        "armed_boot_id": "6190c6f2-d0f4-442a-bca7-9cc68b0ed884",
+        "dm_unit": "plasmalogin.service",
+        "log_dir": "/var/log/asustuf-lab/battery-test-20261228-185735"
+      }
+    },
+    {
+      "seq": 7,
+      "ts": "2026-12-28T18:59:55-03:00",
+      "test": "boot.reboot_confirmado",
+      "status": "PASS",
+      "ok": true,
+      "summary": "boot armado=6190c6f2… → boot atual=c9f98268…",
+      "data": {
+        "armed_boot_id": "6190c6f2-d0f4-442a-bca7-9cc68b0ed884",
+        "current_boot_id": "c9f98268-79bc-447b-af38-737237901657"
+      }
+    },
+    {
+      "seq": 8,
+      "ts": "2026-12-28T18:59:55-03:00",
+      "test": "battery.fonte_bateria",
+      "status": "PASS",
+      "ok": true,
+      "summary": "on_ac=False status='Discharging' capacidade=91% energia=64.18Wh potência=0.00W",
+      "data": {
+        "on_ac": false,
+        "mains": [
+          {
+            "name": "ADP0",
+            "online": false
+          }
+        ],
+        "batteries": [
+          {
+            "name": "BAT0",
+            "status": "Discharging",
+            "capacity": 91,
+            "energy_now": 64182000,
+            "energy_full": 70529000,
+            "energy_full_design": 90005000,
+            "power_now": 0,
+            "voltage_now": 16492000
+          }
+        ],
+        "battery": {
+          "name": "BAT0",
+          "status": "Discharging",
+          "capacity": 91,
+          "energy_now": 64182000,
+          "energy_full": 70529000,
+          "energy_full_design": 90005000,
+          "power_now": 0,
+          "voltage_now": 16492000
+        }
+      }
+    },
+    {
+      "seq": 9,
+      "ts": "2026-12-28T18:59:55-03:00",
+      "test": "battery.estado_inicial",
+      "status": "PASS",
+      "ok": true,
+      "summary": "BAT0 Discharging 91% energia=64.18/70.53Wh ciclos=None potência=0.00W",
+      "data": {
+        "on_ac": false,
+        "mains": [
+          {
+            "name": "ADP0",
+            "online": false
+          }
+        ],
+        "batteries": [
+          {
+            "name": "BAT0",
+            "status": "Discharging",
+            "capacity": 91,
+            "energy_now": 64182000,
+            "energy_full": 70529000,
+            "energy_full_design": 90005000,
+            "power_now": 0,
+            "voltage_now": 16492000
+          }
+        ],
+        "battery": {
+          "name": "BAT0",
+          "status": "Discharging",
+          "capacity": 91,
+          "energy_now": 64182000,
+          "energy_full": 70529000,
+          "energy_full_design": 90005000,
+          "power_now": 0,
+          "voltage_now": 16492000
+        }
+      }
+    },
+    {
+      "seq": 10,
+      "ts": "2026-12-28T18:59:55-03:00",
+      "test": "boot.cardwired_ativo",
+      "status": "PASS",
+      "ok": true,
+      "summary": "cardwired=active/running dropins=/etc/systemd/system/cardwired.service.d/10-asustuf-eco-boot.conf",
+      "data": {
+        "show_cardwired": {
+          "ActiveState": "active",
+          "SubState": "running",
+          "DropInPaths": "/etc/systemd/system/cardwired.service.d/10-asustuf-eco-boot.conf",
+          "ActiveEnterTimestampMonotonic": "6458625",
+          "ExecMainStartTimestampMonotonic": "5494208"
+        },
+        "show_dm": {
+          "ActiveState": "active",
+          "ActiveEnterTimestampMonotonic": "6477797",
+          "ExecMainStartTimestampMonotonic": "6477626"
+        },
+        "dm_unit": "plasmalogin.service"
+      }
+    },
+    {
+      "seq": 11,
+      "ts": "2026-12-28T18:59:55-03:00",
+      "test": "boot.ordem_cardwired_antes_do_display_manager",
+      "status": "PASS",
+      "ok": true,
+      "summary": "cardwired ActiveEnter=6.459s < plasmalogin.service start=6.478s < KWin pid 2064 1ª linha=17.407s",
+      "data": {
+        "cardwired_main_start_ts_s": 5.494208,
+        "cardwired_active_enter_ts_s": 6.458625,
+        "cardwired_active_enter_raw_us": "6458625",
+        "dm_unit": "plasmalogin.service",
+        "dm_start_ts_s": 6.477626,
+        "dm_start_raw_us": "6477626",
+        "kwin_pid": 2064,
+        "kwin_first_ts_s": 17.406746,
+        "show_dm": {
+          "ActiveState": "active",
+          "ActiveEnterTimestampMonotonic": "6477797",
+          "ExecMainStartTimestampMonotonic": "6477626"
+        }
+      }
+    },
+    {
+      "seq": 12,
+      "ts": "2026-12-28T18:59:55-03:00",
+      "test": "boot.cardwired_aplicou_integrated",
+      "status": "PASS",
+      "ok": true,
+      "summary": "journal cardwired: Switched to Integrated=True; fallback/erro=False",
+      "data": {
+        "journal_tail": "n_wayland[1178] tried to access GPU 1 (blocked by cardwire)\n[    9.636498] Batbook cardwired[800]: [INFO ] wireplumber[1309] tried to access GPU 1 (blocked by cardwire)\n[   10.962738] Batbook cardwired[800]: [INFO ] plasma-login-wallpaper[1260] tried to access GPU 1 (blocked by cardwire)\n[   11.005195] Batbook cardwired[800]: [INFO ] plasma-login-greeter[1259] tried to access GPU 1 (blocked by cardwire)\n[   19.194636] Batbook cardwired[800]: [INFO ] systemd[937] tried to access GPU 1 (blocked by cardwire)\n[   19.483130] Batbook cardwired[800]: [INFO ] kwin_wayland[2064] tried to access GPU 1 (blocked by cardwire)\n[   19.784981] Batbook cardwired[800]: [INFO ] wireplumber[2171] tried to access GPU 1 (blocked by cardwire)\n[   21.246222] Batbook cardwired[800]: [INFO ] Xwayland[2230] tried to access GPU 1 (blocked by cardwire)\n[   21.283609] Batbook cardwired[800]: [INFO ] org_kde_powerdevil[2217] tried to access GPU 1 (blocked by cardwire)\n[   21.407680] Batbook cardwired[800]: [INFO ] plasmashell[2075] tried to access GPU 1 (blocked by cardwire)\n[   21.740631] Batbook cardwired[800]: [INFO ] rog-control-center[2386] tried to access GPU 1 (blocked by cardwire)\n[   21.858385] Batbook cardwired[800]: [INFO ] bwrap[2374] tried to access GPU 1 (blocked by cardwire)\n[   23.557225] Batbook cardwired[800]: [INFO ] easyeffects[2603] tried to access GPU 1 (blocked by cardwire)\n[   28.009998] Batbook cardwired[800]: [INFO ] NVIDIA GeForce RTX 4060 Laptop GPU: Power state changed: D3Cold\n",
+        "applied": true,
+        "fallback": false
+      }
+    },
+    {
+      "seq": 13,
+      "ts": "2026-12-28T18:59:55-03:00",
+      "test": "cardwire.modo_integrated",
+      "status": "PASS",
+      "ok": true,
+      "summary": "modo='Integrated' (rc=0); esperado Integrated",
+      "data": {
+        "get": {
+          "rc": 0,
+          "out": "Current Mode: Integrated\nAvailable Mode: integrated, hybrid, smart",
+          "err": "",
+          "parsed": {
+            "mode": "Integrated",
+            "mode_lower": "integrated",
+            "available": "integrated, hybrid, smart"
+          }
+        },
+        "list_raw": "{\n  \"0\": {\n    \"id\": 0,\n    \"name\": \"Intel\",\n    \"pci\": \"0000:00:02.0\",\n    \"render\": 128,\n    \"card\": 1,\n    \"default\": true,\n    \"discrete\": false,\n    \"virtual_gpu\": false,\n    \"available\": true,\n    \"vendor\": \"Intel\",\n    \"driver\": \"i915\",\n    \"blocked\": false,\n    \"launchable\": true,\n    \"nvidia\": false,\n    \"nvidia_minor\": \"none\"\n  },\n  \"1\": {\n    \"id\": 1,\n    \"name\": \"NVIDIA GeForce RTX 4060 Laptop GPU\",\n    \"pci\": \"0000:01:00.0\",\n    \"render\": 129,\n    \"card\": 2,\n    \"default\": false,\n    \"discrete\": true,\n    \"virtual_gpu\": false,\n    \"available\": true,\n    \"vendor\": \"Nvidia\",\n    \"driver\": \"nvidia\",\n    \"blocked\": true,\n    \"launchable\": false,\n    \"nvidia\": true,\n    \"nvidia_minor\": \"0\"\n  }\n}\n"
+      }
+    },
+    {
+      "seq": 14,
+      "ts": "2026-12-28T18:59:55-03:00",
+      "test": "cardwire.config_segura",
+      "status": "PASS",
+      "ok": true,
+      "summary": "experimental-nvidia-block='ExperimentalNvidiaBlock: true' battery-auto-switch='BatteryAutoSwitch: false'",
+      "data": {
+        "configs": {
+          "config_experimental-nvidia-block": {
+            "rc": 0,
+            "out": "ExperimentalNvidiaBlock: true",
+            "err": ""
+          },
+          "config_battery-auto-switch": {
+            "rc": 0,
+            "out": "BatteryAutoSwitch: false",
+            "err": ""
+          }
+        }
+      }
+    },
+    {
+      "seq": 15,
+      "ts": "2026-12-28T18:59:55-03:00",
+      "test": "cardwire.dgpu_bloqueada",
+      "status": "PASS",
+      "ok": true,
+      "summary": "dGPU id=1 pci=0000:01:00.0 blocked=True discrete=True card=2 render=129",
+      "data": {
+        "dgpu": {
+          "id": 1,
+          "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+          "pci": "0000:01:00.0",
+          "render": 129,
+          "card": 2,
+          "default": false,
+          "discrete": true,
+          "virtual_gpu": false,
+          "available": true,
+          "vendor": "Nvidia",
+          "driver": "nvidia",
+          "blocked": true,
+          "launchable": false,
+          "nvidia": true,
+          "nvidia_minor": "0"
+        },
+        "gpus": [
+          {
+            "id": 0,
+            "name": "Intel",
+            "pci": "0000:00:02.0",
+            "render": 128,
+            "card": 1,
+            "default": true,
+            "discrete": false,
+            "virtual_gpu": false,
+            "available": true,
+            "vendor": "Intel",
+            "driver": "i915",
+            "blocked": false,
+            "launchable": true,
+            "nvidia": false,
+            "nvidia_minor": "none"
+          },
+          {
+            "id": 1,
+            "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+            "pci": "0000:01:00.0",
+            "render": 129,
+            "card": 2,
+            "default": false,
+            "discrete": true,
+            "virtual_gpu": false,
+            "available": true,
+            "vendor": "Nvidia",
+            "driver": "nvidia",
+            "blocked": true,
+            "launchable": false,
+            "nvidia": true,
+            "nvidia_minor": "0"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 16,
+      "ts": "2026-12-28T18:59:55-03:00",
+      "test": "cardwire.acesso_negado",
+      "status": "PASS",
+      "ok": true,
+      "summary": "processo do usuário: nvidia_smi_rc=9 /dev/nvidiactl=err:2:No such file or directory /dev/nvidia0=err:2:No such file or directory /dev/dri/card2=err:2:No such file or directory /dev/dri/renderD129=err:2:No such file or directory abertos=[]",
+      "data": {
+        "paths": [
+          "/dev/nvidiactl",
+          "/dev/nvidia0",
+          "/dev/dri/card2",
+          "/dev/dri/renderD129"
+        ],
+        "/dev/nvidiactl": "err:2:No such file or directory",
+        "/dev/nvidia0": "err:2:No such file or directory",
+        "/dev/dri/card2": "err:2:No such file or directory",
+        "/dev/dri/renderD129": "err:2:No such file or directory",
+        "nvidia_smi_rc": 9,
+        "nvidia_smi_out": "NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver. Make sure that the latest NVIDIA driver is installed and running.",
+        "opened": [],
+        "access_allowed": false,
+        "access_blocked": true
+      }
+    },
+    {
+      "seq": 17,
+      "ts": "2026-12-28T18:59:55-03:00",
+      "test": "cardwire.nvidia_powerd_parado",
+      "status": "PASS",
+      "ok": true,
+      "summary": "nvidia-powerd estado='inactive' (Integrated deve manter parado)",
+      "data": {
+        "state": "inactive"
+      }
+    },
+    {
+      "seq": 18,
+      "ts": "2026-12-28T18:59:55-03:00",
+      "test": "session.kwin_no_igpu",
+      "status": "PASS",
+      "ok": true,
+      "summary": "KWin pid=2064 renderer='Intel / Mesa Intel(R) Graphics (RPL-P)' outputs=['eDP-1']",
+      "data": {
+        "session": {
+          "ts": "2026-12-28T18:59:55-03:00",
+          "kwin_pids": [
+            2064
+          ],
+          "kwin_pid": 2064,
+          "panel": "igpu",
+          "edp": {
+            "card1-eDP-1": "connected"
+          },
+          "brightness": {
+            "name": "nvidia_wmi_ec_backlight",
+            "cur": 11,
+            "max": 100,
+            "pct": 11.0
+          },
+          "kwin_support": {
+            "rc": 0,
+            "ok": true,
+            "vendor": "Intel",
+            "renderer": "Mesa Intel(R) Graphics (RPL-P)",
+            "outputs": [
+              "eDP-1"
+            ]
+          },
+          "kscreen": {
+            "ok": true,
+            "outputs": [
+              {
+                "name": "eDP-1",
+                "connected": true,
+                "enabled": true,
+                "currentModeId": "1"
+              }
+            ],
+            "active": [
+              {
+                "name": "eDP-1",
+                "connected": true,
+                "enabled": true,
+                "currentModeId": "1"
+              }
+            ],
+            "rc": 0
+          }
+        }
+      }
+    },
+    {
+      "seq": 19,
+      "ts": "2026-12-28T18:59:55-03:00",
+      "test": "session.saida_habilitada",
+      "status": "PASS",
+      "ok": true,
+      "summary": "painel=igpu edp={'card1-eDP-1': 'connected'} igpu_conectado=True kscreen_ativos=['eDP-1'] connected=[{'name': 'eDP-1', 'connected': True, 'enabled': True, 'currentModeId': '1'}]",
+      "data": {
+        "panel": "igpu",
+        "edp": {
+          "card1-eDP-1": "connected"
+        },
+        "kscreen": {
+          "ok": true,
+          "outputs": [
+            {
+              "name": "eDP-1",
+              "connected": true,
+              "enabled": true,
+              "currentModeId": "1"
+            }
+          ],
+          "active": [
+            {
+              "name": "eDP-1",
+              "connected": true,
+              "enabled": true,
+              "currentModeId": "1"
+            }
+          ],
+          "rc": 0
+        }
+      }
+    },
+    {
+      "seq": 20,
+      "ts": "2026-12-28T18:59:55-03:00",
+      "test": "session.sem_erros_de_saida",
+      "status": "PASS",
+      "ok": true,
+      "summary": "KWin pid=2064 linhas=6 erros=0; erros de saída no usuário=0",
+      "data": {
+        "kwin_pid": 2064,
+        "kwin_lines": 6,
+        "kwin_errors": [],
+        "uid_lines": 1445,
+        "uid_no_outputs": [],
+        "ok": true
+      }
+    },
+    {
+      "seq": 21,
+      "ts": "2026-12-28T18:59:55-03:00",
+      "test": "session.brilho_ok",
+      "status": "PASS",
+      "ok": true,
+      "summary": "brilho=11.0% (11/100)",
+      "data": {
+        "name": "nvidia_wmi_ec_backlight",
+        "cur": 11,
+        "max": 100,
+        "pct": 11.0
+      }
+    },
+    {
+      "seq": 22,
+      "ts": "2026-12-28T18:59:55-03:00",
+      "test": "kernel.sem_anomalias_criticas",
+      "status": "PASS",
+      "ok": true,
+      "summary": "dmesg desde o boot: críticas=0 Xid=0 avisos=0 benignas=11",
+      "data": {
+        "critical": [],
+        "warnings": [],
+        "xid_count": 0,
+        "benign_count": 11
+      }
+    },
+    {
+      "seq": 23,
+      "ts": "2026-12-28T19:00:17-03:00",
+      "test": "cardwire.d3cold_boot",
+      "status": "PASS",
+      "ok": true,
+      "summary": "D3cold=True em 22.1s; estado_final=D3cold; amostras=[{'t': 0.0, 'power_state': 'D0', 'rc': 0, 'error': ''}, {'t': 22.1, 'power_state': 'D3cold', 'rc': 0, 'error': ''}]; lsof_seguradores=['cardwired']",
+      "data": {
+        "d3": {
+          "reached": true,
+          "seconds": 22.1,
+          "samples": [
+            {
+              "t": 0.0,
+              "power_state": "D0",
+              "rc": 0,
+              "error": ""
+            },
+            {
+              "t": 22.1,
+              "power_state": "D3cold",
+              "rc": 0,
+              "error": ""
+            }
+          ],
+          "final": {
+            "power_state": "D3cold"
+          }
+        },
+        "lsof": {
+          "rc": 0,
+          "raw": "/dev/dri/renderD129: [\"cardwired\"]\n  /dev/nvidia0: [\"cardwired\"]\n  /dev/dri/card2: []\n  /dev/nvidiactl: [\"cardwired\"]",
+          "err": "",
+          "map": {
+            "/dev/dri/renderD129": [
+              "cardwired"
+            ],
+            "/dev/nvidia0": [
+              "cardwired"
+            ],
+            "/dev/dri/card2": [],
+            "/dev/nvidiactl": [
+              "cardwired"
+            ]
+          },
+          "holders": [
+            "cardwired"
+          ]
+        }
+      }
+    },
+    {
+      "seq": 24,
+      "ts": "2026-12-28T19:00:17-03:00",
+      "test": "cardwire.sem_seguradores_da_sessao",
+      "status": "PASS",
+      "ok": true,
+      "summary": "processos da sessão com dGPU aberta: nenhum; todos os seguradores=['cardwired']",
+      "data": {
+        "session_holders": [],
+        "holders": [
+          "cardwired"
+        ],
+        "raw": "/dev/dri/renderD129: [\"cardwired\"]\n  /dev/nvidia0: [\"cardwired\"]\n  /dev/dri/card2: []\n  /dev/nvidiactl: [\"cardwired\"]"
+      }
+    },
+    {
+      "seq": 25,
+      "ts": "2026-12-28T19:00:18-03:00",
+      "test": "session.estavel_apos_testes",
+      "status": "PASS",
+      "ok": true,
+      "summary": "kwin=2064 (inicial 2064) painel=igpu kscreen_ok=True erros_saida=0",
+      "data": {
+        "inicial": {
+          "ts": "2026-12-28T18:59:55-03:00",
+          "kwin_pids": [
+            2064
+          ],
+          "kwin_pid": 2064,
+          "panel": "igpu",
+          "edp": {
+            "card1-eDP-1": "connected"
+          },
+          "brightness": {
+            "name": "nvidia_wmi_ec_backlight",
+            "cur": 11,
+            "max": 100,
+            "pct": 11.0
+          },
+          "kwin_support": {
+            "rc": 0,
+            "ok": true,
+            "vendor": "Intel",
+            "renderer": "Mesa Intel(R) Graphics (RPL-P)",
+            "outputs": [
+              "eDP-1"
+            ]
+          },
+          "kscreen": {
+            "ok": true,
+            "outputs": [
+              {
+                "name": "eDP-1",
+                "connected": true,
+                "enabled": true,
+                "currentModeId": "1"
+              }
+            ],
+            "active": [
+              {
+                "name": "eDP-1",
+                "connected": true,
+                "enabled": true,
+                "currentModeId": "1"
+              }
+            ],
+            "rc": 0
+          }
+        },
+        "final": {
+          "ts": "2026-12-28T19:00:17-03:00",
+          "kwin_pids": [
+            2064
+          ],
+          "kwin_pid": 2064,
+          "panel": "igpu",
+          "edp": {
+            "card1-eDP-1": "connected"
+          },
+          "brightness": {
+            "name": "nvidia_wmi_ec_backlight",
+            "cur": 11,
+            "max": 100,
+            "pct": 11.0
+          },
+          "kwin_support": {
+            "rc": 0,
+            "ok": true,
+            "vendor": "Intel",
+            "renderer": "Mesa Intel(R) Graphics (RPL-P)",
+            "outputs": [
+              "eDP-1"
+            ]
+          },
+          "kscreen": {
+            "ok": true,
+            "outputs": [
+              {
+                "name": "eDP-1",
+                "connected": true,
+                "enabled": true,
+                "currentModeId": "1"
+              }
+            ],
+            "active": [
+              {
+                "name": "eDP-1",
+                "connected": true,
+                "enabled": true,
+                "currentModeId": "1"
+              }
+            ],
+            "rc": 0
+          }
+        },
+        "journal_final": {
+          "kwin_pid": 2064,
+          "kwin_lines": 6,
+          "kwin_errors": [],
+          "uid_lines": 1529,
+          "uid_no_outputs": [],
+          "ok": true
+        }
+      }
+    },
+    {
+      "seq": 26,
+      "ts": "2026-12-28T19:00:18-03:00",
+      "test": "battery.politica_plano",
+      "status": "PASS",
+      "ok": true,
+      "summary": "policy='optimized-battery' ac_online=False ações=[('cardwire', 'integrated'), ('asus_profile', 'Quiet')]",
+      "data": {
+        "ac_online": false,
+        "ac_simulated": false,
+        "actual_ac_online": false,
+        "note": "Politica nao altera dgpu_disable/gpu_mux_mode do firmware; bloqueio e por cardwire (runtime) e MUX ao vivo pelo RM quando necessario.",
+        "ok": true,
+        "panel_mux": "igpu",
+        "policy": "optimized-battery",
+        "steps": [
+          {
+            "action": "cardwire",
+            "mode": "integrated"
+          },
+          {
+            "action": "asus_profile",
+            "profile": "Quiet"
+          }
+        ],
+        "_rc": 0
+      }
+    },
+    {
+      "seq": 27,
+      "ts": "2026-12-28T19:00:19-03:00",
+      "test": "battery.politica_executada",
+      "status": "PASS",
+      "ok": true,
+      "summary": "helper ok=True perfil_plataforma='quiet' cardwire='Integrated' dGPU_bloqueada=True",
+      "data": {
+        "helper": {
+          "ok": true,
+          "plan": {
+            "ac_online": false,
+            "ac_simulated": false,
+            "actual_ac_online": false,
+            "note": "Politica nao altera dgpu_disable/gpu_mux_mode do firmware; bloqueio e por cardwire (runtime) e MUX ao vivo pelo RM quando necessario.",
+            "ok": true,
+            "panel_mux": "igpu",
+            "policy": "optimized-battery",
+            "steps": [
+              {
+                "action": "cardwire",
+                "mode": "integrated"
+              },
+              {
+                "action": "asus_profile",
+                "profile": "Quiet"
+              }
+            ]
+          },
+          "results": [
+            {
+              "result": {
+                "dgpu_lsof": {
+                  "id": 1,
+                  "rc": 0,
+                  "stderr": "",
+                  "stdout": "/dev/dri/renderD129: [\"cardwired\"]\n  /dev/nvidia0: [\"cardwired\"]\n  /dev/nvidiactl: [\"cardwired\"]\n  /dev/dri/card2: []"
+                },
+                "ok": true,
+                "panel_mux": "igpu",
+                "rc": 0,
+                "requested": "integrated",
+                "state": {
+                  "available": true,
+                  "available_modes": "integrated, hybrid, smart",
+                  "battery_auto_switch": "BatteryAutoSwitch: false",
+                  "gpus": {
+                    "0": {
+                      "available": true,
+                      "blocked": false,
+                      "card": 1,
+                      "default": true,
+                      "discrete": false,
+                      "driver": "i915",
+                      "id": 0,
+                      "launchable": true,
+                      "name": "Intel",
+                      "nvidia": false,
+                      "nvidia_minor": "none",
+                      "pci": "0000:00:02.0",
+                      "render": 128,
+                      "vendor": "Intel",
+                      "virtual_gpu": false
+                    },
+                    "1": {
+                      "available": true,
+                      "blocked": true,
+                      "card": 2,
+                      "default": false,
+                      "discrete": true,
+                      "driver": "nvidia",
+                      "id": 1,
+                      "launchable": false,
+                      "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+                      "nvidia": true,
+                      "nvidia_minor": "0",
+                      "pci": "0000:01:00.0",
+                      "render": 129,
+                      "vendor": "Nvidia",
+                      "virtual_gpu": false
+                    }
+                  },
+                  "mode": "Integrated",
+                  "nvidia_block_config": "ExperimentalNvidiaBlock: true",
+                  "nvidia_power": {
+                    "card": "card0",
+                    "driver_version": "620.85.02",
+                    "pci": "0000:01:00.0",
+                    "power_state": null,
+                    "runtime_control": null,
+                    "runtime_d3_status": "Enabled (fine-grained)",
+                    "runtime_status": null
+                  },
+                  "service": "active"
+                },
+                "stderr": "",
+                "stdout": "Mode has been set to Integrated"
+              },
+              "step": {
+                "action": "cardwire",
+                "mode": "integrated"
+              }
+            },
+            {
+              "result": {
+                "ok": true,
+                "platform_profile": "quiet",
+                "profile": "Quiet",
+                "rc": 0,
+                "stderr": "",
+                "stdout": ""
+              },
+              "step": {
+                "action": "asus_profile",
+                "profile": "Quiet"
+              }
+            }
+          ],
+          "_rc": 0
+        },
+        "platform_profile": "quiet",
+        "cardwire_get": {
+          "rc": 0,
+          "out": "Current Mode: Integrated\nAvailable Mode: integrated, hybrid, smart",
+          "err": "",
+          "parsed": {
+            "mode": "Integrated",
+            "mode_lower": "integrated",
+            "available": "integrated, hybrid, smart"
+          }
+        },
+        "dgpu": {
+          "id": 1,
+          "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+          "pci": "0000:01:00.0",
+          "render": 129,
+          "card": 2,
+          "default": false,
+          "discrete": true,
+          "virtual_gpu": false,
+          "available": true,
+          "vendor": "Nvidia",
+          "driver": "nvidia",
+          "blocked": true,
+          "launchable": false,
+          "nvidia": true,
+          "nvidia_minor": "0"
+        }
+      }
+    },
+    {
+      "seq": 28,
+      "ts": "2026-12-28T19:00:59-03:00",
+      "test": "battery.d3cold_pos_politica",
+      "status": "FAIL",
+      "ok": false,
+      "summary": "D3cold estável=False em 40.2s; transição fora do D3cold=True; amostras=[{'t': 0.0, 'power_state': 'D3cold'}, {'t': 2.0, 'power_state': 'D0'}, {'t': 24.1, 'power_state': 'D3cold'}]",
+      "data": {
+        "d3": {
+          "stable": false,
+          "reached": false,
+          "seconds": 40.2,
+          "samples": [
+            {
+              "t": 0.0,
+              "power_state": "D3cold"
+            },
+            {
+              "t": 2.0,
+              "power_state": "D0"
+            },
+            {
+              "t": 24.1,
+              "power_state": "D3cold"
+            }
+          ],
+          "final": {
+            "power_state": "D3cold"
+          },
+          "transient_not_d3cold": true
+        }
+      }
+    },
+    {
+      "seq": 29,
+      "ts": "2026-12-28T19:02:59-03:00",
+      "test": "battery.consumo_medido",
+      "status": "PASS",
+      "ok": true,
+      "summary": "13 amostras em 120.0s: potência média=12.44W (média só em D3cold=12.44W; min=10.2 max=20.6), energia Δ=0.0Wh, carga 90%->90%, autonomia estimada=5.1h (D3cold=5.1h), em_bateria_sempre=True, sem_carregar=True, D3cold_em_todas=True (fora=0), duração_ok=True",
+      "data": {
+        "samples": [
+          {
+            "t": 0.0,
+            "on_ac": false,
+            "status": "Discharging",
+            "capacity": 90,
+            "energy_now_wh": 63.477,
+            "power_w": 10.911,
+            "d3": "D3cold"
+          },
+          {
+            "t": 10.0,
+            "on_ac": false,
+            "status": "Discharging",
+            "capacity": 90,
+            "energy_now_wh": 63.477,
+            "power_w": 11.736,
+            "d3": "D3cold"
+          },
+          {
+            "t": 20.0,
+            "on_ac": false,
+            "status": "Discharging",
+            "capacity": 90,
+            "energy_now_wh": 63.477,
+            "power_w": 11.054,
+            "d3": "D3cold"
+          },
+          {
+            "t": 30.0,
+            "on_ac": false,
+            "status": "Discharging",
+            "capacity": 90,
+            "energy_now_wh": 63.477,
+            "power_w": 10.927,
+            "d3": "D3cold"
+          },
+          {
+            "t": 40.0,
+            "on_ac": false,
+            "status": "Discharging",
+            "capacity": 90,
+            "energy_now_wh": 63.477,
+            "power_w": 10.99,
+            "d3": "D3cold"
+          },
+          {
+            "t": 50.0,
+            "on_ac": false,
+            "status": "Discharging",
+            "capacity": 90,
+            "energy_now_wh": 63.477,
+            "power_w": 10.895,
+            "d3": "D3cold"
+          },
+          {
+            "t": 60.0,
+            "on_ac": false,
+            "status": "Discharging",
+            "capacity": 90,
+            "energy_now_wh": 63.477,
+            "power_w": 10.832,
+            "d3": "D3cold"
+          },
+          {
+            "t": 70.0,
+            "on_ac": false,
+            "status": "Discharging",
+            "capacity": 90,
+            "energy_now_wh": 63.477,
+            "power_w": 10.911,
+            "d3": "D3cold"
+          },
+          {
+            "t": 80.0,
+            "on_ac": false,
+            "status": "Discharging",
+            "capacity": 90,
+            "energy_now_wh": 63.477,
+            "power_w": 10.864,
+            "d3": "D3cold"
+          },
+          {
+            "t": 90.0,
+            "on_ac": false,
+            "status": "Discharging",
+            "capacity": 90,
+            "energy_now_wh": 63.477,
+            "power_w": 10.197,
+            "d3": "D3cold"
+          },
+          {
+            "t": 100.0,
+            "on_ac": false,
+            "status": "Discharging",
+            "capacity": 90,
+            "energy_now_wh": 63.477,
+            "power_w": 12.259,
+            "d3": "D3cold"
+          },
+          {
+            "t": 110.0,
+            "on_ac": false,
+            "status": "Discharging",
+            "capacity": 90,
+            "energy_now_wh": 63.477,
+            "power_w": 19.555,
+            "d3": "D3cold"
+          },
+          {
+            "t": 120.0,
+            "on_ac": false,
+            "status": "Discharging",
+            "capacity": 90,
+            "energy_now_wh": 63.477,
+            "power_w": 20.602,
+            "d3": "D3cold"
+          }
+        ],
+        "summary": {
+          "n": 13,
+          "elapsed_s": 120.0,
+          "on_battery_all": true,
+          "not_charging": true,
+          "all_d3cold": true,
+          "non_d3cold_samples": 0,
+          "avg_w": 12.44,
+          "steady_avg_w": 12.44,
+          "min_w": 10.2,
+          "max_w": 20.6,
+          "energy_delta_wh": 0.0,
+          "projected_h": 5.1,
+          "steady_projected_h": 5.1,
+          "capacity_start": 90,
+          "capacity_end": 90,
+          "ok_duration": true,
+          "wall_s": 120.0,
+          "duration_s": 120.0
+        },
+        "planned_s": 120.0,
+        "ok": true
+      }
+    },
+    {
+      "seq": 30,
+      "ts": "2026-12-28T19:03:00-03:00",
+      "test": "battery.d3cold_apos_consumo",
+      "status": "PASS",
+      "ok": true,
+      "summary": "D3cold=True em 0.0s final=D3cold",
+      "data": {
+        "d3": {
+          "reached": true,
+          "seconds": 0.0,
+          "samples": [
+            {
+              "t": 0.0,
+              "power_state": "D3cold",
+              "rc": 0,
+              "error": ""
+            }
+          ],
+          "final": {
+            "power_state": "D3cold"
+          }
+        }
+      }
+    },
+    {
+      "seq": 31,
+      "ts": "2026-12-28T19:03:54-03:00",
+      "test": "suspend.wake_rtc",
+      "status": "PASS",
+      "ok": true,
+      "summary": "rc=0 decorrido=32.9s (alarme 30s) rtc_acordou=True kwin_preservado=True painel=igpu->igpu brilho=11.0% wake_irq='9'",
+      "data": {
+        "rc": 0,
+        "elapsed_s": 32.9,
+        "alarm_s": 30,
+        "rtc_woke": true,
+        "kwin_preserved": true,
+        "panel_before": "igpu",
+        "panel_after": "igpu",
+        "brightness": {
+          "name": "nvidia_wmi_ec_backlight",
+          "cur": 11,
+          "max": 100,
+          "pct": 11.0
+        },
+        "wake_irq": "9",
+        "wakealarm_after": "",
+        "rtc_irq_count_before": 0,
+        "rtc_irq_count_after": 1,
+        "stdout": "rtcwake: acordar de \"mem\" usando /dev/rtc0 em Mon Dec 28 22:03:31 2026",
+        "stderr": ""
+      }
+    },
+    {
+      "seq": 32,
+      "ts": "2026-12-28T19:03:54-03:00",
+      "test": "suspend.sessao_preservada",
+      "status": "PASS",
+      "ok": true,
+      "summary": "KWin pid=2064 renderer='Intel / Mesa Intel(R) Graphics (RPL-P)' outputs=['eDP-1'] erros_saida_pós_wake=0 avisos_no_entry=11",
+      "data": {
+        "kwin_preserved": true,
+        "renderer": "Intel / Mesa Intel(R) Graphics (RPL-P)",
+        "outputs": [
+          "eDP-1"
+        ],
+        "kscreen": {
+          "ok": true,
+          "outputs": [
+            {
+              "name": "eDP-1",
+              "connected": true,
+              "enabled": true,
+              "currentModeId": "1"
+            }
+          ],
+          "active": [
+            {
+              "name": "eDP-1",
+              "connected": true,
+              "enabled": true,
+              "currentModeId": "1"
+            }
+          ],
+          "rc": 0
+        },
+        "journal_post_wake": {
+          "kwin_pid": 2064,
+          "kwin_lines": 1,
+          "kwin_errors": [],
+          "uid_lines": 32,
+          "uid_no_outputs": [],
+          "ok": true
+        },
+        "journal_janela_completa": {
+          "kwin_pid": 2064,
+          "kwin_lines": 1,
+          "kwin_errors": [
+            "[  241.854948] Batbook kwin_wayland[2064]: Atomic commit failed: EACCESS"
+          ],
+          "uid_lines": 173,
+          "uid_no_outputs": [
+            "[  241.870046] Batbook flatpak[2603]: qt.qpa.wayland: There are no outputs - creating placeholder screen",
+            "[  241.870224] Batbook kded6[2069]: There are no outputs - creating placeholder screen",
+            "[  241.870351] Batbook plasmashell[2075]: There are no outputs - creating placeholder screen",
+            "[  241.870836] Batbook konsole[2769]: There are no outputs - creating placeholder screen",
+            "[  241.871701] Batbook DiscoverNotifier[2398]: There are no outputs - creating placeholder screen",
+            "[  241.871863] Batbook kdeconnectd[2382]: There are no outputs - creating placeholder screen",
+            "[  241.872230] Batbook kactivitymanagerd[2202]: There are no outputs - creating placeholder screen",
+            "[  241.873086] Batbook polkit-kde-authentication-agent-1[2216]: There are no outputs - creating placeholder screen",
+            "[  241.875558] Batbook xdg-desktop-portal-kde[2601]: There are no outputs - creating placeholder screen",
+            "[  241.876451] Batbook org_kde_powerdevil[2217]: There are no outputs - creating placeholder screen"
+          ],
+          "ok": false
+        },
+        "entry_warnings_count": 11
+      }
+    },
+    {
+      "seq": 33,
+      "ts": "2026-12-28T19:03:54-03:00",
+      "test": "suspend.cardwire_e_d3cold",
+      "status": "PASS",
+      "ok": true,
+      "summary": "modo='Integrated' bloqueada=True D3cold=True em 18.1s final=D3cold",
+      "data": {
+        "cardwire_get": {
+          "rc": 0,
+          "out": "Current Mode: Integrated\nAvailable Mode: integrated, hybrid, smart",
+          "err": "",
+          "parsed": {
+            "mode": "Integrated",
+            "mode_lower": "integrated",
+            "available": "integrated, hybrid, smart"
+          }
+        },
+        "dgpu": {
+          "id": 1,
+          "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+          "pci": "0000:01:00.0",
+          "render": 129,
+          "card": 2,
+          "default": false,
+          "discrete": true,
+          "virtual_gpu": false,
+          "available": true,
+          "vendor": "Nvidia",
+          "driver": "nvidia",
+          "blocked": true,
+          "launchable": false,
+          "nvidia": true,
+          "nvidia_minor": "0"
+        },
+        "d3": {
+          "reached": true,
+          "seconds": 18.1,
+          "samples": [
+            {
+              "t": 0.0,
+              "power_state": "D0",
+              "rc": 0,
+              "error": ""
+            },
+            {
+              "t": 18.1,
+              "power_state": "D3cold",
+              "rc": 0,
+              "error": ""
+            }
+          ],
+          "final": {
+            "power_state": "D3cold"
+          }
+        }
+      }
+    },
+    {
+      "seq": 34,
+      "ts": "2026-12-28T19:03:54-03:00",
+      "test": "suspend.sem_anomalias_criticas",
+      "status": "PASS",
+      "ok": true,
+      "summary": "dmesg pós-wake: críticas=0 avisos=0",
+      "data": {
+        "critical": [],
+        "warnings": []
+      }
+    },
+    {
+      "seq": 35,
+      "ts": "2026-12-28T19:03:54-03:00",
+      "test": "suspend.bateria_e_perfil_quiet",
+      "status": "PASS",
+      "ok": true,
+      "summary": "pós-wake: on_ac=False status='Discharging' capacidade=89% perfil='quiet'",
+      "data": {
+        "power": {
+          "on_ac": false,
+          "mains": [
+            {
+              "name": "ADP0",
+              "online": false
+            }
+          ],
+          "batteries": [
+            {
+              "name": "BAT0",
+              "status": "Discharging",
+              "capacity": 89,
+              "energy_now": 62771000,
+              "energy_full": 70529000,
+              "energy_full_design": 90005000,
+              "power_now": 18952000,
+              "voltage_now": 16173000
+            }
+          ],
+          "battery": {
+            "name": "BAT0",
+            "status": "Discharging",
+            "capacity": 89,
+            "energy_now": 62771000,
+            "energy_full": 70529000,
+            "energy_full_design": 90005000,
+            "power_now": 18952000,
+            "voltage_now": 16173000
+          }
+        },
+        "platform_profile": "quiet"
+      }
+    },
+    {
+      "seq": 36,
+      "ts": "2026-12-28T19:03:54-03:00",
+      "test": "battery.estado_final",
+      "status": "PASS",
+      "ok": true,
+      "summary": "on_ac=False bateria=89% status='Discharging' perfil='quiet' cardwire='Integrated' bloqueada=True D3cold=True painel=igpu kwin=2064 renderer='Intel / Mesa Intel(R) Graphics (RPL-P)' erros_saida=0 dmesg_crit=0",
+      "data": {
+        "power": {
+          "on_ac": false,
+          "mains": [
+            {
+              "name": "ADP0",
+              "online": false
+            }
+          ],
+          "batteries": [
+            {
+              "name": "BAT0",
+              "status": "Discharging",
+              "capacity": 89,
+              "energy_now": 62771000,
+              "energy_full": 70529000,
+              "energy_full_design": 90005000,
+              "power_now": 18952000,
+              "voltage_now": 16173000
+            }
+          ],
+          "battery": {
+            "name": "BAT0",
+            "status": "Discharging",
+            "capacity": 89,
+            "energy_now": 62771000,
+            "energy_full": 70529000,
+            "energy_full_design": 90005000,
+            "power_now": 18952000,
+            "voltage_now": 16173000
+          }
+        },
+        "platform_profile": "quiet",
+        "cardwire_get": {
+          "rc": 0,
+          "out": "Current Mode: Integrated\nAvailable Mode: integrated, hybrid, smart",
+          "err": "",
+          "parsed": {
+            "mode": "Integrated",
+            "mode_lower": "integrated",
+            "available": "integrated, hybrid, smart"
+          }
+        },
+        "dgpu": {
+          "id": 1,
+          "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+          "pci": "0000:01:00.0",
+          "render": 129,
+          "card": 2,
+          "default": false,
+          "discrete": true,
+          "virtual_gpu": false,
+          "available": true,
+          "vendor": "Nvidia",
+          "driver": "nvidia",
+          "blocked": true,
+          "launchable": false,
+          "nvidia": true,
+          "nvidia_minor": "0"
+        },
+        "d3": {
+          "reached": true,
+          "seconds": 0.0,
+          "samples": [
+            {
+              "t": 0.0,
+              "power_state": "D3cold",
+              "rc": 0,
+              "error": ""
+            }
+          ],
+          "final": {
+            "power_state": "D3cold"
+          }
+        },
+        "session": {
+          "ts": "2026-12-28T19:03:54-03:00",
+          "kwin_pids": [
+            2064
+          ],
+          "kwin_pid": 2064,
+          "panel": "igpu",
+          "edp": {
+            "card1-eDP-1": "connected"
+          },
+          "brightness": {
+            "name": "nvidia_wmi_ec_backlight",
+            "cur": 11,
+            "max": 100,
+            "pct": 11.0
+          },
+          "kwin_support": {
+            "rc": 0,
+            "ok": true,
+            "vendor": "Intel",
+            "renderer": "Mesa Intel(R) Graphics (RPL-P)",
+            "outputs": [
+              "eDP-1"
+            ]
+          },
+          "kscreen": {
+            "ok": true,
+            "outputs": [
+              {
+                "name": "eDP-1",
+                "connected": true,
+                "enabled": true,
+                "currentModeId": "1"
+              }
+            ],
+            "active": [
+              {
+                "name": "eDP-1",
+                "connected": true,
+                "enabled": true,
+                "currentModeId": "1"
+              }
+            ],
+            "rc": 0
+          }
+        },
+        "journal": {
+          "kwin_pid": 2064,
+          "kwin_lines": 1,
+          "kwin_errors": [],
+          "uid_lines": 116,
+          "uid_no_outputs": [],
+          "ok": true
+        },
+        "dmesg_critical": [],
+        "dmesg_warnings": []
+      }
+    },
+    {
+      "seq": 37,
+      "ts": "2026-12-28T19:03:59-03:00",
+      "test": "cleanup.arquivos_cardwire",
+      "status": "PASS",
+      "ok": true,
+      "summary": "/etc/cardwire e /var/lib/cardwire restaurados=True",
+      "data": null
+    },
+    {
+      "seq": 38,
+      "ts": "2026-12-28T19:03:59-03:00",
+      "test": "cleanup.dropins",
+      "status": "PASS",
+      "ok": true,
+      "summary": "drop-ins temporários removidos/restaurados=True",
+      "data": null
+    },
+    {
+      "seq": 39,
+      "ts": "2026-12-28T19:03:59-03:00",
+      "test": "cleanup.cardwired_servico",
+      "status": "PASS",
+      "ok": true,
+      "summary": "cardwired enabled/active restaurados=True (enabled_ok=True active_ok=True)",
+      "data": null
+    },
+    {
+      "seq": 40,
+      "ts": "2026-12-28T19:03:59-03:00",
+      "test": "cleanup.nvidia_powerd",
+      "status": "PASS",
+      "ok": true,
+      "summary": "nvidia-powerd restaurado=True",
+      "data": null
+    },
+    {
+      "seq": 41,
+      "ts": "2026-12-28T19:03:59-03:00",
+      "test": "cleanup.brilho",
+      "status": "PASS",
+      "ok": true,
+      "summary": "brilho restaurado=True",
+      "data": null
+    },
+    {
+      "seq": 42,
+      "ts": "2026-12-28T19:03:59-03:00",
+      "test": "cleanup.perfil_plataforma",
+      "status": "PASS",
+      "ok": true,
+      "summary": "perfil de plataforma restaurado=True (atual='balanced')",
+      "data": {
+        "current": "balanced"
+      }
+    },
+    {
+      "seq": 43,
+      "ts": "2026-12-28T19:03:59-03:00",
+      "test": "cleanup.sessao_intacta",
+      "status": "PASS",
+      "ok": true,
+      "summary": "após restaurar: kwin=2064 painel=igpu brilho=11.0%",
+      "data": {
+        "kwin_pids": [
+          2064
+        ],
+        "panel": "igpu",
+        "brightness": {
+          "name": "nvidia_wmi_ec_backlight",
+          "cur": 11,
+          "max": 100,
+          "pct": 11.0
+        }
+      }
+    }
+  ],
+  "meta": {
+    "log_dir": "/var/log/asustuf-lab/battery-test-20261228-185735",
+    "snapshot_dir": "/var/log/asustuf-lab/battery-test-20261228-185735/snapshot",
+    "backup": {
+      "dirs": {
+        "etc": {
+          "src": "/etc/cardwire",
+          "snapshot": "/var/log/asustuf-lab/battery-test-20261228-185735/snapshot/etc-cardwire",
+          "existed": true,
+          "digest": "e048abcbfc3f30fe49c5ee7c7544d11beb74087e0ac288ec480cb013de4778e3"
+        },
+        "var": {
+          "src": "/var/lib/cardwire",
+          "snapshot": "/var/log/asustuf-lab/battery-test-20261228-185735/snapshot/var-lib-cardwire",
+          "existed": true,
+          "digest": "1c0d5e8f20e0e602812672071d64d511d6da2390a1adc35c207f7d4a31e9537c"
+        }
+      },
+      "dropins": [
+        {
+          "path": "/etc/systemd/system/cardwired.service.d/10-asustuf-eco-boot.conf",
+          "existed": false,
+          "dir_existed": false,
+          "content_b64": null,
+          "mode": null
+        },
+        {
+          "path": "/etc/systemd/system/plasmalogin.service.d/10-asustuf-eco-boot.conf",
+          "existed": false,
+          "dir_existed": false,
+          "content_b64": null,
+          "mode": null
+        }
+      ],
+      "dm_unit": "plasmalogin.service",
+      "cardwired_enabled": "disabled",
+      "cardwired_active": "inactive",
+      "nvidia_powerd_active": "active",
+      "brightness": {
+        "name": "nvidia_wmi_ec_backlight",
+        "cur": 11,
+        "max": 100,
+        "pct": 11.0
+      },
+      "panel": "igpu",
+      "edp": {
+        "card0-eDP-2": "disconnected",
+        "card1-eDP-1": "connected"
+      },
+      "gpu_mux_mode": "1",
+      "dgpu_disable": "0",
+      "model": "ASUS TUF Gaming F15 FX507VV_FX507VV",
+      "bios": "FX507VV.332",
+      "kernel": "7.4.0-3-cachyos",
+      "nvidia_driver": "NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  620.85.02  Release Build  (notroot@)  Thu Dec 24 12:42:33 UTC 2026",
+      "cardwire_version": "cardwire-cli 0.12.5",
+      "platform_profile": "balanced",
+      "platform_profile_choices": "quiet balanced performance",
+      "power_at_setup": {
+        "on_ac": true,
+        "mains": [
+          {
+            "name": "ADP0",
+            "online": true
+          }
+        ],
+        "batteries": [
+          {
+            "name": "BAT0",
+            "status": "Not charging",
+            "capacity": 91,
+            "energy_now": 64182000,
+            "energy_full": 70529000,
+            "energy_full_design": 90005000,
+            "power_now": 0,
+            "voltage_now": 16471000
+          }
+        ],
+        "battery": {
+          "name": "BAT0",
+          "status": "Not charging",
+          "capacity": 91,
+          "energy_now": 64182000,
+          "energy_full": 70529000,
+          "energy_full_design": 90005000,
+          "power_now": 0,
+          "voltage_now": 16471000
+        }
+      }
+    }
+  },
+  "battery_measure": {
+    "samples": [
+      {
+        "t": 0.0,
+        "on_ac": false,
+        "status": "Discharging",
+        "capacity": 90,
+        "energy_now_wh": 63.477,
+        "power_w": 10.911,
+        "d3": "D3cold"
+      },
+      {
+        "t": 10.0,
+        "on_ac": false,
+        "status": "Discharging",
+        "capacity": 90,
+        "energy_now_wh": 63.477,
+        "power_w": 11.736,
+        "d3": "D3cold"
+      },
+      {
+        "t": 20.0,
+        "on_ac": false,
+        "status": "Discharging",
+        "capacity": 90,
+        "energy_now_wh": 63.477,
+        "power_w": 11.054,
+        "d3": "D3cold"
+      },
+      {
+        "t": 30.0,
+        "on_ac": false,
+        "status": "Discharging",
+        "capacity": 90,
+        "energy_now_wh": 63.477,
+        "power_w": 10.927,
+        "d3": "D3cold"
+      },
+      {
+        "t": 40.0,
+        "on_ac": false,
+        "status": "Discharging",
+        "capacity": 90,
+        "energy_now_wh": 63.477,
+        "power_w": 10.99,
+        "d3": "D3cold"
+      },
+      {
+        "t": 50.0,
+        "on_ac": false,
+        "status": "Discharging",
+        "capacity": 90,
+        "energy_now_wh": 63.477,
+        "power_w": 10.895,
+        "d3": "D3cold"
+      },
+      {
+        "t": 60.0,
+        "on_ac": false,
+        "status": "Discharging",
+        "capacity": 90,
+        "energy_now_wh": 63.477,
+        "power_w": 10.832,
+        "d3": "D3cold"
+      },
+      {
+        "t": 70.0,
+        "on_ac": false,
+        "status": "Discharging",
+        "capacity": 90,
+        "energy_now_wh": 63.477,
+        "power_w": 10.911,
+        "d3": "D3cold"
+      },
+      {
+        "t": 80.0,
+        "on_ac": false,
+        "status": "Discharging",
+        "capacity": 90,
+        "energy_now_wh": 63.477,
+        "power_w": 10.864,
+        "d3": "D3cold"
+      },
+      {
+        "t": 90.0,
+        "on_ac": false,
+        "status": "Discharging",
+        "capacity": 90,
+        "energy_now_wh": 63.477,
+        "power_w": 10.197,
+        "d3": "D3cold"
+      },
+      {
+        "t": 100.0,
+        "on_ac": false,
+        "status": "Discharging",
+        "capacity": 90,
+        "energy_now_wh": 63.477,
+        "power_w": 12.259,
+        "d3": "D3cold"
+      },
+      {
+        "t": 110.0,
+        "on_ac": false,
+        "status": "Discharging",
+        "capacity": 90,
+        "energy_now_wh": 63.477,
+        "power_w": 19.555,
+        "d3": "D3cold"
+      },
+      {
+        "t": 120.0,
+        "on_ac": false,
+        "status": "Discharging",
+        "capacity": 90,
+        "energy_now_wh": 63.477,
+        "power_w": 20.602,
+        "d3": "D3cold"
+      }
+    ],
+    "summary": {
+      "n": 13,
+      "elapsed_s": 120.0,
+      "on_battery_all": true,
+      "not_charging": true,
+      "all_d3cold": true,
+      "non_d3cold_samples": 0,
+      "avg_w": 12.44,
+      "steady_avg_w": 12.44,
+      "min_w": 10.2,
+      "max_w": 20.6,
+      "energy_delta_wh": 0.0,
+      "projected_h": 5.1,
+      "steady_projected_h": 5.1,
+      "capacity_start": 90,
+      "capacity_end": 90,
+      "ok_duration": true,
+      "wall_s": 120.0,
+      "duration_s": 120.0
+    },
+    "planned_s": 120.0,
+    "ok": true
+  },
+  "cleanup_ok": true,
+  "cleanup": {
+    "dropins_ok": true,
+    "files_ok": true,
+    "cardwired_active_ok": true,
+    "cardwired_enabled_ok": true,
+    "cardwired_state_ok": true,
+    "nvidia_powerd_ok": true,
+    "brightness_ok": true,
+    "platform_profile_ok": true
+  }
+}

@@ -65,8 +65,9 @@ O driver precisa estar compilado/instalado para as funções de MUX
   [laboratorio-noturno.md](docs/laboratorio-noturno.md),
   [eco-boot.md](docs/eco-boot.md), [battery-test.md](docs/battery-test.md),
   [brilho-por-modo.md](docs/brilho-por-modo.md), [final-test.md](docs/final-test.md),
-  [final-hardware-test.md](docs/final-hardware-test.md) e
-  [pendencias-tecnicas.md](docs/pendencias-tecnicas.md).
+  [final-hardware-test.md](docs/final-hardware-test.md),
+  [pendencias-tecnicas.md](docs/pendencias-tecnicas.md) e
+  [resultados-finais.md](docs/resultados-finais.md).
 - `driver/`: submódulo com o driver obrigatório `asus-tuf-control`.
 
 ## Eco no boot e política automática (ambos opt-in)

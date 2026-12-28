@@ -70,6 +70,11 @@ def platform_profile_to_choice(profile: str) -> str:
     return {"quiet": "Quiet", "balanced": "Balanced", "performance": "Performance"}.get(str(profile).strip().lower(), "")
 
 
+def d3cold_streak_stable(times: list[float]) -> bool:
+    """Estável = mesma sequência contínua de D3cold cobrindo >= 4 s (amostras a cada ~2 s)."""
+    return len(times) >= 2 and (times[-1] - times[0]) >= 4.0
+
+
 def summarize_consumption(samples: list[dict], planned_s: float = 0.0) -> dict:
     """Calcula resumo do consumo a partir das amostras coletadas."""
     if not samples:
@@ -282,7 +287,7 @@ class BatteryTest(eco.EcoBootTest):
                 self.log(f"D3cold [{label}] t={elapsed}s power_state={ps or '?'}")
             if ps.lower() == "d3cold":
                 d3_times.append(now)
-                if len(d3_times) >= 2 and (d3_times[-1] - d3_times[-2]) >= 4.0:
+                if d3cold_streak_stable(d3_times):
                     stable = True
                     break
             else:
@@ -757,6 +762,9 @@ def run_self_test() -> int:
           and sm["on_battery_all"] and sm["not_charging"] and sm["ok_duration"] and sm["elapsed_s"] == 60.0, str(sm))
     bad = summarize_consumption([dict(fake[0], d3="D0"), dict(fake[1], on_ac=True, status="Charging")], 60.0)
     check("resumo detecta D0 ou carregador religado", not bad["all_d3cold"] and not bad["on_battery_all"] and not bad["not_charging"])
+    check("estabilidade D3cold exige sequência contínua cobrindo >=4s",
+          (not d3cold_streak_stable([0.0, 2.0])) and d3cold_streak_stable([0.0, 2.0, 4.1])
+          and (not d3cold_streak_stable([])))
     if HELPER.is_file():
         rc, out, err = eco.run_cmd([str(HELPER), "--root", str(ROOT), "policy", "--dry-run", "--simulate-ac", "0"], timeout=20)
         try:

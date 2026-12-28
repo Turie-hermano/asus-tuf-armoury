@@ -245,6 +245,35 @@ fn cardwire_set(mode: &str) -> Value {
             "panel_mux": panel_mux_state(),
         });
     }
+    // Early-return: se o cardwired já está ativo no modo pedido, com o bloqueio
+    // correspondente e config segura, não reaplica `cardwire set` nem dorme
+    // 800 ms (evita reaplicação redundante na política/UI).
+    let cur = cardwire_state();
+    let mode_ok = cur["available"] == true
+        && cur["service"].as_str() == Some("active")
+        && cur["mode"].as_str().map(|m| m.eq_ignore_ascii_case(mode)).unwrap_or(false);
+    let nv_block_ok = mode != "integrated"
+        || cur["nvidia_block_config"].as_str()
+            .map(|s| s.to_ascii_lowercase().ends_with("true")).unwrap_or(false);
+    let dgpu_blocked = cur["gpus"].as_object().map(|o| {
+        o.values().any(|g| {
+            (g["device_type"] == "Discrete" || g["discrete"] == true)
+                && g["blocked"].as_bool() == Some(true)
+        })
+    }).unwrap_or(false);
+    let block_ok = if mode == "integrated" { dgpu_blocked } else { !dgpu_blocked };
+    if mode_ok && nv_block_ok && block_ok {
+        let lsof = cardwire_lsof_dgpu(&cur);
+        return json!({
+            "ok": true,
+            "rc": 0,
+            "requested": mode,
+            "skipped": "already_in_mode",
+            "panel_mux": panel_mux_state(),
+            "state": cur,
+            "dgpu_lsof": lsof,
+        });
+    }
     let start = cardwire_start();
     if start["ok"] != true {
         return json!({"ok": false, "stage": "start", "start": start});
@@ -1323,6 +1352,16 @@ fn policy_auto_cmd(root: &Path, rest: &[&str]) -> Value {
 fn asus_profile_set(profile: &str) -> Value {
     if !["Quiet", "Balanced", "Performance"].contains(&profile) {
         return json!({"ok": false, "error": format!("perfil invalido: {profile}")});
+    }
+    let current = read_trim("/sys/firmware/acpi/platform_profile").unwrap_or_default();
+    if current.eq_ignore_ascii_case(profile) {
+        return json!({
+            "ok": true,
+            "rc": 0,
+            "profile": profile,
+            "skipped": "already_current",
+            "platform_profile": current,
+        });
     }
     let (rc, out, err) = cmd_output("asusctl", &["profile", "set", profile]);
     thread::sleep(Duration::from_millis(300));
