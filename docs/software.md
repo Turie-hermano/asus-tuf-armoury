@@ -21,7 +21,8 @@ noturno.
 | `bin/asustuf-build-*` | Compilação local sem root (C, Rust, UI) |
 | `bin/asustuf-control` | Inicia o daemon de sessão, se preciso, e abre a UI |
 | `bin/asustuf-night-lab` / `asustuf-night-run` | Laboratório noturno com fases espaçadas, RTC wake e relatório |
-| `systemd/`, `packaging/` | Unidade de usuário e esqueleto de empacotamento Arch/CachyOS |
+| `bin/asustuf-policy-daemon` | Daemon opt-in da política automática AC↔bateria (poll + debounce + log) |
+| `systemd/`, `packaging/` | Unidade de usuário (`asustufd`), unit de sistema opt-in (`asustuf-policy.service`, instalada mas não habilitada) e esqueleto de empacotamento Arch/CachyOS |
 
 ## Como compilar e abrir a UI
 
@@ -86,11 +87,13 @@ métodos retornam JSON em string:
 - `CheckUpdates`.
 
 `GetStatus` reúne: DMI/BIOS/kernel/boot_id, painel e conectores eDP, driver
-NVIDIA e ABI do `asustufmux`, atributos `asus-armoury`, bateria/fonte, perfis
-(plataforma, PPD, asusd), cardwire (modo, GPU bloqueada, energia PCI), estado
-do GameVisual/KWin/KMS, presets de áudio, checagens de wake/DSDT (hash do
-override, hook, s2idle, LID0, touchpad, RTC, hibernação) e sensores (hwmon,
-carga, memória). `GetAudio` consulta o Easy Effects Flatpak (`-b 3`, `-s`, `-p`).
+NVIDIA e ABI do `asustufmux` (`abi_ok`), atributos `asus-armoury`, bateria/fonte,
+perfis (plataforma, PPD, asusd), cardwire (modo, GPU bloqueada, energia PCI),
+estado do GameVisual/KWin/KMS, presets de áudio, checagens de wake/DSDT (hash do
+override, hook, s2idle, LID0, touchpad, RTC, hibernação), sensores (hwmon,
+carga, memória), `eco_boot` (status do Eco no boot persistente) e `policy_auto`
+(status do serviço opt-in de política automática). `GetAudio` consulta o Easy
+Effects Flatpak (`-b 3`, `-s`, `-p`).
 
 O daemon não faz operações privilegiadas; ele lê sysfs/proc e chama utilitários
 do usuário. Ações root ficam no helper.
@@ -109,10 +112,104 @@ Uso: `asustuf-helper [--root DIR] <comando>`; saída sempre JSON.
 - `profile get|set <Quiet|Balanced|Performance>` — via asusd (`asusctl`);
 - `brightness status|record <igpu|dgpu>|set <igpu|dgpu> <pct> [--apply]|apply <pct>`
   — brilho por modo do MUX (dois níveis; ver [brilho-por-modo.md](brilho-por-modo.md));
+- `eco status|enable [--dry-run]|disable [--dry-run]` — Eco no boot persistente
+  opt-in (ver seção própria abaixo); `enable`/`disable` exigem root, `status` e
+  `--dry-run` funcionam sem root;
+- `policy auto status|enable [--dry-run]|disable [--dry-run]` — ativa/desativa o
+  serviço systemd opt-in da política automática AC↔bateria (ver seção própria);
 - `policy (--dry-run|--execute) [--simulate-ac auto|1|0]` — política Optimized:
   AC → cardwire Hybrid + perfil Performance; bateria → painel iGPU (MUX ao vivo
   se necessário) + cardwire Integrated (bloqueio eBPF) + perfil Quiet. O PPD não
   é alterado para não disputar o `platform_profile` com o asusd.
+
+### Eco no boot persistente (opt-in)
+
+Diferente de `bin/asustuf-eco-boot` (teste que arma snapshot temporário em
+`/var/lib/asustuf-eco-boot/` e restaura ao final), o Eco persistente é uma
+opção de produto controlada pelo helper e pela UI (página Bateria):
+
+```sh
+sudo asustuf-helper eco enable             # ativa (idempotente)
+asustuf-helper eco status                  # JSON somente leitura (sem root)
+sudo asustuf-helper eco disable            # restaura o estado anterior
+asustuf-helper eco enable --dry-run        # prévia sem root, não altera nada
+```
+
+O `eco enable` (root):
+
+1. recusa se o painel estiver no MUX dGPU (evita tela preta no boot);
+2. inicia o `cardwired`, aplica `experimental-nvidia-block=true`,
+   `battery-auto-switch=false` e `cardwire set integrated` persistido em
+   `/var/lib/cardwire/mode.json`;
+3. grava drop-ins em `/etc/systemd/system/cardwired.service.d/10-asustuf-eco-boot.conf`
+   (`Before=<display-manager> display-manager.service`, `ExecStartPre=-/usr/bin/udevadm settle --timeout=10`,
+   `TimeoutStartSec=25`) e `/etc/systemd/system/<display-manager>.d/10-asustuf-eco-boot.conf`
+   (`Wants=cardwired.service`, `After=cardwired.service`);
+4. roda `systemctl daemon-reload`, habilita `cardwired.service` e para o
+   `cardwired` se ele não estava ativo antes (o bloqueio real vale no próximo
+   boot, antes do display manager);
+5. registra em `/etc/asustuf-eco-boot.json` o que foi ativado e o snapshot
+   anterior (drop-ins, configs/modo do cardwire, enabled/active do cardwired).
+   O estado é separado do snapshot de teste e tem marcador próprio nos drop-ins
+   (`Gerenciado por asustuf-helper eco enable`).
+
+`eco disable` restaura drop-ins (ou remove os gerenciados), configs/modo do
+cardwire, enabled/active do cardwired e remove o estado; é idempotente e nunca
+apaga drop-ins de teste/estranhos. `eco status` devolve JSON com `enabled`,
+`fully_applied`, `dropins` (cardwired/display manager), `cardwired`
+(enabled/active), `mode_json`/`mode`, `configs` (experimental-nvidia-block,
+battery-auto-switch) e `state_file`.
+
+**Riscos:** altera a ordem de boot (cardwired antes do display manager) e
+bloqueia a dGPU já no boot; um MUX dGPU posterior pode exigir logout/reboot (ver
+interação KWin/cardwire acima). Desative (`sudo asustuf-helper eco disable`)
+antes de rodar `asustuf-eco-boot`, `asustuf-battery-test` ou
+`asustuf-night-lab`, pois os testes usam os mesmos caminhos de drop-in/serviço
+e restauram snapshot próprio.
+
+### Política automática AC↔bateria (opt-in, padrão desligado)
+
+`bin/asustuf-policy-daemon` + `systemd/asustuf-policy.service` observam
+`/sys/class/power_supply` a cada 3 s (configurável com `--interval`). Quando a
+fonte muda (AC↔bateria) e permanece estável por 5 s (`--debounce`), o daemon
+executa `asustuf-helper --root <root> policy --execute` (política Optimized).
+Transições rápidas cancelam a pendência (sem debounce não há aplicação), cada
+mudança estável é aplicada uma única vez e falhas não entram em loop; o log
+fica em `/var/log/asustuf-eco/policy.log` e o último estado em
+`/var/lib/asustuf-policy/state.json`.
+
+A unit é instalada pelo `packaging/PKGBUILD` em `/usr/lib/systemd/system/`, mas
+**não é habilitada** (padrão desligado). Controle pelo helper (e pela UI na
+página Bateria):
+
+```sh
+sudo asustuf-helper policy auto enable     # instala unit em /etc, enable --now
+asustuf-helper policy auto status          # JSON: enabled/active/installed/log
+sudo asustuf-helper policy auto disable    # disable --now, remove unit gerada
+```
+
+`policy auto enable` gera a unit para o root atual (funciona tanto no checkout
+quanto em `/usr/local/lib/asustuf-armoury`), registra `/etc/asustuf-policy-auto.json`
+e usa `systemctl`; nunca usa `pkexec` (a unit roda como root).
+`policy auto status` lê `systemctl is-enabled/is-active`, o estado do último
+apply e o final do log.
+
+**Riscos e como desfazer:** a política automática muda cardwire (Hybrid ↔
+Integrated) e perfil ASUS (Performance ↔ Quiet) ao conectar/desconectar o
+carregador, podendo trocar o MUX ao vivo para iGPU em bateria; use
+`sudo asustuf-helper policy auto disable` para parar e removê-la. Os testes
+`asustuf-eco-boot`, `asustuf-battery-test` e `asustuf-night-lab` assumem que
+não há política autônoma mexendo em perfil/cardwire: mantenha o serviço
+desligado (padrão) ou desative-o antes de rodá-los. O helper também suporta
+`policy auto enable|disable --dry-run` para prévia sem root.
+
+### Indicador de compatibilidade do driver
+
+`GetStatus` já expunha `gpu.abi_ok`, `module_loaded` e `nvidia_driver`. A UI
+agora mostra um aviso no topo (todas as páginas) e na página GPU e MUX quando
+`abi_ok` é falso ou o driver NVIDIA está ausente, informando a ABI esperada do
+`asustufmux`; o aviso não bloqueia GameVisual, áudio, bateria ou o restante do
+app.
 
 `cardwire` (pacote CachyOS 0.12.5-1, GPL-3.0) usa eBPF LSM para esconder os
 dispositivos da dGPU de processos não autorizados e colocá-la em D3cold. O
@@ -177,6 +274,11 @@ validação noturna. Na página Bateria, o card **Brilho por modo do MUX** mostr
 o brilho atual do EC e os dois valores salvos (`igpu`/`dgpu`), com botões ±5%
 e "Salvar atual" via `asustuf-helper brightness ...` (estado em
 `/var/lib/asustuf-mux/brightness.json`, restaurado por modo no MUX switch).
+A página Bateria também mostra o card **Eco no boot (persistente) — opt-in**
+(estado, drop-ins, cardwired, mode.json, configs; botões Ativar/Desativar com
+confirmação) e o estado da **Política automática AC↔bateria** (ativar/desativar
++ "Executar política agora"). Um aviso no topo/GPU indica quando o driver
+NVIDIA/ABI do `asustufmux` está ausente ou incompatível, sem bloquear o app.
 O resto do escopo (GPU/MUX, GameVisual, áudio, bateria, política, wake,
 atualizações) está funcional.
 

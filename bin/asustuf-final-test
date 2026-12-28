@@ -54,6 +54,7 @@ SELF_TESTS = (
     ("asustuf-eco-boot", "bin/asustuf-eco-boot"),
     ("asustuf-battery-test", "bin/asustuf-battery-test"),
     ("asustuf-night-lab", "bin/asustuf-night-lab"),
+    ("asustuf-final-hardware-test", "bin/asustuf-final-hardware-test"),
 )
 
 SHELL_SCRIPTS = (
@@ -76,6 +77,7 @@ PYTHON_SCRIPTS = (
     "bin/asustuf-night-lab",
     "bin/asustuf-gamevisual",
     "bin/asustuf-final-test",
+    "bin/asustuf-final-hardware-test",
     "tools/extract-gamevisual-luts.py",
 )
 
@@ -108,6 +110,15 @@ AVISO IMPORTANTE: este script (asustuf-final-test) NÃO executa etapas de
 hardware, NÃO pede root e NÃO reinicia a máquina. As etapas B, C e D abaixo
 são manuais: execute os comandos por conta própria, como usuário normal (os
 próprios testes pedem sudo quando precisam).
+
+TESTE GUIADO DE PONTA A PONTA (recomendado; substitui o roteiro manual):
+  ./bin/asustuf-final-hardware-test
+  Ele executa as Etapas A/B/C com estado persistente entre reboots, valida
+  driver (preflight/status/ABI/MUX), brilho por modo, GameVisual, cardwire,
+  suspensão e política, arma o teste de bateria (reuso do battery-test) e
+  gera report.md/report.json consolidado. Ele PEDE SUDO e REINICIA a máquina
+  entre B e C. Detalhes em docs/final-hardware-test.md. O roteiro manual
+  abaixo continua válido como referência/alternativa.
 
 Repositório sugerido: ~/Documentos/asus-tuf-mux
 
@@ -954,6 +965,7 @@ def run_self_test() -> int:
     required_plan_bits = (
         "ETAPA A", "ETAPA B", "ETAPA C", "ETAPA D",
         "./bin/asustuf-final-test --static",
+        "./bin/asustuf-final-hardware-test",
         "./bin/asustuf-battery-test --reboot",
         "./bin/asustuf-battery-test",
         "./bin/asustuf-night-run --hours 4",

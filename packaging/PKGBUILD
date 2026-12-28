@@ -32,8 +32,8 @@ package() {
   cd "$srcdir/asus-tuf-armoury"
 
   install -d "$libdir" "$pkgdir/usr/local/bin" "$pkgdir/usr/share/applications" \
-    "$pkgdir/usr/lib/systemd/user" "$pkgdir/usr/share/doc/$pkgname" \
-    "$pkgdir/usr/share/licenses/$pkgname"
+    "$pkgdir/usr/lib/systemd/user" "$pkgdir/usr/lib/systemd/system" \
+    "$pkgdir/usr/share/doc/$pkgname" "$pkgdir/usr/share/licenses/$pkgname"
 
   cp -a bin gamevisual tools docs README.md LICENSE "$libdir/"
   rm -rf "$libdir/bin/__pycache__" "$libdir/tools/__pycache__"
@@ -44,11 +44,13 @@ package() {
   cp -a ui/qml "$libdir/ui/"
   install -m644 packaging/asustuf-control.desktop "$pkgdir/usr/share/applications/"
   install -m644 systemd/asustufd.service "$pkgdir/usr/lib/systemd/user/"
+  # Unit de sistema opt-in (política automática AC↔bateria): instalada, NÃO habilitada.
+  install -m644 systemd/asustuf-policy.service "$pkgdir/usr/lib/systemd/system/"
   install -m644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -m644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 
   # Scripts Python resolvem __file__ com Path.resolve(): symlink direto preserva a raiz.
-  for name in asustuf-gamevisual asustuf-brightness asustuf-battery-test asustuf-eco-boot asustuf-night-lab asustuf-final-test; do
+  for name in asustuf-gamevisual asustuf-brightness asustuf-battery-test asustuf-eco-boot asustuf-night-lab asustuf-final-test asustuf-policy-daemon; do
     ln -sf "/usr/local/lib/asustuf-armoury/bin/$name" "$pkgdir/usr/local/bin/$name"
   done
   ln -sf /usr/local/lib/asustuf-armoury/daemon/target/release/asustuf-helper "$pkgdir/usr/local/bin/asustuf-helper"

@@ -1,0 +1,616 @@
+#!/usr/bin/env python3
+"""Política automática AC↔bateria (opt-in) — TUF Control / ASUS TUF FX507VV.
+
+Observa a fonte de energia em /sys/class/power_supply (poll simples, padrão 3 s)
+e, quando o estado AC↔bateria muda e permanece estável por um tempo de debounce
+(padrão 5 s), executa `asustuf-helper --root <root> policy --execute` (política
+Optimized). Roda como root via asustuf-policy.service; NÃO usa pkexec.
+
+É OPT-IN e começa DESLIGADO: a unit é instalada (systemd/ e pacote) mas não é
+habilitada; `asustuf-helper policy auto enable` instala/ativa e
+`asustuf-helper policy auto disable` desativa/remove. Desative antes de rodar
+os testes asustuf-eco-boot, asustuf-battery-test e asustuf-night-lab.
+
+Uso:
+  asustuf-policy-daemon [--root DIR] [--interval 3] [--debounce 5]
+  asustuf-policy-daemon --once [--dry-run] [--simulate-ac auto|1|0]
+  asustuf-policy-daemon --self-test
+
+Log: /var/log/asustuf-eco/policy.log (configurável com --log-file ou
+ASUSTUF_POLICY_LOG). Estado: /var/lib/asustuf-policy/state.json.
+Variáveis de teste: ASUSTUF_POWER_SUPPLY_ROOT, ASUSTUF_POLICY_STATE,
+ASUSTUF_POLICY_LOG.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve()
+ROOT_DEFAULT = SCRIPT.parent.parent
+UNIT_NAME = "asustuf-policy.service"
+
+DEFAULT_LOG = Path(os.environ.get("ASUSTUF_POLICY_LOG", "/var/log/asustuf-eco/policy.log"))
+DEFAULT_STATE = Path(os.environ.get("ASUSTUF_POLICY_STATE", "/var/lib/asustuf-policy/state.json"))
+DEFAULT_POWER_ROOT = Path(os.environ.get("ASUSTUF_POWER_SUPPLY_ROOT", "/sys/class/power_supply"))
+
+
+def now_iso() -> str:
+    return dt.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def read_text(path) -> str:
+    try:
+        return Path(path).read_text(errors="replace").strip()
+    except Exception:
+        return ""
+
+
+def ac_label(ac_online: bool) -> str:
+    return "AC" if ac_online else "bateria"
+
+
+def policy_name(ac_online: bool) -> str:
+    return "optimized-ac" if ac_online else "optimized-battery"
+
+
+def read_power_supply_ac(power_root=DEFAULT_POWER_ROOT) -> bool | None:
+    """True se alguma fonte Mains estiver online; False se só bateria; None se sysfs ausente."""
+    root = Path(power_root)
+    if not root.is_dir():
+        return None
+    try:
+        entries = sorted(root.iterdir())
+    except Exception:
+        return None
+    ac = False
+    for entry in entries:
+        if not entry.is_dir():
+            continue
+        if read_text(entry / "type") != "Mains":
+            continue
+        if read_text(entry / "online") == "1":
+            ac = True
+    return ac
+
+
+def append_log(path, level: str, msg: str) -> str:
+    line = f"{now_iso()} [{level}] {msg}"
+    try:
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("a", encoding="utf-8") as f:
+            f.write(line + "\n")
+        try:
+            os.chmod(p, 0o644)
+        except Exception:
+            pass
+    except Exception:
+        print(line, file=sys.stderr)
+    return line
+
+
+def write_json_atomic(path, data: dict) -> None:
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.name + f".tmp-{os.getpid()}")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    try:
+        os.chmod(tmp, 0o644)
+    except Exception:
+        pass
+    os.replace(tmp, p)
+
+
+def summarize_result(res) -> str:
+    if not isinstance(res, dict):
+        return str(res)[:300]
+    plan = res.get("plan") if isinstance(res.get("plan"), dict) else {}
+    steps = []
+    for item in (res.get("results") or []):
+        if not isinstance(item, dict):
+            continue
+        st = item.get("step") if isinstance(item.get("step"), dict) else {}
+        action = st.get("action", "?")
+        detail = st.get("mode") or st.get("profile") or st.get("target") or st.get("reason") or ""
+        r = item.get("result") if isinstance(item.get("result"), dict) else {}
+        steps.append(f"{action}:{detail}:{'ok' if r.get('ok') is True else 'erro'}")
+    parts = [f"ok={res.get('ok') is True}", f"policy={plan.get('policy', '?')}"]
+    if res.get("error"):
+        parts.append(f"error={str(res.get('error'))[:200]}")
+    if steps:
+        parts.append("steps=" + ",".join(steps))
+    raw = json.dumps(res, ensure_ascii=False)
+    parts.append("raw=" + raw[:600])
+    return " ".join(parts)
+
+
+def run_helper_policy(root, helper) -> dict:
+    """Executa o helper (root) com policy --execute e devolve o JSON parseado."""
+    helper_p = Path(helper)
+    if not helper_p.is_file():
+        return {"ok": False, "error": f"helper não encontrado: {helper_p}"}
+    env = os.environ.copy()
+    env["ASUSTUF_ROOT"] = str(root)
+    env["LC_ALL"] = "C"
+    cmd = [str(helper_p), "--root", str(root), "policy", "--execute"]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=180, env=env)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "timeout de 180s executando o helper policy --execute"}
+    except OSError as e:
+        return {"ok": False, "error": f"falha ao executar helper: {e}"}
+    out = (proc.stdout or "").strip()
+    err = (proc.stderr or "").strip()
+    parsed = None
+    try:
+        parsed = json.loads(out)
+    except Exception:
+        parsed = None
+    if isinstance(parsed, dict):
+        parsed.setdefault("rc", proc.returncode)
+        return parsed
+    return {
+        "ok": proc.returncode == 0,
+        "rc": proc.returncode,
+        "stdout": out[-1000:],
+        "stderr": err[-1000:],
+        "error": "" if proc.returncode == 0 else "helper não retornou JSON",
+    }
+
+
+class PolicyRunner:
+    """Mantém baseline/último estado aplicado e só aplica após debounce."""
+
+    def __init__(self, root, helper, log_path, state_path, debounce_s: float, interval_s: float,
+                 apply_fn=None, log_fn=None):
+        self.root = Path(root)
+        self.helper = Path(helper)
+        self.log_path = Path(log_path)
+        self.state_path = Path(state_path)
+        self.debounce_s = max(0.0, float(debounce_s))
+        self.interval_s = max(0.5, float(interval_s))
+        self.apply_fn = apply_fn or (lambda ac: run_helper_policy(self.root, self.helper))
+        self.log_fn = log_fn or (lambda level, msg: append_log(self.log_path, level, msg))
+        self.last_state: bool | None = self._load_last_state()
+        self.pending: bool | None = None
+        self.pending_since = 0.0
+
+    def _load_last_state(self) -> bool | None:
+        try:
+            doc = json.loads(self.state_path.read_text(encoding="utf-8"))
+            val = doc.get("last_ac_online")
+            if isinstance(val, bool):
+                return val
+        except Exception:
+            pass
+        return None
+
+    def log(self, level: str, msg: str) -> None:
+        try:
+            self.log_fn(level, msg)
+        except Exception as e:
+            print(f"falha ao logar: {e}: {msg}", file=sys.stderr)
+
+    def _persist(self, ac_online: bool, applied: bool, ok: bool | None = None,
+                 policy: str | None = None, result=None) -> None:
+        doc: dict = {
+            "schema": 1,
+            "service": UNIT_NAME,
+            "root": str(self.root),
+            "last_ac_online": bool(ac_online),
+            "last_source": ac_label(ac_online),
+            "updated_iso": now_iso(),
+        }
+        if applied:
+            ts = now_iso()
+            doc["last_attempt_iso"] = ts
+            doc["last_ok"] = bool(ok)
+            doc["last_policy"] = policy or policy_name(ac_online)
+            if ok:
+                doc["last_applied_iso"] = ts
+            doc["last_summary"] = summarize_result(result)[:700]
+        else:
+            doc["baseline_iso"] = now_iso()
+        try:
+            write_json_atomic(self.state_path, doc)
+        except Exception as e:
+            self.log("WARN", f"não foi possível gravar estado em {self.state_path}: {e}")
+
+    def step(self, ac_online: bool | None, now: float):
+        """Processa uma leitura. Devolve dict quando aplica a política, senão None."""
+        if ac_online is None:
+            return None
+        ac_online = bool(ac_online)
+        if self.last_state is None:
+            # Primeira execução sem estado: adota a fonte atual como baseline e
+            # não aplica nada até haver uma mudança real e estável.
+            self.last_state = ac_online
+            self.pending = None
+            self._persist(ac_online, applied=False)
+            self.log("INFO", f"baseline inicial: fonte={ac_label(ac_online)}; política só será aplicada em mudanças estáveis de fonte")
+            return None
+        if ac_online == self.last_state:
+            if self.pending is not None:
+                self.pending = None
+                self.log("INFO", f"fonte voltou para {ac_label(ac_online)}; transição pendente cancelada (sem aplicar)")
+            return None
+        if self.pending != ac_online:
+            self.pending = ac_online
+            self.pending_since = now
+            self.log(
+                "INFO",
+                f"mudança de fonte detectada: {ac_label(self.last_state)} -> {ac_label(ac_online)}; "
+                f"aguardando {self.debounce_s:g}s de estabilidade antes de aplicar",
+            )
+            return None
+        if (now - self.pending_since) < self.debounce_s:
+            return None
+        self.pending = None
+        self.last_state = ac_online
+        self.log(
+            "INFO",
+            f"fonte estável em {ac_label(ac_online)} por {self.debounce_s:g}s; executando política Optimized",
+        )
+        try:
+            res = self.apply_fn(ac_online)
+        except Exception as e:
+            res = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+        ok = isinstance(res, dict) and res.get("ok") is True
+        policy = policy_name(ac_online)
+        if isinstance(res, dict) and isinstance(res.get("plan"), dict):
+            policy = res["plan"].get("policy") or policy
+        self._persist(ac_online, applied=True, ok=ok, policy=policy, result=res)
+        self.log(
+            "INFO" if ok else "WARN",
+            f"política {policy} concluída para {ac_label(ac_online)}: {summarize_result(res)}",
+        )
+        return {
+            "applied": ac_online,
+            "source": ac_label(ac_online),
+            "ok": ok,
+            "policy": policy,
+            "result": res,
+        }
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--root", default=os.environ.get("ASUSTUF_ROOT") or str(ROOT_DEFAULT))
+    ap.add_argument("--interval", type=float, default=3.0, help="intervalo de poll em segundos (padrão 3; mínimo 0.5)")
+    ap.add_argument("--debounce", type=float, default=5.0, help="estabilidade mínima da fonte em segundos antes de aplicar (padrão 5)")
+    ap.add_argument("--log-file", default=str(DEFAULT_LOG))
+    ap.add_argument("--state-file", default=str(DEFAULT_STATE))
+    ap.add_argument("--power-supply-root", default=str(DEFAULT_POWER_ROOT))
+    ap.add_argument("--once", action="store_true", help="executa uma única avaliação (com --dry-run apenas imprime o plano)")
+    ap.add_argument("--dry-run", action="store_true", help="não executa nem grava nada; imprime o plano JSON")
+    ap.add_argument("--simulate-ac", choices=["auto", "1", "0"], default="auto", help="simula a fonte (somente com --dry-run)")
+    ap.add_argument("--self-test", action="store_true", help="executa testes internos sem hardware/root")
+    return ap
+
+
+def cmd_once_dry_run(args) -> int:
+    if args.simulate_ac == "1":
+        ac = True
+    elif args.simulate_ac == "0":
+        ac = False
+    else:
+        ac = read_power_supply_ac(Path(args.power_supply_root))
+    if ac is None:
+        print(json.dumps({"ok": False, "error": f"não foi possível ler AC/bateria em {args.power_supply_root}"}, ensure_ascii=False))
+        return 1
+    root = Path(args.root)
+    helper = root / "daemon/target/release/asustuf-helper"
+    out = {
+        "ok": True,
+        "dry_run": True,
+        "once": True,
+        "ac_online": ac,
+        "source": ac_label(ac),
+        "policy": policy_name(ac),
+        "root": str(root),
+        "helper": str(helper),
+        "helper_exists": helper.is_file(),
+        "interval_s": args.interval,
+        "debounce_s": args.debounce,
+        "log_file": args.log_file,
+        "state_file": args.state_file,
+        "power_supply_root": args.power_supply_root,
+        "note": "Dry-run: nada foi executado/gravado. No serviço a política só é aplicada após mudança estável da fonte (debounce).",
+    }
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_once(args) -> int:
+    root = Path(args.root)
+    helper = root / "daemon/target/release/asustuf-helper"
+    ac = read_power_supply_ac(Path(args.power_supply_root))
+    if ac is None:
+        print(json.dumps({"ok": False, "error": f"não foi possível ler AC/bateria em {args.power_supply_root}"}, ensure_ascii=False))
+        return 1
+    append_log(args.log_file, "INFO", f"--once: executando política para fonte={ac_label(ac)}")
+    res = run_helper_policy(root, helper)
+    ok = isinstance(res, dict) and res.get("ok") is True
+    policy = policy_name(ac)
+    if isinstance(res, dict) and isinstance(res.get("plan"), dict):
+        policy = res["plan"].get("policy") or policy
+    append_log(args.log_file, "INFO" if ok else "WARN", f"--once: política {policy} ok={ok} {summarize_result(res)}")
+    print(json.dumps({
+        "ok": ok,
+        "once": True,
+        "ac_online": ac,
+        "source": ac_label(ac),
+        "policy": policy,
+        "result": res,
+    }, ensure_ascii=False, indent=2))
+    return 0 if ok else 1
+
+
+def cmd_daemon(args) -> int:
+    root = Path(args.root)
+    helper = root / "daemon/target/release/asustuf-helper"
+    runner = PolicyRunner(
+        root=root,
+        helper=helper,
+        log_path=Path(args.log_file),
+        state_path=Path(args.state_file),
+        debounce_s=args.debounce,
+        interval_s=args.interval,
+    )
+    stop = {"flag": False}
+
+    def handle(_signum, _frame):
+        stop["flag"] = True
+
+    signal.signal(signal.SIGTERM, handle)
+    signal.signal(signal.SIGINT, handle)
+    append_log(
+        args.log_file,
+        "INFO",
+        f"asustuf-policy-daemon iniciado: root={root} poll={args.interval:g}s debounce={args.debounce:g}s power_root={args.power_supply_root}",
+    )
+    last_unknown = 0.0
+    while not stop["flag"]:
+        ac = read_power_supply_ac(Path(args.power_supply_root))
+        if ac is None:
+            now = time.monotonic()
+            if now - last_unknown > 60:
+                append_log(args.log_file, "WARN", f"fonte AC/bateria indisponível em {args.power_supply_root}")
+                last_unknown = now
+        else:
+            try:
+                runner.step(ac, time.monotonic())
+            except Exception as e:
+                append_log(args.log_file, "WARN", f"erro no ciclo da política: {type(e).__name__}: {e}")
+        end = time.monotonic() + args.interval
+        while not stop["flag"]:
+            rem = end - time.monotonic()
+            if rem <= 0:
+                break
+            time.sleep(min(0.2, rem))
+    append_log(args.log_file, "INFO", "asustuf-policy-daemon encerrado")
+    return 0
+
+
+def run_self_test() -> int:
+    passes: list[str] = []
+    fails: list[str] = []
+
+    def check(name: str, cond: bool, detail: str = "") -> None:
+        (passes if cond else fails).append(name)
+        print(f"[{'PASS' if cond else 'FAIL'}] {name}" + (f" — {detail}" if detail else ""))
+
+    script = Path(__file__).resolve()
+    p = subprocess.run([sys.executable, "-m", "py_compile", str(script)], capture_output=True, text=True)
+    check("py_compile asustuf-policy-daemon", p.returncode == 0, p.stderr.strip()[:200])
+    check("arquivo executável", os.access(script, os.X_OK))
+
+    import tempfile
+    with tempfile.TemporaryDirectory() as td_s:
+        td = Path(td_s)
+        ps = td / "power_supply"
+        (ps / "AC").mkdir(parents=True)
+        (ps / "AC/type").write_text("Mains\n")
+        (ps / "AC/online").write_text("1\n")
+        (ps / "BAT0").mkdir()
+        (ps / "BAT0/type").write_text("Battery\n")
+        check("read_power_supply_ac detecta AC online", read_power_supply_ac(ps) is True)
+        (ps / "AC/online").write_text("0\n")
+        check("read_power_supply_ac detecta bateria", read_power_supply_ac(ps) is False)
+        check("read_power_supply_ac retorna None se sysfs ausente", read_power_supply_ac(td / "nao-existe") is None)
+        (ps / "AC2").mkdir()
+        (ps / "AC2/type").write_text("Mains\n")
+        (ps / "AC2/online").write_text("1\n")
+        check("múltiplas fontes: qualquer online=1 conta como AC", read_power_supply_ac(ps) is True)
+        (ps / "AC2/online").write_text("0\n")
+
+        calls: list[bool] = []
+        state_file = td / "state" / "state.json"
+        log_file = td / "log" / "policy.log"
+
+        def fake_apply(ac: bool):
+            calls.append(ac)
+            return {
+                "ok": True,
+                "plan": {"policy": policy_name(ac)},
+                "results": [{"step": {"action": "cardwire", "mode": "hybrid" if ac else "integrated"}, "result": {"ok": True}}],
+            }
+
+        runner = PolicyRunner(
+            root=td,
+            helper=td / "helper",
+            log_path=log_file,
+            state_path=state_file,
+            debounce_s=5.0,
+            interval_s=3.0,
+            apply_fn=fake_apply,
+        )
+        r0 = runner.step(True, 0.0)
+        baseline_doc = json.loads(state_file.read_text()) if state_file.is_file() else {}
+        check(
+            "primeira leitura sem estado é baseline (não aplica)",
+            r0 is None and calls == [] and baseline_doc.get("last_source") == "AC",
+        )
+        check("transição AC->bateria inicia debounce sem aplicar", runner.step(False, 10.0) is None and calls == [])
+        check(
+            "mudança rápida (bounce) cancela pendência sem aplicar",
+            runner.step(True, 11.0) is None and calls == [] and runner.pending is None,
+        )
+        check(
+            "bateria estável antes do debounce ainda não aplica",
+            runner.step(False, 20.0) is None and runner.step(False, 24.0) is None and calls == [],
+        )
+        res = runner.step(False, 25.0)
+        check(
+            "bateria estável após debounce aplica uma vez optimized-battery",
+            res is not None and res["ok"] is True and res["policy"] == "optimized-battery" and calls == [False],
+        )
+        check(
+            "mesma fonte nos ciclos seguintes não reaplica",
+            runner.step(False, 30.0) is None and runner.step(False, 40.0) is None and calls == [False],
+        )
+        res_ac = runner.step(True, 50.0)
+        res_ac2 = runner.step(True, 55.0)
+        check(
+            "transição bateria->AC aplica após debounce",
+            res_ac is None and res_ac2 is not None and res_ac2["policy"] == "optimized-ac" and calls == [False, True],
+        )
+        final_state = json.loads(state_file.read_text())
+        check(
+            "estado final persiste last_source=AC, last_ok=true e last_policy",
+            final_state.get("last_source") == "AC" and final_state.get("last_ok") is True
+            and final_state.get("last_policy") == "optimized-ac",
+            str(final_state)[:200],
+        )
+        log_text = log_file.read_text() if log_file.is_file() else ""
+        check(
+            "log registra transições, debounce e aplicações",
+            "optimized-battery" in log_text and "optimized-ac" in log_text
+            and ("estabilidade" in log_text or "debounce" in log_text),
+        )
+
+        calls2: list[bool] = []
+
+        def failing_apply(ac: bool):
+            calls2.append(ac)
+            return {"ok": False, "error": "falha simulada"}
+
+        r2 = PolicyRunner(
+            root=td,
+            helper=td / "helper",
+            log_path=td / "log2.log",
+            state_path=td / "state2.json",
+            debounce_s=2.0,
+            interval_s=1.0,
+            apply_fn=failing_apply,
+        )
+        r2.step(False, 0.0)
+        r2.step(True, 10.0)
+        out_fail = r2.step(True, 12.0)
+        check(
+            "falha na política é registrada e não entra em loop",
+            out_fail is not None and out_fail["ok"] is False
+            and r2.step(True, 20.0) is None and calls2 == [True],
+        )
+
+        fake_root = td / "fake_repo"
+        fake_helper = fake_root / "daemon/target/release/asustuf-helper"
+        fake_helper.parent.mkdir(parents=True)
+        fake_helper.write_text(
+            "#!/bin/sh\n"
+            "for a in \"$@\"; do last=\"$a\"; done\n"
+            "printf '{\"ok\": true, \"plan\": {\"policy\": \"optimized-ac\"}, \"results\": [], \"last_arg\": \"%s\"}\\n' \"$last\"\n"
+        )
+        fake_helper.chmod(0o755)
+        res_h = run_helper_policy(fake_root, fake_helper)
+        check(
+            "run_helper_policy chama helper policy --execute e lê JSON",
+            res_h.get("ok") is True and res_h.get("plan", {}).get("policy") == "optimized-ac"
+            and res_h.get("last_arg") == "--execute" and res_h.get("rc") == 0,
+            str(res_h)[:160],
+        )
+        missing = run_helper_policy(fake_root, td / "nao-existe")
+        check("run_helper_policy trata helper ausente", missing.get("ok") is False and "error" in missing)
+
+        dry_log = td / "dry.log"
+        dry_state = td / "dry-state.json"
+        proc = subprocess.run(
+            [sys.executable, str(script), "--once", "--dry-run", "--simulate-ac", "0",
+             "--power-supply-root", str(ps), "--log-file", str(dry_log), "--state-file", str(dry_state)],
+            capture_output=True, text=True, timeout=30,
+        )
+        try:
+            j = json.loads(proc.stdout)
+        except Exception:
+            j = {}
+        check(
+            "CLI --once --dry-run --simulate-ac 0 retorna optimized-battery",
+            proc.returncode == 0 and j.get("ok") is True and j.get("policy") == "optimized-battery"
+            and j.get("ac_online") is False and j.get("dry_run") is True,
+            (proc.stdout[:120] + proc.stderr[:120]).replace("\n", " "),
+        )
+        proc1 = subprocess.run(
+            [sys.executable, str(script), "--once", "--dry-run", "--simulate-ac", "1",
+             "--log-file", str(dry_log), "--state-file", str(dry_state)],
+            capture_output=True, text=True, timeout=30,
+        )
+        try:
+            j1 = json.loads(proc1.stdout)
+        except Exception:
+            j1 = {}
+        check(
+            "CLI --once --dry-run --simulate-ac 1 retorna optimized-ac",
+            proc1.returncode == 0 and j1.get("ok") is True and j1.get("policy") == "optimized-ac",
+        )
+        proc_bad = subprocess.run(
+            [sys.executable, str(script), "--once", "--simulate-ac", "1"],
+            capture_output=True, text=True, timeout=30,
+        )
+        try:
+            jb = json.loads(proc_bad.stdout)
+        except Exception:
+            jb = {}
+        check(
+            "--simulate-ac sem --dry-run é recusado",
+            proc_bad.returncode == 2 and jb.get("ok") is False,
+            proc_bad.stdout.strip()[:120],
+        )
+        check(
+            "dry-run não criou log/estado",
+            not dry_log.exists() and not dry_state.exists(),
+        )
+
+    print(f"\nSELF-TEST: {len(passes)} PASS, {len(fails)} FAIL")
+    return 0 if not fails else 1
+
+
+def main(argv=None) -> int:
+    args = build_arg_parser().parse_args(argv)
+    if args.self_test:
+        return run_self_test()
+    if args.interval < 0.5:
+        print(json.dumps({"ok": False, "error": "--interval mínimo é 0.5 s"}, ensure_ascii=False))
+        return 2
+    if args.debounce < 0:
+        print(json.dumps({"ok": False, "error": "--debounce não pode ser negativo"}, ensure_ascii=False))
+        return 2
+    if args.simulate_ac != "auto" and not args.dry_run:
+        print(json.dumps({"ok": False, "error": "--simulate-ac só é permitido com --dry-run"}, ensure_ascii=False))
+        return 2
+    if args.dry_run or args.simulate_ac != "auto":
+        return cmd_once_dry_run(args)
+    if args.once:
+        return cmd_once(args)
+    return cmd_daemon(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

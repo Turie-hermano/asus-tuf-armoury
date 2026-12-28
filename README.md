@@ -42,6 +42,9 @@ O driver precisa estar compilado/instalado para as funções de MUX
 ./bin/asustuf-final-test --static   # self-tests + checagens estáticas
 ./bin/asustuf-final-test --status   # últimos relatórios de hardware
 ./bin/asustuf-final-test --plan     # roteiro do teste final
+./bin/asustuf-final-hardware-test --self-test  # valida o teste guiado AC+bateria
+./bin/asustuf-final-hardware-test --plan       # roteiro A/B/C (tomada + bateria)
+./bin/asustuf-final-hardware-test             # executa o teste final guiado (sudo/reboot)
 ```
 
 ## Conteúdo
@@ -53,21 +56,70 @@ O driver precisa estar compilado/instalado para as funções de MUX
 - `gamevisual/`: 10 perfis 3×256 (LUTs 1D medidas) + aplicação ICC/vcgt + KMS.
 - `bin/`: scripts de software (`asustuf-gamevisual`, `asustuf-brightness`,
   `asustuf-eco-boot`, `asustuf-battery-test`, `asustuf-night-lab`,
-  `asustuf-final-test`, `asustuf-build-*`, `asustuf-control`).
+  `asustuf-final-test`, `asustuf-final-hardware-test`, `asustuf-policy-daemon`,
+  `asustuf-build-*`, `asustuf-control`).
+- `systemd/`: `asustufd.service` (usuário) e `asustuf-policy.service` (sistema,
+  opt-in, instalada mas não habilitada).
 - `tools/`: `mk-icc.c`, `drm-lut.c`, extrator de LUTs.
 - `docs/`: [software.md](docs/software.md),
   [laboratorio-noturno.md](docs/laboratorio-noturno.md),
   [eco-boot.md](docs/eco-boot.md), [battery-test.md](docs/battery-test.md),
-  [brilho-por-modo.md](docs/brilho-por-modo.md), [final-test.md](docs/final-test.md).
+  [brilho-por-modo.md](docs/brilho-por-modo.md), [final-test.md](docs/final-test.md),
+  [final-hardware-test.md](docs/final-hardware-test.md) e
+  [pendencias-tecnicas.md](docs/pendencias-tecnicas.md).
 - `driver/`: submódulo com o driver obrigatório `asus-tuf-control`.
+
+## Eco no boot e política automática (ambos opt-in)
+
+As duas automações novas começam **desligadas** e podem ser controladas pelo
+helper (`asustuf-helper`) e pela página **Bateria** da UI:
+
+```bash
+sudo asustuf-helper eco enable       # Eco no boot persistente (opt-in)
+asustuf-helper eco status            # JSON, sem root
+sudo asustuf-helper eco disable      # restaura drop-ins/configs/estado anterior
+sudo asustuf-helper policy auto enable   # política automática AC↔bateria (opt-in)
+asustuf-helper policy auto status        # JSON, sem root
+sudo asustuf-helper policy auto disable  # desativa/remove a unit gerada
+```
+
+- **Eco no boot** grava drop-ins de systemd para o `cardwired` iniciar antes do
+  display manager, persiste `cardwire Integrated` em `mode.json`
+  (`experimental-nvidia-block=true`, `battery-auto-switch=false`), habilita
+  `cardwired.service` e guarda o estado anterior em `/etc/asustuf-eco-boot.json`
+  (separado do snapshot de teste `asustuf-eco-boot`). **Risco:** altera a ordem
+  de boot e bloqueia a dGPU desde o boot (exige reboot para valer; um MUX dGPU
+  posterior pode exigir logout/reboot). Desative antes de rodar
+  `asustuf-eco-boot`, `asustuf-battery-test` e `asustuf-night-lab`.
+- **Política automática** é o serviço de sistema `asustuf-policy.service`
+  (`bin/asustuf-policy-daemon`), instalado mas não habilitado. Ele observa
+  AC↔bateria a cada ~3 s e só aplica a política Optimized após ~5 s de
+  estabilidade (debounce), registrando em `/var/log/asustuf-eco/policy.log`.
+  **Risco:** troca cardwire/perfil (e pode trocar o MUX ao vivo para iGPU) ao
+  conectar/desconectar o carregador. Desative com
+  `sudo asustuf-helper policy auto disable` — e antes dos testes de
+  eco-boot/bateria/laboratório noturno.
+
+Ambos têm `--dry-run` no `enable`/`disable` para prévia sem root. Detalhes e
+como desfazer estão em [docs/software.md](docs/software.md).
 
 ## Estado
 
 - Brilho por modo (`igpu`/`dgpu`, dois níveis como no Windows) implementado em
   `bin/asustuf-brightness`, integrado ao `asustuf-mux-switch` (driver), ao
   helper e à UI.
+- Eco no boot persistente e política automática AC↔bateria implementados como
+  opt-in (helper + daemon/status + UI), com estado/log próprios e restauração.
+- Indicador de compatibilidade do driver (driver NVIDIA/ABI `asustufmux`) no
+  topo/UI quando `abi_ok` é falso, sem bloquear o restante do app.
 - Testes de Eco no boot e bateria validados (com correções recentes de
   classificador); veja os relatórios em `/var/log/asustuf-lab/`.
-- Pendências conhecidas: rerun limpo em hardware de Eco/bateria, validação do
-  brilho de dois níveis num ciclo real de MUX e investigação de Xid 13 no
-  hotplug / EACCESS na entrada da suspensão com cardwire Integrated.
+- Pendências conhecidas, causas prováveis e mitigações documentadas em
+  [docs/pendencias-tecnicas.md](docs/pendencias-tecnicas.md): rerun limpo em
+  hardware de Eco/bateria, validação do brilho de dois níveis num ciclo real de
+  MUX, Xid 13 no hotplug, Xid 31/154 em suspensão após MUX, wake transitório da
+  política Quiet e EACCESS de entrada da suspensão (known-issue de troca de VT).
+- O teste final guiado em hardware (Etapas A/B/C: tudo na tomada → pede remover
+  a fonte → tudo na bateria, incluindo driver/MUX/brilho/GameVisual/suspensão/
+  cardwire) está em `bin/asustuf-final-hardware-test` e
+  [docs/final-hardware-test.md](docs/final-hardware-test.md).

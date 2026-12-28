@@ -36,6 +36,7 @@ Kirigami.ApplicationWindow {
     property int currentPage: 0
     property string tradeoff: "preferEfficiency"
     property string muxTarget: ""
+    property string ecoAction: "enable"
 
     // derivados reativos
     readonly property var gpu: status.gpu || ({})
@@ -44,6 +45,8 @@ Kirigami.ApplicationWindow {
     readonly property var power: status.power || ({})
     readonly property var attrs: status.asus_attrs || ({})
     readonly property var cardwire: status.cardwire || ({})
+    readonly property var ecoBoot: status.eco_boot || ({})
+    readonly property var policyAuto: status.policy_auto || ({})
     readonly property var brightness: status.brightness || ({})
     readonly property var gamevisual: status.gamevisual || ({})
     readonly property var audio: status.audio || ({})
@@ -54,6 +57,10 @@ Kirigami.ApplicationWindow {
     readonly property string muxState: gpu.panel_mux || "unknown"
     readonly property string gvMode: gamevisual.gamevisual_mode || "default"
     readonly property bool effectsEnabled: audioData.effects_enabled === true
+    readonly property bool ecoEnabled: root.ecoBoot.enabled === true
+    readonly property bool ecoEffective: root.ecoBoot.fully_applied === true
+    readonly property bool policyAutoEnabled: root.policyAuto.enabled === true
+    readonly property bool driverCompatible: root.gpu.abi_ok === true
 
     readonly property var pages: [
         { title: "Visão geral", icon: "utilities-system-monitor", sub: "Estado da máquina em um só lugar" },
@@ -131,6 +138,25 @@ Kirigami.ApplicationWindow {
     }
     function brightnessSaveCurrent() {
         root.runHelper("Salvar brilho atual em " + bMode(), ["brightness", "record", bMode()]);
+    }
+    // eco no boot / política automática (status tolerante a campos ausentes)
+    function ecoDropin(which) {
+        return g(g(root.ecoBoot, "dropins", {}), which, {});
+    }
+    function ecoCardwired() { return g(root.ecoBoot, "cardwired", {}); }
+    function ecoConfigs() { return g(root.ecoBoot, "configs", {}); }
+    function ecoModeJson() { return g(root.ecoBoot, "mode_json", {}); }
+    function ecoModeLabel() {
+        var m = g(root.ecoBoot, "mode", null);
+        if (!m) m = g(root.ecoModeJson(), "mode", null);
+        if (!m) m = g(g(root.ecoBoot, "state_applied", {}), "mode", null);
+        return m ? String(m) : "?";
+    }
+    function policyAutoLast() { return g(root.policyAuto, "last_state", {}) || {}; }
+    function policyAutoLastText() {
+        var ls = root.policyAutoLast();
+        if (!ls || !ls.last_policy) return "Nenhuma aplicação automática registrada ainda.";
+        return "Última aplicação automática: " + ls.last_policy + " (ok=" + boolText(ls.last_ok) + ") em " + g(ls, "last_attempt_iso", "?");
     }
 
     function allFans() {
@@ -368,6 +394,20 @@ Kirigami.ApplicationWindow {
                 }
             }
 
+            // indicador de compatibilidade do driver (não bloqueia o restante do app)
+            Rectangle {
+                visible: root.status.ok === true && !root.driverCompatible
+                Layout.fillWidth: true
+                Layout.preferredHeight: visible ? 34 : 0
+                color: "#3a2c14"
+                Text {
+                    anchors.fill: parent; anchors.leftMargin: 24; anchors.rightMargin: 24
+                    verticalAlignment: Text.AlignVCenter
+                    text: "⚠ Driver NVIDIA ausente ou ABI do asustufmux incompatível (driver: " + g(root.gpu, "nvidia_driver", "ausente") + " • ABI esperada: " + g(root.gpu, "module_abi", "?") + "). Funções de MUX/driver ficam limitadas; o restante continua disponível."
+                    color: "#ffd79a"; font.pixelSize: 12; elide: Text.ElideRight
+                }
+            }
+
             // Conteúdo
             StackLayout {
                 Layout.fillWidth: true
@@ -576,6 +616,16 @@ Kirigami.ApplicationWindow {
                                 MetricRow { Layout.fillWidth: true; label: "dGPU PCI / runtime"; value: g(gpu.nvidia, "power_state", "?") + " / " + g(gpu.nvidia, "runtime_status", "?") + "  (D3: " + g(gpu.nvidia, "runtime_d3_status", "?") + ")" }
                                 MetricRow { Layout.fillWidth: true; label: "cardwire — modo e serviço"; value: (root.cardwire.available === true ? g(root.cardwire, "mode", "?") : "indisponível") + " / " + g(root.cardwire, "service", "?") }
                                 MetricRow { Layout.fillWidth: true; label: "cardwire — bloqueio NVIDIA"; value: g(root.cardwire, "nvidia_block_config", "?") + "  •  auto-switch bateria: " + g(root.cardwire, "battery_auto_switch", "?") }
+                            }
+                            RowLayout {
+                                visible: !root.driverCompatible
+                                Layout.fillWidth: true
+                                spacing: 10
+                                Pill { label: "driver incompatível/ausente"; tone: root.cRed }
+                                Text {
+                                    text: "Driver NVIDIA: " + g(root.gpu, "nvidia_driver", "ausente") + " • ABI esperada do asustufmux: " + g(root.gpu, "module_abi", "?") + ". O MUX ao vivo e recursos do driver ficam limitados até instalar o driver/ABI correta; o restante do app continua funcionando."
+                                    color: "#ffd79a"; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true; lineHeight: 1.25
+                                }
                             }
                             Text {
                                 text: "Aviso: a troca ao vivo do MUX é experimental e pode apagar a tela até reiniciar. Salve o trabalho e prefira ter SSH/TTY disponível. A política Optimized nunca escreve dgpu_disable/gpu_mux_mode no firmware: usa cardwire (runtime) e, quando necessário, o MUX ao vivo pelo RM."
@@ -919,15 +969,91 @@ Kirigami.ApplicationWindow {
                             Card {
                                 Layout.fillWidth: true; title: "Política Optimized / Eco"; subtitle: "Sem alterar o firmware: bloqueio em runtime e MUX ao vivo"; icon: "system-run"; accent: "#ffb454"
                                 Text {
-                                    text: "• Na tomada: painel na iGPU, cardwire em Hybrid, perfil Performance.\n• Na bateria: painel na iGPU (MUX ao vivo se necessário), cardwire em Integrated (dGPU bloqueada por eBPF, tende a D3cold), perfil Quiet.\n• dgpu_disable/gpu_mux_mode do firmware não são escritos pela política.\n• O cardwire NUNCA bloqueia a dGPU enquanto o painel estiver no MUX dGPU."
+                                    text: "• Na tomada: painel na iGPU, cardwire em Hybrid, perfil Performance.\n• Na bateria: painel na iGPU (MUX ao vivo se necessário), cardwire em Integrated (dGPU bloqueada por eBPF) e perfil Quiet.\n• D3cold real exige o cardwire Integrated desde o boot (Eco no boot) ou logout/reboot: bloquear a dGPU a quente não fecha os fds já abertos pelo KWin.\n• A aplicação de Quiet pode acordar a dGPU por ~20 s (asusd/armoury); o teste de bateria aguarda D3cold estabilizar antes de medir consumo.\n• dgpu_disable/gpu_mux_mode do firmware não são escritos pela política; o cardwire NUNCA bloqueia a dGPU com o painel no MUX dGPU."
                                     color: "#a9b6c7"; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true; lineHeight: 1.35
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+                                    Pill {
+                                        label: "Automática AC↔bateria: " + (root.policyAutoEnabled ? "ativada" : "desligada")
+                                        tone: root.policyAutoEnabled ? root.cGreen : "#7d8a9c"
+                                    }
+                                    Pill {
+                                        label: "serviço: " + g(root.policyAuto, "active_state", "?") + " / " + g(root.policyAuto, "enabled_state", "?")
+                                        tone: g(root.policyAuto, "active", false) === true ? root.cGreen : "#7d8a9c"
+                                    }
+                                }
+                                Text {
+                                    text: "Política automática (opt-in, padrão desligado): observa AC↔bateria e aplica a política Optimized após a fonte ficar estável (debounce); log em " + g(root.policyAuto, "log_file", "/var/log/asustuf-eco/policy.log") + ". Desative antes de rodar eco-boot, battery-test e night-lab.\n" + root.policyAutoLastText()
+                                    color: "#7f90a3"; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true; lineHeight: 1.25
                                 }
                                 Flow {
                                     Layout.fillWidth: true; spacing: 8
                                     AppButton { text: "Executar política agora"; variant: "primary"; enabled: !root.busy; onClicked: root.runHelper("Política Optimized", ["policy", "--execute"]) }
+                                    AppButton { text: "Ativar automática"; variant: "ghost"; enabled: !root.busy && !root.policyAutoEnabled; onClicked: root.runHelper("Política automática — ativar", ["policy", "auto", "enable"]) }
+                                    AppButton { text: "Desativar automática"; variant: "quiet"; enabled: !root.busy && root.policyAutoEnabled; onClicked: root.runHelper("Política automática — desativar", ["policy", "auto", "disable"]) }
                                     AppButton { text: "Abrir GPU e MUX"; variant: "ghost"; onClicked: root.currentPage = 1 }
                                 }
-                                Text { text: "A transição AC↔bateria ao vivo não pode ser automatizada sem desligar o carregador; o laboratório noturno testa os dois ramos (integrated/hybrid) e a política em modo simulado. Faça o teste real desconectando o carregador com o notebook acordado."; color: "#7f90a3"; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true; lineHeight: 1.25 }
+                                Text { text: "A política automática é um serviço systemd de sistema opt-in: começa desligada e não interfere nos testes enquanto não for ativada. O laboratório noturno testa os dois ramos (integrated/hybrid) e a política em modo simulado; faça o teste real desconectando o carregador com o notebook acordado."; color: "#7f90a3"; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true; lineHeight: 1.25 }
+                            }
+                        }
+
+                        Card {
+                            Layout.fillWidth: true
+                            title: "Eco no boot (persistente) — opt-in"
+                            subtitle: "cardwired inicia antes do display manager com Integrated persistido; dGPU bloqueada desde o boot"
+                            icon: "system-run"
+                            accent: root.ecoEffective ? root.cGreen : "#ffb454"
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                Pill {
+                                    label: root.ecoEnabled ? "Eco no boot: ativado" : "Eco no boot: desligado"
+                                    tone: root.ecoEnabled ? root.cGreen : "#7d8a9c"
+                                }
+                                Pill {
+                                    label: root.ecoEffective ? "consistente" : (root.ecoEnabled ? "revisar pendências" : "não aplicado")
+                                    tone: root.ecoEffective ? root.cGreen : (root.ecoEnabled ? "#ffb454" : "#7d8a9c")
+                                }
+                                Pill {
+                                    label: "cardwired: " + g(root.ecoCardwired(), "enabled_state", "?") + " / " + g(root.ecoCardwired(), "active_state", "?")
+                                    tone: g(root.ecoCardwired(), "enabled", false) === true ? root.cGreen : "#7d8a9c"
+                                }
+                            }
+                            GridLayout {
+                                Layout.fillWidth: true; columns: 2; columnSpacing: 24; rowSpacing: 4
+                                MetricRow {
+                                    Layout.fillWidth: true
+                                    label: "Drop-in do cardwired"
+                                    value: g(root.ecoDropin("cardwired"), "present", false) ? (g(root.ecoDropin("cardwired"), "managed", false) ? "presente (gerenciado)" : "presente (externo)") : "ausente"
+                                    tone: g(root.ecoDropin("cardwired"), "present", false) ? root.cGreen : "#7d8a9c"
+                                }
+                                MetricRow {
+                                    Layout.fillWidth: true
+                                    label: "Drop-in do display manager (" + g(root.ecoBoot, "dm_unit", "?") + ")"
+                                    value: g(root.ecoDropin("display_manager"), "present", false) ? (g(root.ecoDropin("display_manager"), "managed", false) ? "presente (gerenciado)" : "presente (externo)") : "ausente"
+                                    tone: g(root.ecoDropin("display_manager"), "present", false) ? root.cGreen : "#7d8a9c"
+                                }
+                                MetricRow {
+                                    Layout.fillWidth: true
+                                    label: "Modo persistido (mode.json)"
+                                    value: root.ecoModeLabel() + (g(root.ecoModeJson(), "readable", false) ? "" : " (modo.json sem leitura como usuário)")
+                                }
+                                MetricRow {
+                                    Layout.fillWidth: true
+                                    label: "Configs do cardwire"
+                                    value: "nvidia-block=" + g(root.ecoConfigs(), "experimental_nvidia_block", "?") + " • auto-switch=" + g(root.ecoConfigs(), "battery_auto_switch", "?")
+                                }
+                            }
+                            Text {
+                                text: "Ativar o Eco no boot é opt-in e altera a ordem de boot: grava drop-ins em /etc/systemd/system (cardwired.service.d e <display-manager>.d), habilita cardwired.service, aplica experimental-nvidia-block=true, battery-auto-switch=false e cardwire Integrated persistido, e guarda o estado anterior em /etc/asustuf-eco-boot.json (separado do snapshot dos testes). Desativar restaura drop-ins, configs/modo e o enabled/active anteriores. Reinicie para o bloqueio valer desde o boot; desative antes de rodar eco-boot/battery-test/night-lab."
+                                color: "#d5b37a"; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true; lineHeight: 1.25
+                            }
+                            Flow {
+                                Layout.fillWidth: true; spacing: 8
+                                AppButton { text: "Ativar Eco no boot"; variant: "primary"; enabled: !root.busy && !root.ecoEffective; onClicked: { root.ecoAction = "enable"; confirmEco.open(); } }
+                                AppButton { text: "Desativar Eco no boot"; variant: "ghost"; enabled: !root.busy && root.ecoEnabled; onClicked: { root.ecoAction = "disable"; confirmEco.open(); } }
                             }
                         }
 
@@ -1104,6 +1230,24 @@ Kirigami.ApplicationWindow {
                 }
             }
         }
+    }
+
+    // ===== Diálogo de confirmação do Eco no boot =====
+    C.Dialog {
+        id: confirmEco
+        title: root.ecoAction === "enable" ? "Ativar o Eco no boot persistente?" : "Desativar o Eco no boot persistente?"
+        modal: true
+        anchors.centerIn: parent
+        width: 540
+        standardButtons: C.Dialog.Ok | C.Dialog.Cancel
+        onAccepted: root.runHelper(root.ecoAction === "enable" ? "Eco no boot — ativar" : "Eco no boot — desativar", ["eco", root.ecoAction])
+        contentItem: Text {
+            text: root.ecoAction === "enable"
+                ? "O cardwired passará a iniciar antes do display manager com cardwire Integrated persistido (experimental-nvidia-block=true, battery-auto-switch=false) e a dGPU ficará bloqueada desde o boot. A ordem de boot será alterada; reinicie para aplicar. O estado anterior fica guardado em /etc/asustuf-eco-boot.json para desfazer. Continuar?"
+                : "Os drop-ins do Eco no boot serão restaurados/removidos, o cardwired voltará ao enabled/active anterior e as configs/modo do cardwire serão restauradas a partir de /etc/asustuf-eco-boot.json. Continuar?"
+            color: "#ffd7d5"; font.pixelSize: 12; wrapMode: Text.Wrap; lineHeight: 1.3
+        }
+        background: Rectangle { color: "#1a222e"; radius: 12; border.color: "#7a2f2b"; border.width: 1 }
     }
 
     // ===== Diálogo de confirmação do MUX ao vivo =====

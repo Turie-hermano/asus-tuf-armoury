@@ -1,0 +1,21 @@
+# Política automática AC↔bateria (opt-in) — TUF Control.
+# Instalada pelo pacote, mas NÃO habilitada por padrão.
+# Ative/desative com: sudo asustuf-helper policy auto enable|disable
+# (o helper gera uma unit em /etc/systemd/system com o root real da instalação).
+# Desative antes de rodar asustuf-eco-boot / asustuf-battery-test / asustuf-night-lab.
+[Unit]
+Description=TUF Control — política automática AC/bateria (opt-in)
+Documentation=file:///usr/local/lib/asustuf-armoury/docs/software.md
+After=multi-user.target asusd.service cardwired.service
+
+[Service]
+Type=simple
+WorkingDirectory=/usr/local/lib/asustuf-armoury
+ExecStart=/usr/local/lib/asustuf-armoury/bin/asustuf-policy-daemon --root /usr/local/lib/asustuf-armoury
+Restart=on-failure
+RestartSec=5
+Environment=ASUSTUF_ROOT=/usr/local/lib/asustuf-armoury
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

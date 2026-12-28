@@ -16,6 +16,21 @@ pub const EXPECTED_DSDT_SHA256: &str =
     "8989e1958c844c6442df9404b2b826c9c6698fee0069c007719cdf55c8bf5c1f";
 pub const DSDT_OVERRIDE_PATH: &str = "/etc/initcpio/acpi_override/dsdt.aml";
 
+/// Eco no boot persistente (opt-in): estado próprio, separado do snapshot de teste
+/// em `/var/lib/asustuf-eco-boot/`. O estado fica em /etc legível para `eco status`.
+pub const ECO_STATE_FILE: &str = "/etc/asustuf-eco-boot.json";
+pub const ECO_LOG_FILE: &str = "/var/log/asustuf-eco/eco-boot.log";
+pub const ECO_DROPIN_NAME: &str = "10-asustuf-eco-boot.conf";
+pub const ECO_MARKER: &str = "Gerenciado por asustuf-helper eco enable";
+pub const CARDWIRE_MODE_JSON: &str = "/var/lib/cardwire/mode.json";
+
+/// Política automática AC↔bateria (opt-in, padrão desligado).
+pub const POLICY_UNIT: &str = "asustuf-policy.service";
+pub const POLICY_UNIT_MARKER: &str = "Gerenciado por asustuf-helper policy auto enable";
+pub const POLICY_AUTO_STATE_JSON: &str = "/etc/asustuf-policy-auto.json";
+pub const POLICY_RUNTIME_STATE_FILE: &str = "/var/lib/asustuf-policy/state.json";
+pub const POLICY_LOG_FILE: &str = "/var/log/asustuf-eco/policy.log";
+
 /// Raiz do projeto (contém bin/, gamevisual/, kernel/).
 pub fn root_dir() -> PathBuf {
     if let Ok(r) = env::var("ASUSTUF_ROOT") {
@@ -350,6 +365,328 @@ pub fn systemd_active(unit: &str) -> String {
     } else {
         s
     }
+}
+
+/// Estado bruto de `systemctl is-enabled/is-active` (string vazia nunca: usa
+/// `unknown(rc=N)` quando o systemctl não responde).
+pub fn systemd_unit_state(verb: &str, unit: &str) -> String {
+    let (rc, out, _) = cmd_output("systemctl", &[verb, unit]);
+    let s = out.trim().to_string();
+    if s.is_empty() {
+        format!("unknown(rc={rc})")
+    } else {
+        s
+    }
+}
+
+pub fn valid_unit_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 128
+        && s.ends_with(".service")
+        && !s.contains("..")
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '@' | '_' | '.' | '-'))
+}
+
+/// Unidade do display manager (plasmalogin.service, sddm.service, ...).
+pub fn display_manager_unit() -> String {
+    let (_, out, _) = cmd_output("systemctl", &["show", "display-manager.service", "-p", "Id", "--value"]);
+    let mut unit = out.trim().to_string();
+    if unit.is_empty() || unit == "display-manager.service" {
+        if let Ok(tgt) = fs::canonicalize("/etc/systemd/system/display-manager.service") {
+            if let Some(name) = tgt.file_name().and_then(|s| s.to_str()) {
+                if name.ends_with(".service") {
+                    unit = name.to_string();
+                }
+            }
+        }
+    }
+    if !valid_unit_name(&unit) {
+        unit = "plasmalogin.service".to_string();
+    }
+    unit
+}
+
+/// Drop-in do cardwired: sobe antes do display manager, espera udev e limita o start.
+pub fn eco_dropin_cardwired(dm_unit: &str) -> String {
+    let mut before = String::new();
+    if valid_unit_name(dm_unit) && dm_unit != "display-manager.service" {
+        before.push_str(dm_unit);
+        before.push(' ');
+    }
+    before.push_str("display-manager.service");
+    format!(
+        "# {ECO_MARKER} (TUF Control; opt-in persistente)\n\
+# Remova com: sudo asustuf-helper eco disable\n\
+[Unit]\n\
+Before={before}\n\
+[Service]\n\
+ExecStartPre=-/usr/bin/udevadm settle --timeout=10\n\
+TimeoutStartSec=25\n"
+    )
+}
+
+/// Drop-in do display manager: puxa o cardwired e espera ele iniciar.
+pub fn eco_dropin_dm() -> String {
+    format!(
+        "# {ECO_MARKER} (TUF Control; opt-in persistente)\n\
+# Remova com: sudo asustuf-helper eco disable\n\
+[Unit]\n\
+Wants=cardwired.service\n\
+After=cardwired.service\n"
+    )
+}
+
+pub fn parse_mode_json(text: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    v.get("mode").and_then(|m| m.as_str()).map(|s| s.to_string())
+}
+
+/// Lê uma config do cardwire via CLI; normaliza "true"/"false" quando possível.
+pub fn cardwire_config_value(key: &str) -> Result<String, String> {
+    let (rc, out, err) = cmd_output("cardwire", &["config", key]);
+    if rc != 0 {
+        return Err(format!("cardwire config {key} rc={rc}: {}{}", out.trim(), err.trim()));
+    }
+    let raw = out.trim().to_string();
+    let low = raw.to_ascii_lowercase();
+    if low.ends_with("true") {
+        Ok("true".to_string())
+    } else if low.ends_with("false") {
+        Ok("false".to_string())
+    } else {
+        Ok(raw)
+    }
+}
+
+pub fn cardwire_get_mode() -> Option<String> {
+    let (rc, out, _) = cmd_output("cardwire", &["get"]);
+    if rc != 0 {
+        return None;
+    }
+    out.lines()
+        .find(|l| l.starts_with("Current Mode:"))
+        .map(|l| l.trim_start_matches("Current Mode:").trim().to_string())
+}
+
+fn tail_lines(path: &str, n: usize) -> Vec<String> {
+    match fs::read_to_string(path) {
+        Ok(s) => {
+            let lines: Vec<&str> = s.lines().collect();
+            lines[lines.len().saturating_sub(n)..]
+                .iter()
+                .map(|l| l.to_string())
+                .collect()
+        }
+        Err(_) => Vec::new(),
+    }
+}
+
+/// Status somente leitura do Eco no boot persistente (funciona sem root).
+pub fn eco_status(_root: &Path) -> Value {
+    let state_path = Path::new(ECO_STATE_FILE);
+    let state_json = fs::read_to_string(state_path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok());
+    let state_present = state_json.is_some();
+    let state_enabled = state_json
+        .as_ref()
+        .and_then(|s| s.get("enabled"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let state_dm = state_json
+        .as_ref()
+        .and_then(|s| s.get("dm_unit"))
+        .and_then(|v| v.as_str())
+        .filter(|s| valid_unit_name(s))
+        .map(|s| s.to_string());
+    let dm_unit = state_dm.unwrap_or_else(display_manager_unit);
+
+    let cw_path = PathBuf::from("/etc/systemd/system/cardwired.service.d").join(ECO_DROPIN_NAME);
+    let dm_path = PathBuf::from("/etc/systemd/system")
+        .join(format!("{dm_unit}.d"))
+        .join(ECO_DROPIN_NAME);
+    let dropin_info = |p: &Path| -> Value {
+        let text = fs::read_to_string(p).ok();
+        let present = p.is_file();
+        let managed = text.as_deref().map(|t| t.contains(ECO_MARKER)).unwrap_or(false);
+        json!({
+            "path": p.to_string_lossy(),
+            "present": present,
+            "managed": managed,
+            "bytes": text.as_ref().map(|t| t.len()).unwrap_or(0),
+        })
+    };
+    let cw_drop = dropin_info(&cw_path);
+    let dm_drop = dropin_info(&dm_path);
+    let dropins_present = cw_drop["present"] == true && dm_drop["present"] == true;
+
+    let cardwired_enabled_raw = systemd_unit_state("is-enabled", "cardwired.service");
+    let cardwired_active_raw = systemd_unit_state("is-active", "cardwired.service");
+    let cardwired_enabled_bool = cardwired_enabled_raw.starts_with("enabled");
+    let cardwired_active_bool = cardwired_active_raw == "active";
+
+    let mode_json_text = fs::read_to_string(CARDWIRE_MODE_JSON).ok();
+    let mode_json_mode = mode_json_text.as_deref().and_then(parse_mode_json);
+    let mode_json_meta = fs::metadata(CARDWIRE_MODE_JSON).ok();
+    let live_mode = mode_json_mode.clone().or_else(cardwire_get_mode);
+
+    let cfg_nv = cardwire_config_value("experimental-nvidia-block");
+    let cfg_bat = cardwire_config_value("battery-auto-switch");
+    let cfg_ok = match (&cfg_nv, &cfg_bat) {
+        (Ok(a), Ok(b)) => Some(a == "true" && b == "false"),
+        _ => None,
+    };
+    let cfg_error = match (&cfg_nv, &cfg_bat) {
+        (Err(e), _) => Some(e.clone()),
+        (_, Err(e)) => Some(e.clone()),
+        _ => None,
+    };
+
+    let state_applied = state_json
+        .as_ref()
+        .and_then(|s| s.get("applied"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    let state_mode_integrated = state_applied
+        .get("mode")
+        .and_then(|v| v.as_str())
+        .map(|m| m.eq_ignore_ascii_case("integrated"))
+        .unwrap_or(false);
+    let live_integrated = live_mode
+        .as_deref()
+        .map(|m| m.eq_ignore_ascii_case("integrated"))
+        .unwrap_or(false);
+    let mode_ok = live_integrated || (live_mode.is_none() && state_mode_integrated);
+    let configs_ok = cfg_ok != Some(false);
+    let fully_applied =
+        state_enabled && dropins_present && cardwired_enabled_bool && mode_ok && configs_ok;
+
+    json!({
+        "ok": true,
+        "enabled": state_enabled,
+        "fully_applied": fully_applied,
+        "state_file": ECO_STATE_FILE,
+        "state_present": state_present,
+        "state": state_json,
+        "state_applied": state_applied,
+        "dm_unit": dm_unit,
+        "panel_mux": panel_mux_state(),
+        "dropins": {
+            "cardwired": cw_drop,
+            "display_manager": dm_drop,
+            "all_present": dropins_present,
+        },
+        "cardwired": {
+            "enabled": cardwired_enabled_bool,
+            "enabled_state": cardwired_enabled_raw,
+            "active": cardwired_active_bool,
+            "active_state": cardwired_active_raw,
+        },
+        "mode_json": {
+            "path": CARDWIRE_MODE_JSON,
+            "exists": mode_json_meta.is_some(),
+            "readable": mode_json_text.is_some(),
+            "mode": mode_json_mode,
+        },
+        "mode": live_mode,
+        "configs": {
+            "experimental_nvidia_block": cfg_nv.as_ref().ok(),
+            "battery_auto_switch": cfg_bat.as_ref().ok(),
+            "expected": {
+                "experimental_nvidia_block": "true",
+                "battery_auto_switch": "false",
+            },
+            "ok": cfg_ok,
+            "error": cfg_error,
+        },
+        "log_file": ECO_LOG_FILE,
+    })
+}
+
+fn systemd_quote(s: &str) -> String {
+    if s.chars().any(|c| c.is_whitespace() || c == '"' || c == '\\') {
+        format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+    } else {
+        s.to_string()
+    }
+}
+
+/// Conteúdo da unit de sistema instalada por `policy auto enable` (opt-in).
+pub fn policy_unit_text(root: &Path) -> String {
+    let root_s = root.to_string_lossy();
+    let script_s = root.join("bin/asustuf-policy-daemon").to_string_lossy().to_string();
+    let doc_s = root.join("docs/software.md").to_string_lossy().to_string();
+    format!(
+        "# {POLICY_UNIT_MARKER} (TUF Control; opt-in — desligado por padrão)\n\
+# Desative com: sudo asustuf-helper policy auto disable\n\
+[Unit]\n\
+Description=TUF Control — política automática AC/bateria (opt-in)\n\
+Documentation=file://{doc}\n\
+After=multi-user.target asusd.service cardwired.service\n\
+[Service]\n\
+Type=simple\n\
+WorkingDirectory={wd}\n\
+ExecStart={exec}\n\
+Restart=on-failure\n\
+RestartSec=5\n\
+Environment=ASUSTUF_ROOT={envroot}\n\
+Nice=10\n\
+[Install]\n\
+WantedBy=multi-user.target\n",
+        doc = doc_s,
+        wd = systemd_quote(&root_s),
+        exec = format!(
+            "{} --root {}",
+            systemd_quote(&script_s),
+            systemd_quote(&root_s)
+        ),
+        envroot = systemd_quote(&root_s),
+    )
+}
+
+/// Status somente leitura da política automática AC↔bateria (opt-in).
+pub fn policy_auto_status(root: &Path) -> Value {
+    let enabled_raw = systemd_unit_state("is-enabled", POLICY_UNIT);
+    let active_raw = systemd_unit_state("is-active", POLICY_UNIT);
+    let mut unit_paths = Vec::new();
+    for p in [
+        PathBuf::from("/etc/systemd/system").join(POLICY_UNIT),
+        PathBuf::from("/usr/lib/systemd/system").join(POLICY_UNIT),
+        PathBuf::from("/usr/local/lib/asustuf-armoury/systemd").join(POLICY_UNIT),
+    ] {
+        if p.is_file() {
+            unit_paths.push(p.to_string_lossy().to_string());
+        }
+    }
+    let (_, load_out, _) = cmd_output("systemctl", &["show", POLICY_UNIT, "-p", "LoadState", "--value"]);
+    let load_state = load_out.trim().to_string();
+    let state = fs::read_to_string(POLICY_RUNTIME_STATE_FILE)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok());
+    let log_tail = tail_lines(POLICY_LOG_FILE, 6);
+    let template_present = root.join("systemd").join(POLICY_UNIT).is_file();
+    let enabled_bool = enabled_raw.starts_with("enabled");
+    let active_bool = active_raw == "active";
+    json!({
+        "ok": true,
+        "unit": POLICY_UNIT,
+        "enabled": enabled_bool,
+        "enabled_state": enabled_raw,
+        "active": active_bool,
+        "active_state": active_raw,
+        "installed": !unit_paths.is_empty() || load_state == "loaded",
+        "load_state": load_state,
+        "unit_files": unit_paths,
+        "template_present": template_present,
+        "state_file": POLICY_RUNTIME_STATE_FILE,
+        "state_json": POLICY_AUTO_STATE_JSON,
+        "last_state": state,
+        "log_file": POLICY_LOG_FILE,
+        "log_tail": log_tail,
+        "default_enabled": false,
+        "note": "Política automática AC↔bateria é opt-in (padrão desligado); desative antes de rodar eco-boot/battery-test/night-lab.",
+    })
 }
 
 pub fn wake_checks(read_running_dsdt: bool) -> Value {
@@ -826,6 +1163,8 @@ pub fn status_snapshot(root: &Path, read_running_dsdt: bool) -> Value {
             "platform_profile_choices": read_trim("/sys/firmware/acpi/platform_profile_choices"),
         },
         "cardwire": cardwire_state(),
+        "eco_boot": eco_status(root),
+        "policy_auto": policy_auto_status(root),
         "brightness": brightness_state(root),
         "gamevisual": gamevisual_status(root),
         "audio": audio,
@@ -835,6 +1174,7 @@ pub fn status_snapshot(root: &Path, read_running_dsdt: bool) -> Value {
             "asusd": systemd_active("asusd"),
             "power-profiles-daemon": systemd_active("power-profiles-daemon"),
             "cardwired": systemd_active("cardwired"),
+            "asustuf-policy": systemd_active(POLICY_UNIT),
             "easyeffects_running": ee_running,
         }
     })
@@ -870,4 +1210,55 @@ pub fn check_updates() -> Value {
         "aur": aur,
         "flatpak": flatpak,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn eco_dropins_tem_marcador_e_ordem() {
+        let cw = eco_dropin_cardwired("plasmalogin.service");
+        assert!(cw.contains(ECO_MARKER));
+        assert!(cw.contains("Before=plasmalogin.service display-manager.service"));
+        assert!(cw.contains("ExecStartPre=-/usr/bin/udevadm settle --timeout=10"));
+        assert!(cw.contains("TimeoutStartSec=25"));
+        let cw2 = eco_dropin_cardwired("display-manager.service");
+        assert!(cw2.contains("Before=display-manager.service\n"));
+        assert!(!cw2.contains("display-manager.service display-manager.service"));
+        let dm = eco_dropin_dm();
+        assert!(dm.contains(ECO_MARKER));
+        assert!(dm.contains("Wants=cardwired.service"));
+        assert!(dm.contains("After=cardwired.service"));
+    }
+
+    #[test]
+    fn valida_nome_de_unit() {
+        assert!(valid_unit_name("plasmalogin.service"));
+        assert!(valid_unit_name("sddm.service"));
+        assert!(!valid_unit_name("../../etc/passwd"));
+        assert!(!valid_unit_name("plasmalogin"));
+        assert!(!valid_unit_name("a b.service"));
+        assert!(!valid_unit_name("../../x.service"));
+    }
+
+    #[test]
+    fn parse_mode_json_aceita_modo() {
+        assert_eq!(parse_mode_json("{\"mode\": \"integrated\"}").as_deref(), Some("integrated"));
+        assert_eq!(parse_mode_json("{\"mode\": \"hybrid\"}").as_deref(), Some("hybrid"));
+        assert_eq!(parse_mode_json("{}"), None);
+        assert_eq!(parse_mode_json("nao-json"), None);
+    }
+
+    #[test]
+    fn policy_unit_e_opt_in_e_tem_marcador() {
+        let unit = policy_unit_text(Path::new("/usr/local/lib/asustuf-armoury"));
+        assert!(unit.contains(POLICY_UNIT_MARKER));
+        assert!(unit.contains("ExecStart=/usr/local/lib/asustuf-armoury/bin/asustuf-policy-daemon --root /usr/local/lib/asustuf-armoury"));
+        assert!(unit.contains("[Install]"));
+        assert!(unit.contains("WantedBy=multi-user.target"));
+        let unit_space = policy_unit_text(Path::new("/tmp/root com espaco"));
+        assert!(unit_space.contains("WorkingDirectory=\"/tmp/root com espaco\""));
+        assert!(unit_space.contains("--root \"/tmp/root com espaco\""));
+    }
 }

@@ -6,6 +6,8 @@
 //!   asustuf-helper [--root DIR] wake-check
 //!   asustuf-helper [--root DIR] mux preflight|status|switch <dgpu|igpu>
 //!   asustuf-helper [--root DIR] cardwire start|stop|status|set <integrated|hybrid>
+//!   asustuf-helper [--root DIR] eco status|enable [--dry-run]|disable [--dry-run]
+//!   asustuf-helper [--root DIR] policy auto status|enable [--dry-run]|disable [--dry-run]
 //!   asustuf-helper [--root DIR] policy (--dry-run|--execute) [--simulate-ac auto|1|0]
 //!
 //! Todas as saídas são JSON.  Mutações exigem root; leitura funciona como usuário.
@@ -16,6 +18,9 @@ use asustuf_core::*;
 use serde_json::{json, Value};
 use std::env;
 use std::fs;
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
@@ -264,6 +269,1027 @@ fn cardwire_stop() -> Value {
     })
 }
 
+fn parse_bool_output(s: &str) -> Option<bool> {
+    let low = s.trim().to_ascii_lowercase();
+    if low.ends_with("true") {
+        Some(true)
+    } else if low.ends_with("false") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+fn append_eco_log(path: &str, msg: &str) -> String {
+    let line = format!("[{}] {msg}", now_epoch());
+    if let Some(parent) = Path::new(path).parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(f, "{line}");
+    }
+    line
+}
+
+fn write_atomic(path: &Path, content: &str, mode: u32) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
+    }
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("arquivo");
+    let tmp = path.with_file_name(format!(".{name}.tmp-{}", std::process::id()));
+    fs::write(&tmp, content).map_err(|e| format!("escrever {}: {e}", tmp.display()))?;
+    let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(mode));
+    fs::rename(&tmp, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("renomear {} -> {}: {e}", tmp.display(), path.display())
+    })
+}
+
+fn load_json(path: &Path) -> Option<Value> {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+}
+
+fn state_dm_unit(state: Option<&Value>) -> String {
+    state
+        .and_then(|s| s.get("dm_unit"))
+        .and_then(|v| v.as_str())
+        .filter(|u| valid_unit_name(u))
+        .map(|u| u.to_string())
+        .unwrap_or_else(display_manager_unit)
+}
+
+fn eco_dropin_paths(dm_unit: &str) -> (PathBuf, PathBuf) {
+    (
+        PathBuf::from("/etc/systemd/system/cardwired.service.d").join(ECO_DROPIN_NAME),
+        PathBuf::from("/etc/systemd/system")
+            .join(format!("{dm_unit}.d"))
+            .join(ECO_DROPIN_NAME),
+    )
+}
+
+fn capture_dropin(path: &Path) -> Value {
+    let meta = fs::metadata(path).ok();
+    let dir_existed = path.parent().map(|p| p.exists()).unwrap_or(false);
+    let content = if meta.is_some() {
+        fs::read_to_string(path).ok()
+    } else {
+        None
+    };
+    let managed = content
+        .as_deref()
+        .map(|c| c.contains(ECO_MARKER))
+        .unwrap_or(false);
+    // Drop-in já gerado por nós sem estado (enable parcial): não é "anterior".
+    let existed = meta.is_some() && !managed;
+    let mode = meta.as_ref().map(|m| m.permissions().mode() & 0o777);
+    json!({
+        "path": path.to_string_lossy(),
+        "existed": existed,
+        "dir_existed": dir_existed,
+        "content": if existed { content } else { None },
+        "mode": if existed { mode } else { None },
+    })
+}
+
+fn restore_dropin_entry(entry: &Value, warnings: &mut Vec<String>) -> bool {
+    let path_s = entry.get("path").and_then(|v| v.as_str()).unwrap_or("");
+    if path_s.is_empty() {
+        warnings.push("drop-in sem caminho no estado".to_string());
+        return false;
+    }
+    let path = Path::new(path_s);
+    if !path.starts_with("/etc/systemd/system")
+        || path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        warnings.push(format!("caminho de drop-in fora de /etc/systemd/system ignorado: {path_s}"));
+        return false;
+    }
+    let exists_now = path.exists();
+    if exists_now {
+        match fs::read_to_string(path) {
+            Ok(cur) => {
+                if !cur.contains(ECO_MARKER) {
+                    warnings.push(format!(
+                        "drop-in {path_s} não é gerenciado pelo eco enable (ex.: teste armado); mantido sem alteração"
+                    ));
+                    return true;
+                }
+            }
+            Err(e) => {
+                warnings.push(format!("não foi possível ler drop-in {path_s}: {e}; mantido"));
+                return false;
+            }
+        }
+    }
+    let prev_existed = entry.get("existed").and_then(|v| v.as_bool()).unwrap_or(false);
+    if prev_existed {
+        let content = entry.get("content").and_then(|v| v.as_str()).unwrap_or("");
+        let mode = entry.get("mode").and_then(|v| v.as_u64()).unwrap_or(0o644) as u32;
+        if let Err(e) = write_atomic(path, content, mode) {
+            warnings.push(format!("falha ao restaurar drop-in {path_s}: {e}"));
+            return false;
+        }
+    } else if exists_now {
+        if let Err(e) = fs::remove_file(path) {
+            warnings.push(format!("falha ao remover drop-in {path_s}: {e}"));
+            return false;
+        }
+        if entry.get("dir_existed").and_then(|v| v.as_bool()) == Some(false) {
+            if let Some(parent) = path.parent() {
+                let _ = fs::remove_dir(parent);
+            }
+        }
+    }
+    true
+}
+
+fn capture_cardwire_previous() -> Value {
+    let cfg_nv = cardwire_config_value("experimental-nvidia-block")
+        .ok()
+        .and_then(|v| parse_bool_output(&v).map(|b| b.to_string()));
+    let cfg_bat = cardwire_config_value("battery-auto-switch")
+        .ok()
+        .and_then(|v| parse_bool_output(&v).map(|b| b.to_string()));
+    let live_mode = cardwire_get_mode();
+    let mode_path = Path::new(CARDWIRE_MODE_JSON);
+    let meta = fs::metadata(mode_path).ok();
+    let content = fs::read_to_string(mode_path).ok();
+    let mode_json_mode = content.as_deref().and_then(parse_mode_json);
+    let mode = live_mode.or(mode_json_mode);
+    json!({
+        "experimental_nvidia_block": cfg_nv,
+        "battery_auto_switch": cfg_bat,
+        "mode": mode,
+        "mode_json_existed": meta.is_some(),
+        "mode_json_content": content,
+        "mode_json_mode": meta.as_ref().map(|m| m.permissions().mode() & 0o777),
+    })
+}
+
+fn cardwire_config_set(key: &str, val: &str) -> Result<String, String> {
+    let (rc, out, err) = cmd_output("cardwire", &["config", key, val]);
+    if rc == 0 {
+        Ok(out.trim().to_string())
+    } else {
+        Err(format!(
+            "cardwire config {key} {val} rc={rc}: {}{}",
+            out.trim(),
+            err.trim()
+        ))
+    }
+}
+
+/// Restaura configs e modo persistido do cardwire a partir do snapshot `previous`.
+fn restore_cardwire_previous(previous: &Value, ensure_daemon: bool) -> Value {
+    let mut steps: Vec<Value> = Vec::new();
+    let mut warnings: Vec<String> = Vec::new();
+    let mut ok = true;
+    let prev_cw = previous.get("cardwire").cloned().unwrap_or(Value::Null);
+    let need_cli = prev_cw
+        .get("experimental_nvidia_block")
+        .and_then(|v| v.as_str())
+        .is_some()
+        || prev_cw
+            .get("battery_auto_switch")
+            .and_then(|v| v.as_str())
+            .is_some()
+        || prev_cw.get("mode").and_then(|v| v.as_str()).is_some();
+    let daemon_ok = if ensure_daemon {
+        let start = cardwire_start();
+        let ok = start["ok"] == true;
+        steps.push(json!({"action": "cardwire_start", "ok": ok, "service_after": start["service_after"]}));
+        if !ok {
+            warnings.push(format!("cardwired não iniciou para restaurar cardwire: {}", start["error"]));
+        }
+        ok
+    } else {
+        systemd_active("cardwired") == "active"
+    };
+    if daemon_ok {
+        for (key, field) in [
+            ("experimental-nvidia-block", "experimental_nvidia_block"),
+            ("battery-auto-switch", "battery_auto_switch"),
+        ] {
+            if let Some(val) = prev_cw.get(field).and_then(|v| v.as_str()) {
+                if val == "true" || val == "false" {
+                    match cardwire_config_set(key, val) {
+                        Ok(out) => steps.push(json!({"action": "cardwire_config", "key": key, "value": val, "ok": true, "stdout": out})),
+                        Err(e) => {
+                            ok = false;
+                            warnings.push(e.clone());
+                            steps.push(json!({"action": "cardwire_config", "key": key, "value": val, "ok": false, "error": e}));
+                        }
+                    }
+                }
+            }
+        }
+    } else if need_cli {
+        ok = false;
+        warnings.push("cardwired inativo: não foi possível restaurar configs via CLI".to_string());
+    }
+    let prev_mode = prev_cw
+        .get("mode")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_ascii_lowercase());
+    let prev_mode_valid = prev_mode
+        .as_deref()
+        .map(|m| matches!(m, "integrated" | "hybrid" | "smart"))
+        .unwrap_or(false);
+    if daemon_ok && prev_mode_valid {
+        let m = prev_mode.unwrap_or_else(|| "hybrid".to_string());
+        let (rc, out, err) = cmd_output("cardwire", &["set", &m]);
+        if rc == 0 {
+            steps.push(json!({"action": "cardwire_set", "mode": m, "ok": true, "stdout": out.trim()}));
+        } else {
+            ok = false;
+            let msg = format!("cardwire set {m} rc={rc}: {}{}", out.trim(), err.trim());
+            warnings.push(msg.clone());
+            steps.push(json!({"action": "cardwire_set", "mode": m, "ok": false, "error": msg}));
+        }
+    } else if let Some(content) = prev_cw.get("mode_json_content").and_then(|v| v.as_str()) {
+        let mode = prev_cw
+            .get("mode_json_mode")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0o644) as u32;
+        match write_atomic(Path::new(CARDWIRE_MODE_JSON), content, mode) {
+            Ok(()) => steps.push(json!({"action": "mode_json_restore", "ok": true})),
+            Err(e) => {
+                ok = false;
+                warnings.push(e.clone());
+                steps.push(json!({"action": "mode_json_restore", "ok": false, "error": e}));
+            }
+        }
+    } else if prev_cw.get("mode_json_existed").and_then(|v| v.as_bool()) == Some(false) {
+        match fs::remove_file(CARDWIRE_MODE_JSON) {
+            Ok(()) => steps.push(json!({"action": "mode_json_remove", "ok": true})),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                steps.push(json!({"action": "mode_json_remove", "ok": true, "already_absent": true}))
+            }
+            Err(e) => {
+                warnings.push(format!("falha ao remover {CARDWIRE_MODE_JSON}: {e}"));
+                steps.push(json!({"action": "mode_json_remove", "ok": false, "error": e.to_string()}));
+            }
+        }
+    } else if daemon_ok {
+        let (rc, out, err) = cmd_output("cardwire", &["set", "hybrid"]);
+        if rc == 0 {
+            steps.push(json!({"action": "cardwire_set", "mode": "hybrid", "ok": true, "fallback": true, "stdout": out.trim()}));
+        } else {
+            ok = false;
+            let msg = format!("cardwire set hybrid rc={rc}: {}{}", out.trim(), err.trim());
+            warnings.push(msg.clone());
+            steps.push(json!({"action": "cardwire_set", "mode": "hybrid", "ok": false, "error": msg}));
+        }
+    }
+    json!({"ok": ok, "daemon_ok": daemon_ok, "steps": steps, "warnings": warnings})
+}
+
+fn restore_eco_dropins_and_reload(previous: &Value, warnings: &mut Vec<String>) -> (bool, Value) {
+    let mut ok = true;
+    let mut steps: Vec<Value> = Vec::new();
+    if let Some(arr) = previous.get("dropins").and_then(|v| v.as_array()) {
+        for entry in arr {
+            let ok_entry = restore_dropin_entry(entry, warnings);
+            ok = ok && ok_entry;
+            steps.push(json!({
+                "action": "restore_dropin",
+                "path": entry.get("path").cloned().unwrap_or(Value::Null),
+                "ok": ok_entry,
+            }));
+        }
+    } else {
+        ok = false;
+        warnings.push("previous.dropins ausente".to_string());
+    }
+    let (dr_rc, _, dr_err) = cmd_output("systemctl", &["daemon-reload"]);
+    if dr_rc != 0 {
+        ok = false;
+        warnings.push(format!("systemctl daemon-reload rc={dr_rc}: {}", dr_err.trim()));
+    }
+    steps.push(json!({"action": "daemon_reload", "ok": dr_rc == 0}));
+    (ok, Value::Array(steps))
+}
+
+fn restore_cardwired_enabled(prev_enabled: &str) -> (bool, Value) {
+    let (rc, out, err) = if prev_enabled.starts_with("enabled") {
+        cmd_output("systemctl", &["enable", "cardwired.service"])
+    } else if prev_enabled == "masked" {
+        cmd_output("systemctl", &["mask", "cardwired.service"])
+    } else if prev_enabled.starts_with("static")
+        || prev_enabled.starts_with("indirect")
+        || prev_enabled.starts_with("generated")
+    {
+        (0, String::new(), String::new())
+    } else {
+        cmd_output("systemctl", &["disable", "cardwired.service"])
+    };
+    let after = systemd_unit_state("is-enabled", "cardwired.service");
+    let ok = if prev_enabled.starts_with("enabled") {
+        after.starts_with("enabled")
+    } else if prev_enabled == "masked" {
+        after == "masked"
+    } else if prev_enabled.starts_with("static")
+        || prev_enabled.starts_with("indirect")
+        || prev_enabled.starts_with("generated")
+    {
+        true
+    } else {
+        !after.starts_with("enabled")
+    };
+    (
+        ok && rc == 0,
+        json!({
+            "action": "restore_cardwired_enabled",
+            "before": prev_enabled,
+            "after": after,
+            "ok": ok && rc == 0,
+            "rc": rc,
+            "stdout": out.trim(),
+            "stderr": err.trim(),
+        }),
+    )
+}
+
+fn restore_cardwired_active(prev_active: &str) -> (bool, Value) {
+    let (rc, out, err) = if prev_active == "active" {
+        cmd_output("systemctl", &["start", "cardwired.service"])
+    } else {
+        cmd_output("systemctl", &["stop", "cardwired.service"])
+    };
+    let after = systemd_unit_state("is-active", "cardwired.service");
+    let ok = if prev_active == "active" {
+        after == "active"
+    } else {
+        after != "active"
+    };
+    (
+        ok && rc == 0,
+        json!({
+            "action": "restore_cardwired_active",
+            "before": prev_active,
+            "after": after,
+            "ok": ok && rc == 0,
+            "rc": rc,
+            "stdout": out.trim(),
+            "stderr": err.trim(),
+        }),
+    )
+}
+
+fn eco_enable(root: &Path, dry: bool) -> Value {
+    let dm_unit = display_manager_unit();
+    let (cw_path, dm_path) = eco_dropin_paths(&dm_unit);
+    let status_before = eco_status(root);
+    let existing_state = load_json(Path::new(ECO_STATE_FILE));
+    let cw_text = eco_dropin_cardwired(&dm_unit);
+    let dm_text = eco_dropin_dm();
+    if dry {
+        let already = existing_state.is_some() && status_before["fully_applied"] == true;
+        let panel = panel_mux_state();
+        let warnings = if panel == "dgpu" {
+            json!(["painel está no MUX dGPU: eco enable real seria recusado; volte o MUX para iGPU antes"])
+        } else {
+            json!([])
+        };
+        return json!({
+            "ok": true,
+            "dry_run": true,
+            "changed": false,
+            "already_enabled": already,
+            "dm_unit": dm_unit,
+            "panel_mux": panel,
+            "warnings": warnings,
+            "dropins": {
+                "cardwired": {"path": cw_path.to_string_lossy(), "content": cw_text},
+                "display_manager": {"path": dm_path.to_string_lossy(), "content": dm_text},
+            },
+            "state_file": ECO_STATE_FILE,
+            "planned_actions": [
+                "iniciar cardwired e aplicar experimental-nvidia-block=true e battery-auto-switch=false",
+                "cardwire set integrated (persistido em /var/lib/cardwire/mode.json)",
+                format!("gravar drop-in {}", cw_path.display()),
+                format!("gravar drop-in {}", dm_path.display()),
+                "systemctl daemon-reload && systemctl enable cardwired.service",
+                "registrar estado anterior e configuração aplicada em /etc/asustuf-eco-boot.json",
+            ],
+            "status": status_before,
+        });
+    }
+    if let Err(e) = need_root("eco enable") {
+        return e;
+    }
+    let panel = panel_mux_state();
+    if panel == "dgpu" {
+        return json!({
+            "ok": false,
+            "error": "RECUSA: painel está no MUX dGPU; volte o MUX para igpu antes de ativar o Eco no boot",
+            "panel_mux": panel,
+        });
+    }
+    if existing_state.is_some() && status_before["fully_applied"] == true {
+        return json!({
+            "ok": true,
+            "changed": false,
+            "already_enabled": true,
+            "dm_unit": dm_unit,
+            "status": status_before,
+            "note": "Eco no boot já estava ativo e consistente; nada foi alterado",
+        });
+    }
+
+    let enabled_before = systemd_unit_state("is-enabled", "cardwired.service");
+    let active_before = systemd_unit_state("is-active", "cardwired.service");
+    let start = cardwire_start();
+    if start["ok"] != true {
+        return json!({"ok": false, "stage": "cardwire_start", "start": start});
+    }
+    let previous = match existing_state.as_ref().and_then(|s| s.get("previous")) {
+        Some(prev) if prev.is_object() => prev.clone(),
+        _ => json!({
+            "dropins": [capture_dropin(&cw_path), capture_dropin(&dm_path)],
+            "cardwire": capture_cardwire_previous(),
+            "cardwired_enabled": enabled_before.clone(),
+            "cardwired_active": active_before.clone(),
+        }),
+    };
+    let cleanup_daemon = active_before != "active";
+
+    let mut apply_steps: Vec<Value> = Vec::new();
+    let mut apply_err: Option<String> = None;
+    let cfg_nv = cardwire_config_set("experimental-nvidia-block", "true");
+    match &cfg_nv {
+        Ok(o) => apply_steps.push(json!({"ok": true, "key": "experimental-nvidia-block", "stdout": o})),
+        Err(e) => {
+            apply_steps.push(json!({"ok": false, "key": "experimental-nvidia-block", "error": e}));
+            apply_err = Some(e.clone());
+        }
+    }
+    let cfg_bat = cardwire_config_set("battery-auto-switch", "false");
+    match &cfg_bat {
+        Ok(o) => apply_steps.push(json!({"ok": true, "key": "battery-auto-switch", "stdout": o})),
+        Err(e) => {
+            apply_steps.push(json!({"ok": false, "key": "battery-auto-switch", "error": e}));
+            if apply_err.is_none() {
+                apply_err = Some(e.clone());
+            }
+        }
+    }
+    if apply_err.is_none() {
+        let (rc, out, err) = cmd_output("cardwire", &["set", "integrated"]);
+        if rc == 0 {
+            apply_steps.push(json!({"action": "cardwire_set", "mode": "integrated", "ok": true, "stdout": out.trim()}));
+        } else {
+            let e = format!("cardwire set integrated rc={rc}: {}{}", out.trim(), err.trim());
+            apply_steps.push(json!({"action": "cardwire_set", "mode": "integrated", "ok": false, "error": e}));
+            apply_err = Some(e);
+        }
+    }
+    if apply_err.is_none() {
+        let mode_text = fs::read_to_string(CARDWIRE_MODE_JSON).ok();
+        let mode_json_mode = mode_text.as_deref().and_then(parse_mode_json);
+        let live_mode = cardwire_get_mode();
+        let mode_persisted = mode_json_mode
+            .as_deref()
+            .map(|m| m.eq_ignore_ascii_case("integrated"))
+            .unwrap_or(false);
+        let live_ok = live_mode
+            .as_deref()
+            .map(|m| m.eq_ignore_ascii_case("integrated"))
+            .unwrap_or(false);
+        apply_steps.push(json!({
+            "action": "verify_mode",
+            "mode_json": mode_json_mode,
+            "mode_json_readable": mode_text.is_some(),
+            "live_mode": live_mode,
+            "ok": mode_persisted && live_ok,
+        }));
+        if !mode_persisted || !live_ok {
+            apply_err = Some(format!(
+                "modo Integrated não confirmado (mode.json={:?}, live={:?})",
+                mode_json_mode, live_mode
+            ));
+        }
+    }
+    if let Some(e) = apply_err {
+        let restore = restore_cardwire_previous(&previous, false);
+        if cleanup_daemon {
+            let _ = cmd_output("systemctl", &["stop", "cardwired.service"]);
+        }
+        return json!({
+            "ok": false,
+            "stage": "cardwire",
+            "error": e,
+            "steps": apply_steps,
+            "rollback": restore,
+        });
+    }
+
+    let write_res: Result<(), String> = (|| {
+        write_atomic(&cw_path, &cw_text, 0o644)?;
+        write_atomic(&dm_path, &dm_text, 0o644)?;
+        Ok(())
+    })();
+    if let Err(e) = write_res {
+        let mut warnings = Vec::new();
+        let (_, dropin_steps) = restore_eco_dropins_and_reload(&previous, &mut warnings);
+        let restore = restore_cardwire_previous(&previous, false);
+        if cleanup_daemon {
+            let _ = cmd_output("systemctl", &["stop", "cardwired.service"]);
+        }
+        return json!({
+            "ok": false,
+            "stage": "dropins",
+            "error": e,
+            "rollback": restore,
+            "rollback_dropins": dropin_steps,
+            "warnings": warnings,
+        });
+    }
+    let (dr_rc, dr_out, dr_err) = cmd_output("systemctl", &["daemon-reload"]);
+    let (en_rc, en_out, en_err) = cmd_output("systemctl", &["enable", "cardwired.service"]);
+    if dr_rc != 0 || en_rc != 0 {
+        let mut warnings = Vec::new();
+        let (_, dropin_steps) = restore_eco_dropins_and_reload(&previous, &mut warnings);
+        let restore = restore_cardwire_previous(&previous, false);
+        let (_, en_step) = restore_cardwired_enabled(&enabled_before);
+        let (_, ac_step) = if active_before == "active" {
+            restore_cardwired_active(&active_before)
+        } else {
+            let _ = cmd_output("systemctl", &["stop", "cardwired.service"]);
+            (true, json!({"action": "stop_cardwired", "ok": true}))
+        };
+        return json!({
+            "ok": false,
+            "stage": "systemd",
+            "error": format!(
+                "daemon-reload rc={dr_rc} ({} {}) / enable rc={en_rc} ({} {})",
+                dr_out.trim(), dr_err.trim(), en_out.trim(), en_err.trim()
+            ),
+            "rollback": restore,
+            "rollback_dropins": dropin_steps,
+            "rollback_enabled": en_step,
+            "rollback_active": ac_step,
+            "warnings": warnings,
+        });
+    }
+    let mut stop_warning = Value::Null;
+    if cleanup_daemon {
+        let (src, sout, serr) = cmd_output("systemctl", &["stop", "cardwired.service"]);
+        if src != 0 {
+            stop_warning = json!(format!(
+                "systemctl stop cardwired rc={src}: {} {}",
+                sout.trim(),
+                serr.trim()
+            ));
+        }
+    }
+    let state_doc = json!({
+        "schema": 1,
+        "managed_by": "asustuf-helper eco enable",
+        "enabled": true,
+        "enabled_epoch": now_epoch(),
+        "root": root.to_string_lossy(),
+        "dm_unit": dm_unit,
+        "dropins": {
+            "cardwired": cw_path.to_string_lossy(),
+            "display_manager": dm_path.to_string_lossy(),
+        },
+        "applied": {
+            "experimental_nvidia_block": "true",
+            "battery_auto_switch": "false",
+            "mode": "integrated",
+        },
+        "previous": previous,
+    });
+    let state_text = serde_json::to_string_pretty(&state_doc).unwrap_or_else(|_| "{}".to_string()) + "\n";
+    if let Err(e) = write_atomic(Path::new(ECO_STATE_FILE), &state_text, 0o644) {
+        let mut warnings = Vec::new();
+        let (_, dropin_steps) = restore_eco_dropins_and_reload(&previous, &mut warnings);
+        let restore = restore_cardwire_previous(&previous, false);
+        let (_, en_step) = restore_cardwired_enabled(&enabled_before);
+        let (_, ac_step) = if active_before == "active" {
+            restore_cardwired_active(&active_before)
+        } else {
+            let _ = cmd_output("systemctl", &["stop", "cardwired.service"]);
+            (true, json!({"action": "stop_cardwired", "ok": true}))
+        };
+        return json!({
+            "ok": false,
+            "stage": "state_file",
+            "error": e,
+            "rollback": restore,
+            "rollback_dropins": dropin_steps,
+            "rollback_enabled": en_step,
+            "rollback_active": ac_step,
+            "warnings": warnings,
+        });
+    }
+    let logged = append_eco_log(
+        ECO_LOG_FILE,
+        &format!(
+            "eco enable ok dm={} active_before={} stopped_for_now={}",
+            dm_unit, active_before, cleanup_daemon
+        ),
+    );
+    json!({
+        "ok": true,
+        "changed": true,
+        "already_enabled": false,
+        "dm_unit": dm_unit,
+        "dropins": {
+            "cardwired": cw_path.to_string_lossy(),
+            "display_manager": dm_path.to_string_lossy(),
+        },
+        "cardwired_enabled_before": enabled_before,
+        "cardwired_active_before": active_before,
+        "cardwired_stopped_for_now": cleanup_daemon,
+        "warning": stop_warning,
+        "state_file": ECO_STATE_FILE,
+        "log": logged,
+        "status": eco_status(root),
+        "note": "Eco no boot ativado (opt-in). A ordem de boot do cardwired/display manager foi alterada; reinicie para aplicar o bloqueio da dGPU antes do login.",
+    })
+}
+
+fn eco_disable(root: &Path, dry: bool) -> Value {
+    let state = load_json(Path::new(ECO_STATE_FILE));
+    let dm_unit = state_dm_unit(state.as_ref());
+    let (cw_path, dm_path) = eco_dropin_paths(&dm_unit);
+    if dry {
+        let dropins_managed: Vec<Value> = [&cw_path, &dm_path]
+            .iter()
+            .map(|p| {
+                let exists = p.is_file();
+                let managed = fs::read_to_string(p)
+                    .ok()
+                    .map(|c| c.contains(ECO_MARKER))
+                    .unwrap_or(false);
+                json!({"path": p.to_string_lossy(), "present": exists, "managed": managed})
+            })
+            .collect();
+        let prev_summary = state
+            .as_ref()
+            .and_then(|s| s.get("previous"))
+            .cloned()
+            .unwrap_or(Value::Null);
+        let state_present = state.is_some();
+        return json!({
+            "ok": true,
+            "dry_run": true,
+            "changed": false,
+            "enabled": state_present,
+            "state_present": state_present,
+            "dm_unit": dm_unit,
+            "dropins": dropins_managed,
+            "previous": prev_summary,
+            "would_actions": if state_present {
+                json!([
+                    "restaurar drop-ins anteriores (ou remover os gerenciados)",
+                    "restaurar configs/modo do cardwire registrados em previous",
+                    "restaurar cardwired enabled/active anteriores",
+                    "remover /etc/asustuf-eco-boot.json",
+                ])
+            } else {
+                json!(["nada a fazer: Eco no boot não está registrado (apenas drop-ins órfãos com marcador gerenciado seriam removidos)"])
+            },
+        });
+    }
+    if let Err(e) = need_root("eco disable") {
+        return e;
+    }
+    let Some(state_val) = state else {
+        // Idempotente: sem estado, só remove drop-ins órfãos que tenham NOSSO marcador.
+        let mut removed: Vec<String> = Vec::new();
+        let mut warnings: Vec<String> = Vec::new();
+        for p in [&cw_path, &dm_path] {
+            if p.is_file() {
+                let txt = fs::read_to_string(p).unwrap_or_default();
+                if txt.contains(ECO_MARKER) {
+                    match fs::remove_file(p) {
+                        Ok(()) => removed.push(p.to_string_lossy().to_string()),
+                        Err(e) => warnings.push(format!("{}: {e}", p.display())),
+                    }
+                    if let Some(parent) = p.parent() {
+                        let _ = fs::remove_dir(parent);
+                    }
+                } else {
+                    warnings.push(format!("{}: não gerenciado pelo eco enable (mantido)", p.display()));
+                }
+            }
+        }
+        if !removed.is_empty() {
+            let _ = cmd_output("systemctl", &["daemon-reload"]);
+            append_eco_log(ECO_LOG_FILE, "eco disable: estado ausente; drop-ins órfãos gerenciados removidos");
+        }
+        return json!({
+            "ok": true,
+            "changed": !removed.is_empty(),
+            "not_enabled": true,
+            "state_present": false,
+            "removed_orphan_dropins": removed,
+            "warnings": warnings,
+            "status": eco_status(root),
+        });
+    };
+    let previous = match state_val.get("previous") {
+        Some(p) if p.is_object() => p.clone(),
+        _ => {
+            return json!({
+                "ok": false,
+                "error": "estado /etc/asustuf-eco-boot.json sem 'previous'; restauração segura recusada",
+            })
+        }
+    };
+    let active_now = systemd_unit_state("is-active", "cardwired.service");
+    let mut warnings: Vec<String> = Vec::new();
+    let started_ok = if active_now != "active" {
+        let s = cardwire_start();
+        let ok = s["ok"] == true;
+        if !ok {
+            warnings.push(format!("cardwired não respondeu ao iniciar para o disable: {}", s["error"]));
+        }
+        ok
+    } else {
+        true
+    };
+
+    let mut steps: Vec<Value> = Vec::new();
+    let (dropins_ok, dropin_steps) = restore_eco_dropins_and_reload(&previous, &mut warnings);
+    if let Some(arr) = dropin_steps.as_array() {
+        steps.extend(arr.iter().cloned());
+    }
+    let cardwire_restore = restore_cardwire_previous(&previous, false);
+    let cardwire_ok = cardwire_restore["ok"] == true;
+    if let Some(arr) = cardwire_restore["warnings"].as_array() {
+        for w in arr {
+            if let Some(s) = w.as_str() {
+                warnings.push(s.to_string());
+            }
+        }
+    }
+    steps.push(json!({"action": "restore_cardwire", "result": cardwire_restore}));
+
+    let prev_enabled = previous
+        .get("cardwired_enabled")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let prev_active = previous
+        .get("cardwired_active")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let (enabled_ok, en_step) = restore_cardwired_enabled(&prev_enabled);
+    if !enabled_ok {
+        warnings.push(format!(
+            "restauração do enabled do cardwired divergiu (antes={prev_enabled:?}, agora={:?})",
+            en_step["after"]
+        ));
+    }
+    steps.push(en_step);
+    let (active_ok, ac_step) = restore_cardwired_active(&prev_active);
+    if !active_ok {
+        warnings.push(format!(
+            "restauração do active do cardwired divergiu (antes={prev_active:?}, agora={:?})",
+            ac_step["after"]
+        ));
+    }
+    steps.push(ac_step);
+    let service_ok = enabled_ok && active_ok;
+    let all_ok = dropins_ok && cardwire_ok && service_ok && started_ok;
+    if all_ok {
+        match fs::remove_file(ECO_STATE_FILE) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => warnings.push(format!("não foi possível remover {ECO_STATE_FILE}: {e}")),
+        }
+        append_eco_log(
+            ECO_LOG_FILE,
+            &format!(
+                "eco disable ok dm={} previous_enabled={} previous_active={}",
+                dm_unit, prev_enabled, prev_active
+            ),
+        );
+        json!({
+            "ok": true,
+            "changed": true,
+            "state_present": false,
+            "dm_unit": dm_unit,
+            "warnings": warnings,
+            "steps": steps,
+            "status": eco_status(root),
+            "log": ECO_LOG_FILE,
+        })
+    } else {
+        append_eco_log(
+            ECO_LOG_FILE,
+            &format!(
+                "eco disable parcialmente falhou: dropins_ok={dropins_ok} cardwire_ok={cardwire_ok} service_ok={service_ok} started_ok={started_ok}"
+            ),
+        );
+        json!({
+            "ok": false,
+            "changed": true,
+            "state_present": true,
+            "error": "disable não restaurou todo o estado; estado mantido para nova tentativa",
+            "dropins_ok": dropins_ok,
+            "cardwire_ok": cardwire_ok,
+            "service_ok": service_ok,
+            "started_ok": started_ok,
+            "warnings": warnings,
+            "steps": steps,
+            "status": eco_status(root),
+        })
+    }
+}
+
+fn policy_auto_cmd(root: &Path, rest: &[&str]) -> Value {
+    let sub = rest.first().copied().unwrap_or("status");
+    let dry = rest.contains(&"--dry-run");
+    match sub {
+        "status" => policy_auto_status(root),
+        "enable" => {
+            let unit_path = Path::new("/etc/systemd/system").join(POLICY_UNIT);
+            let unit_text = policy_unit_text(root);
+            if dry {
+                let existing_foreign = fs::read_to_string(&unit_path)
+                    .ok()
+                    .map(|t| !t.contains(POLICY_UNIT_MARKER))
+                    .unwrap_or(false);
+                return json!({
+                    "ok": true,
+                    "dry_run": true,
+                    "changed": false,
+                    "unit": POLICY_UNIT,
+                    "unit_path": unit_path.to_string_lossy(),
+                    "unit_content": unit_text,
+                    "unit_exists_foreign": existing_foreign,
+                    "planned_actions": [
+                        "instalar /etc/systemd/system/asustuf-policy.service (unit gerada para este root)",
+                        "systemctl daemon-reload",
+                        "systemctl enable --now asustuf-policy.service",
+                        "registrar estado em /etc/asustuf-policy-auto.json",
+                    ],
+                    "status": policy_auto_status(root),
+                });
+            }
+            if let Err(e) = need_root("policy auto enable") {
+                return e;
+            }
+            if let Ok(cur) = fs::read_to_string(&unit_path) {
+                if !cur.contains(POLICY_UNIT_MARKER) {
+                    return json!({
+                        "ok": false,
+                        "error": format!(
+                            "{} existe e não foi criado pelo asustuf-helper; recusando sobrescrever",
+                            unit_path.display()
+                        ),
+                    });
+                }
+            }
+            if let Err(e) = write_atomic(&unit_path, &unit_text, 0o644) {
+                return json!({"ok": false, "stage": "unit", "error": e});
+            }
+            let (dr_rc, dr_out, dr_err) = cmd_output("systemctl", &["daemon-reload"]);
+            if dr_rc != 0 {
+                return json!({
+                    "ok": false,
+                    "stage": "daemon-reload",
+                    "error": format!("rc={dr_rc}: {} {}", dr_out.trim(), dr_err.trim()),
+                });
+            }
+            let (en_rc, en_out, en_err) = cmd_output("systemctl", &["enable", "--now", POLICY_UNIT]);
+            if en_rc != 0 {
+                return json!({
+                    "ok": false,
+                    "stage": "enable",
+                    "error": format!(
+                        "systemctl enable --now rc={en_rc}: {} {}",
+                        en_out.trim(),
+                        en_err.trim()
+                    ),
+                });
+            }
+            let mut active_state = systemd_unit_state("is-active", POLICY_UNIT);
+            for _ in 0..10 {
+                if active_state == "active" {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(200));
+                active_state = systemd_unit_state("is-active", POLICY_UNIT);
+            }
+            let status = policy_auto_status(root);
+            let state_doc = json!({
+                "schema": 1,
+                "managed_by": "asustuf-helper policy auto enable",
+                "enabled": true,
+                "enabled_epoch": now_epoch(),
+                "root": root.to_string_lossy(),
+                "unit": POLICY_UNIT,
+                "unit_path": unit_path.to_string_lossy(),
+            });
+            let state_text =
+                serde_json::to_string_pretty(&state_doc).unwrap_or_else(|_| "{}".to_string()) + "\n";
+            let _ = write_atomic(Path::new(POLICY_AUTO_STATE_JSON), &state_text, 0o644);
+            let logged = append_eco_log(
+                POLICY_LOG_FILE,
+                &format!(
+                    "policy auto enable: enabled={} active={}",
+                    status["enabled"], active_state
+                ),
+            );
+            let ok = status["enabled"] == true && active_state == "active";
+            json!({
+                "ok": ok,
+                "changed": true,
+                "unit": POLICY_UNIT,
+                "unit_path": unit_path.to_string_lossy(),
+                "enabled": status["enabled"],
+                "active_state": active_state,
+                "status": status,
+                "log": logged,
+                "note": "Política automática ativada (opt-in). Desative antes de rodar eco-boot/battery-test/night-lab.",
+            })
+        }
+        "disable" => {
+            let unit_path = Path::new("/etc/systemd/system").join(POLICY_UNIT);
+            let unit_text = fs::read_to_string(&unit_path).ok();
+            let managed_unit = unit_text
+                .as_deref()
+                .map(|t| t.contains(POLICY_UNIT_MARKER))
+                .unwrap_or(false);
+            if dry {
+                return json!({
+                    "ok": true,
+                    "dry_run": true,
+                    "changed": false,
+                    "unit": POLICY_UNIT,
+                    "unit_path": unit_path.to_string_lossy(),
+                    "unit_managed_by_helper": managed_unit,
+                    "planned_actions": [
+                        "systemctl disable --now asustuf-policy.service",
+                        "remover /etc/systemd/system/asustuf-policy.service somente se criado pelo helper",
+                        "systemctl daemon-reload",
+                        "remover /etc/asustuf-policy-auto.json e /var/lib/asustuf-policy/state.json",
+                    ],
+                    "status": policy_auto_status(root),
+                });
+            }
+            if let Err(e) = need_root("policy auto disable") {
+                return e;
+            }
+            let (dis_rc, dis_out, dis_err) = cmd_output("systemctl", &["disable", "--now", POLICY_UNIT]);
+            let mut removed_unit = false;
+            let mut remove_err = Value::Null;
+            if managed_unit {
+                match fs::remove_file(&unit_path) {
+                    Ok(()) => removed_unit = true,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => remove_err = json!(format!("remover {}: {e}", unit_path.display())),
+                }
+            }
+            let (dr_rc, _, _) = cmd_output("systemctl", &["daemon-reload"]);
+            let _ = fs::remove_file(POLICY_AUTO_STATE_JSON);
+            let _ = fs::remove_file(POLICY_RUNTIME_STATE_FILE);
+            let _ = cmd_output("systemctl", &["reset-failed", POLICY_UNIT]);
+            let status = policy_auto_status(root);
+            let ok = status["enabled"] != true && status["active"] != true;
+            let logged = append_eco_log(
+                POLICY_LOG_FILE,
+                &format!(
+                    "policy auto disable: rc={dis_rc} removed_unit={removed_unit} enabled={} active={}",
+                    status["enabled"], status["active"]
+                ),
+            );
+            json!({
+                "ok": ok,
+                "changed": true,
+                "unit": POLICY_UNIT,
+                "removed_unit": removed_unit,
+                "remove_error": remove_err,
+                "disable_rc": dis_rc,
+                "disable_stdout": dis_out.trim(),
+                "disable_stderr": dis_err.trim(),
+                "daemon_reload_rc": dr_rc,
+                "status": status,
+                "log": logged,
+            })
+        }
+        other => json!({
+            "ok": false,
+            "error": format!("subcomando inválido: {other}"),
+            "usage": "policy auto status|enable [--dry-run]|disable [--dry-run]",
+        }),
+    }
+}
+
 fn asus_profile_set(profile: &str) -> Value {
     if !["Quiet", "Balanced", "Performance"].contains(&profile) {
         return json!({"ok": false, "error": format!("perfil invalido: {profile}")});
@@ -301,12 +1327,13 @@ fn policy_plan(simulate_ac: &str, _root: &Path) -> (Value, bool, &'static str) {
         _ => actual_ac,
     };
     let panel = panel_mux_state();
+    let is_sim = simulate_ac != "auto";
     let mut steps: Vec<Value> = Vec::new();
     let policy_name;
     if ac {
         policy_name = "optimized-ac";
         // Em AC: dGPU liberada (Hybrid no cardwire) e perfil Performance.
-        if actual_ac {
+        if !is_sim {
             steps.push(json!({"action": "cardwire", "mode": "hybrid"}));
             steps.push(json!({"action": "asus_profile", "profile": "Performance"}));
         } else {
@@ -320,13 +1347,13 @@ fn policy_plan(simulate_ac: &str, _root: &Path) -> (Value, bool, &'static str) {
         policy_name = "optimized-battery";
         // Em bateria: painel sempre na iGPU e dGPU bloqueada (cardwire integrated).
         if panel == "dgpu" {
-            if actual_ac {
+            if !is_sim {
                 steps.push(json!({"action": "mux_switch", "target": "igpu"}));
             } else {
                 steps.push(json!({"action": "mux_switch", "target": "igpu", "simulated": true}));
             }
         }
-        if actual_ac {
+        if !is_sim {
             steps.push(json!({"action": "cardwire", "mode": "integrated"}));
             steps.push(json!({"action": "asus_profile", "profile": "Quiet"}));
         } else {
@@ -338,7 +1365,7 @@ fn policy_plan(simulate_ac: &str, _root: &Path) -> (Value, bool, &'static str) {
         "ok": true,
         "policy": policy_name,
         "ac_online": ac,
-        "ac_simulated": simulate_ac != "auto",
+        "ac_simulated": is_sim,
         "actual_ac_online": actual_ac,
         "panel_mux": panel,
         "steps": steps,
@@ -499,6 +1526,17 @@ fn main() {
             }),
             _ => json!({"ok": false, "error": "uso: profile get | profile set <Quiet|Balanced|Performance>"}),
         },
+        "eco" => match rest.first().copied() {
+            Some("status") | None => eco_status(&root),
+            Some("enable") => eco_enable(&root, rest.contains(&"--dry-run")),
+            Some("disable") => eco_disable(&root, rest.contains(&"--dry-run")),
+            Some(other) => json!({
+                "ok": false,
+                "error": format!("subcomando eco inválido: {other}"),
+                "usage": "eco status|enable [--dry-run]|disable [--dry-run]",
+            }),
+        },
+        "policy" if rest.first() == Some(&"auto") => policy_auto_cmd(&root, &rest[1..]),
         "policy" => {
             let dry = rest.contains(&"--dry-run") || !rest.contains(&"--execute");
             let mut sim = "auto";
@@ -523,7 +1561,7 @@ fn main() {
         _ => json!({
             "ok": false,
             "error": "comando desconhecido",
-            "usage": "asustuf-helper [--root DIR] status|selftest|wake-check|mux ...|brightness ...|cardwire ...|policy ...",
+            "usage": "asustuf-helper [--root DIR] status|selftest|wake-check|mux ...|brightness ...|cardwire ...|eco ...|policy auto ...|policy ...",
         }),
     };
     println!("{}", serde_json::to_string_pretty(&out).unwrap_or_else(|_| "{}".into()));
