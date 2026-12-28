@@ -287,6 +287,26 @@ def parse_journal_ts(line: str) -> float | None:
     return float(m.group(1)) if m else None
 
 
+def rtc0_irq_count(interrupts_text: str):
+    for line in str(interrupts_text or "").splitlines():
+        if "rtc0" not in line:
+            continue
+        try:
+            after = line.split(":", 1)[1]
+        except Exception:
+            return None
+        total = 0
+        found = False
+        for tok in after.split():
+            if tok.isdigit():
+                total += int(tok)
+                found = True
+            elif found:
+                break
+        return total if found else None
+    return None
+
+
 def order_ok(cardwired_active_ts: float, dm_start_ts: float, kwin_first_ts: float | None) -> bool:
     if cardwired_active_ts <= 0 or dm_start_ts <= 0:
         return False
@@ -1390,10 +1410,13 @@ class EcoBootTest:
         last_ts = max((parse_journal_ts(l) or 0.0 for l in before_dmesg), default=0.0)
         t0_iso = now_iso()
         t_start = time.time()
+        rtc_count_before = rtc0_irq_count(read_text("/proc/interrupts"))
         self.log(f"suspensão [eco_boot]: rtcwake -m mem -s {SUSPEND_ALARM_S} (alarme RTC); painel={panel_before} kwin={kpid_before}")
         rc, out, err = self.run(["rtcwake", "-m", "mem", "-s", str(SUSPEND_ALARM_S)], timeout=SUSPEND_ALARM_S + 300)
         elapsed = time.time() - t_start
         t_wake_iso = now_iso()
+        wakealarm_after = read_text("/sys/class/rtc/rtc0/wakealarm")
+        rtc_count_after = rtc0_irq_count(read_text("/proc/interrupts"))
         self._post_suspend_iso = t_wake_iso
         time.sleep(3.0)
         base_br = self.meta.get("backup", {}).get("brightness") or {}
@@ -1431,7 +1454,9 @@ class EcoBootTest:
                     {"rc": rc, "elapsed_s": round(elapsed, 1), "alarm_s": SUSPEND_ALARM_S,
                      "rtc_woke": rtc_woke, "kwin_preserved": kwin_same, "panel_before": pre["panel"],
                      "panel_after": post["panel"], "brightness": post["brightness"],
-                     "wake_irq": wake_irq, "stdout": out.strip()[-500:], "stderr": err.strip()[-500:]})
+                     "wake_irq": wake_irq, "wakealarm_after": wakealarm_after,
+                     "rtc_irq_count_before": rtc_count_before, "rtc_irq_count_after": rtc_count_after,
+                     "stdout": out.strip()[-500:], "stderr": err.strip()[-500:]})
         sess_ok = (kwin_same and jerr_post["ok"] and "intel" in rndr.lower()
                    and "eDP-1" in sup.get("outputs", []) and post["kscreen"].get("ok") is True)
         self.record("suspend.sessao_preservada", sess_ok,

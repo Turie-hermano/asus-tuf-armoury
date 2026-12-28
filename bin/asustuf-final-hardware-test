@@ -338,11 +338,40 @@ def irq_line_for(interrupts_text: str, wake_irq: str) -> str:
     return ""
 
 
+def rtc0_irq_count(interrupts_text: str):
+    """Conta interrupções da linha rtc0 em /proc/interrupts (None se ausente)."""
+    for line in str(interrupts_text or "").splitlines():
+        if "rtc0" not in line:
+            continue
+        try:
+            after = line.split(":", 1)[1]
+        except Exception:
+            return None
+        total = 0
+        found = False
+        for tok in after.split():
+            if tok.isdigit():
+                total += int(tok)
+                found = True
+            elif found:
+                break
+        return total if found else None
+    return None
+
+
 def evaluate_wake_source(wake_irq, rtc_irq, interrupt_line, cmd_output,
-                         elapsed, alarm, rc) -> dict:
-    """Valida wake de suspensão: tempo compatível com o alarme + indício de RTC/rtc0/IRQ 8."""
+                         elapsed, alarm, rc, wakealarm_after=None,
+                         rtc_irq_delta=None) -> dict:
+    """Valida wake de suspensão: tempo compatível com o alarme + indício de RTC.
+
+    Neste FX507VV o alarme RTC em s2idle pode ser reportado como ACPI SCI
+    (IRQ 9) em /sys/power/pm_wakeup_irq em vez de IRQ 8/rtc0. Por isso aceita
+    também: incremento da contagem de interrupções do rtc0 em /proc/interrupts
+    ou wakealarm consumido (vazio) dentro da janela do alarme.
+    """
     wake_irq = str(wake_irq or "").strip()
     rtc_irq = str(rtc_irq or "").strip()
+    wla = None if wakealarm_after is None else str(wakealarm_after).strip()
     try:
         elapsed_f = float(elapsed)
     except (TypeError, ValueError):
@@ -356,12 +385,22 @@ def evaluate_wake_source(wake_irq, rtc_irq, interrupt_line, cmd_output,
     time_ok = (not early) and (not late) and elapsed_f >= 5.0
     out_low = str(cmd_output or "").lower()
     line_low = str(interrupt_line or "").lower()
+    try:
+        rtc_delta = int(rtc_irq_delta) if rtc_irq_delta is not None else None
+    except (TypeError, ValueError):
+        rtc_delta = None
     if wake_irq and rtc_irq and wake_irq == rtc_irq:
         kind, source_ok = "rtc", True
     elif wake_irq == "8":
         kind, source_ok = "rtc", True
     elif "rtc0" in line_low:
         kind, source_ok = "rtc", True
+    elif rtc_delta is not None and rtc_delta > 0 and time_ok:
+        kind, source_ok = "rtc_contagem", True
+    elif wake_irq in ("9", "acpi") and time_ok and (wla == "" or rtc_delta is not None and rtc_delta > 0):
+        # Alarme RTC entregue via ACPI SCI neste laptop (wakealarm consumido
+        # ou contagem do rtc0 incrementou), sem wake precoce.
+        kind, source_ok = "rtc_via_acpi", True
     elif wake_irq in ("", "0"):
         if ("rtc0" in out_low or "/dev/rtc" in out_low) and time_ok:
             kind, source_ok = "rtc_indicio", True
@@ -380,6 +419,8 @@ def evaluate_wake_source(wake_irq, rtc_irq, interrupt_line, cmd_output,
         "time_ok": bool(time_ok),
         "wake_irq": wake_irq,
         "rtc_irq": rtc_irq,
+        "wakealarm_after": wla,
+        "rtc_irq_delta": rtc_delta,
         "interrupt_line": one_line(interrupt_line, 160),
         "source_kind": kind,
         "source_ok": bool(source_ok),
@@ -403,6 +444,10 @@ def revalidate_battery_suspend_entries(entries: list, rtc_irq: str, interrupts_t
         ev = evaluate_wake_source(
             wake_irq, rtc_irq, line, cmd_out,
             d.get("elapsed_s"), d.get("alarm_s"), d.get("rc"),
+            wakealarm_after=d.get("wakealarm_after"),
+            rtc_irq_delta=(d.get("rtc_irq_count_after") - d.get("rtc_irq_count_before")
+                           if isinstance(d.get("rtc_irq_count_after"), int)
+                           and isinstance(d.get("rtc_irq_count_before"), int) else None),
         )
         d["revalidated_by_final_test"] = ev
         orig_status = e.get("status")
@@ -2069,6 +2114,7 @@ class FinalHardwareTest(eco.EcoBootTest):
         t0_iso = now_iso()
         arm_info: dict = {}
         out_arm = err_arm = ""
+        rtc_count_before = rtc0_irq_count(eco.read_text("/proc/interrupts"))
         if method == "logind":
             rc_arm, out_arm, err_arm = self.run(["rtcwake", "-m", "no", "-s", str(alarm)], timeout=30)
             wakealarm = eco.read_text("/sys/class/rtc/rtc0/wakealarm")
@@ -2119,6 +2165,10 @@ class FinalHardwareTest(eco.EcoBootTest):
             arm_info = {"method": "rtcwake", "rc": rc,
                         "stdout": (out or "").strip()[-300:], "stderr": (err or "").strip()[-300:]}
         t_wake_iso = now_iso()
+        # Lê evidências do RTC ANTES de desarmar o alarme (wakealarm vazio =
+        # alarme consumido/disparado; contagem do rtc0 em /proc/interrupts).
+        wakealarm_after = eco.read_text("/sys/class/rtc/rtc0/wakealarm")
+        rtc_count_after = rtc0_irq_count(eco.read_text("/proc/interrupts"))
         # limpa alarme RTC remanescente (best-effort), principalmente em wake precoce/logind
         try:
             self.run(["rtcwake", "-m", "disable"], timeout=15)
@@ -2135,7 +2185,10 @@ class FinalHardwareTest(eco.EcoBootTest):
         interrupts = eco.read_text("/proc/interrupts")
         irq_line = irq_line_for(interrupts, wake_irq)
         cmd_output = "\n".join(x for x in ((out_arm or ""), (out or ""), (err or ""), (err_arm or "")) if x)
-        ev = evaluate_wake_source(wake_irq, rtc_irq, irq_line, cmd_output, elapsed, alarm, rc)
+        rtc_delta = (rtc_count_after - rtc_count_before
+                     if rtc_count_before is not None and rtc_count_after is not None else None)
+        ev = evaluate_wake_source(wake_irq, rtc_irq, irq_line, cmd_output, elapsed, alarm, rc,
+                                  wakealarm_after=wakealarm_after, rtc_irq_delta=rtc_delta)
         crit, warn, benign, _, new_lines = self._dmesg_since(last_ts)
         cats = categorize_critical_lines(crit)
         for line in cats["xid13"]:
@@ -2161,13 +2214,17 @@ class FinalHardwareTest(eco.EcoBootTest):
             f"método={method} rc={rc} decorrido={elapsed:.1f}s (alarme {alarm}s) "
             f"tempo_ok={ev['time_ok']} early={ev['early_wake']} fonte={ev['source_kind']} "
             f"(ok={ev['source_ok']}, {src_txt}) wake_irq={wake_irq!r} rtc_irq={rtc_irq!r} "
-            f"irq={one_line(irq_line, 80)!r} kwin_preservado={kwin_same} "
+            f"irq={one_line(irq_line, 80)!r} wakealarm_após={wakealarm_after!r} "
+            f"rtc_irq_delta={rtc_delta} kwin_preservado={kwin_same} "
             f"painel={pre['panel']}->{post['panel']} brilho={post['brightness'].get('pct')}%",
             {"rc": rc, "method": method, "elapsed_s": round(elapsed, 1), "alarm_s": alarm,
              "rtc_eval": ev, "rtc_woke": ev["ok"], "early_wake": ev["early_wake"],
              "kwin_before": pre.get("kwin_pid"), "kwin_after": post.get("kwin_pid"),
              "panel_before": pre["panel"], "panel_after": post["panel"],
              "brightness": post["brightness"], "wake_irq": wake_irq, "rtc_irq": rtc_irq,
+             "wakealarm_after": wakealarm_after,
+             "rtc_irq_count_before": rtc_count_before, "rtc_irq_count_after": rtc_count_after,
+             "rtc_irq_delta": rtc_delta,
              "interrupt_line": irq_line, "arm": arm_info,
              "stdout": (out or "").strip()[-500:], "stderr": (err or "").strip()[-500:]},
         )
@@ -2628,6 +2685,25 @@ class FinalHardwareTest(eco.EcoBootTest):
         mod_unloaded = not self.asustufmux_loaded()
         self.record("pre.modulo_descarregado", mod_unloaded,
                     f"asustufmux carregado={not mod_unloaded}")
+        dmesg_boot = self._read_dmesg()
+        mux_lines = [l for l in dmesg_boot
+                     if re.search(r"asustufmux:\s*(?:command '(?:dgpu|igpu|sw-dgpu|sw-igpu)'|SWITCH_DISP_MUX)", l)]
+        gpu_fatal_lines = [l for l in dmesg_boot
+                           if re.search(r"NVRM:\s*Xid\b[^\n]*?:\s*(?:31|154)\b|"
+                                        r"uvm encountered global fatal error|"
+                                        r"NVRM:\s*nvGpuOpsReportFatalError", l, re.I)]
+        boot_clean = not mux_lines and not gpu_fatal_lines
+        self.record(
+            "pre.boot_sem_mux_ou_xid_previo", boot_clean,
+            ("boot atual sem troca de MUX ao vivo/Xid 31/154/154 no dmesg"
+             if boot_clean else
+             "boot atual JÁ TEVE troca de MUX ao vivo e/ou Xid 31/154/UVM fatal; "
+             "reinicie a máquina antes do teste final (risco de Xid 31/154 na suspensão): "
+             + "; ".join((mux_lines + gpu_fatal_lines)[:3])[:300]),
+            {"mux_lines": mux_lines[:10], "gpu_fatal_lines": gpu_fatal_lines[:10]},
+        )
+        if not boot_clean:
+            pre_ok = False
         if not mod_unloaded:
             pre_ok = False
         if not pre_ok:
@@ -3873,12 +3949,24 @@ def run_self_test() -> int:
     ev_early = evaluate_wake_source("8", "8", "  8: rtc0", "", 11.4, 30, 0)
     ev_ind = evaluate_wake_source("", "8", "", "rtcwake: wakeup using /dev/rtc0", 25.0, 25, 0)
     ev_other = evaluate_wake_source("14", "8", " 14: INTC1055:00", "", 30.0, 25, 0)
+    ev_acpi = evaluate_wake_source("9", "", "  9: 113 0 IO-APIC 9-fasteoi acpi",
+                                   "", 28.9, 25, 0, wakealarm_after="", rtc_irq_delta=1)
+    ev_acpi_sem_rtc = evaluate_wake_source("9", "", "  9: 113 0 IO-APIC 9-fasteoi acpi",
+                                           "", 28.9, 25, 0, wakealarm_after="1798493942", rtc_irq_delta=0)
+    ev_acpi_cedo = evaluate_wake_source("9", "", "  9: 113 0 IO-APIC 9-fasteoi acpi",
+                                        "", 10.0, 25, 0, wakealarm_after="", rtc_irq_delta=1)
     check("validação de wake RTC: aceita RTC/IRQ8 e rejeita GPIO/wake precoce",
           ev_ok["ok"] and ev_ok["source_kind"] == "rtc"
           and (not ev_gpio["ok"]) and ev_gpio["early_wake"] and ev_gpio["source_kind"] == "outro_irq"
           and (not ev_early["ok"]) and ev_early["early_wake"]
           and ev_ind["ok"] and ev_ind["source_kind"] == "rtc_indicio"
           and (not ev_other["ok"]) and ev_other["time_ok"] and (not ev_other["source_ok"]))
+    check("wake RTC via ACPI SCI (IRQ 9) aceito só com evidência de RTC e tempo ok",
+          ev_acpi["ok"] and ev_acpi["source_kind"] in ("rtc_via_acpi", "rtc_contagem")
+          and (not ev_acpi_sem_rtc["ok"]) and (not ev_acpi_cedo["ok"]))
+    check("rtc0_irq_count soma colunas da linha rtc0",
+          rtc0_irq_count("  8: 1 2 0 0 IR-IO-APIC rtc0\n") == 3
+          and rtc0_irq_count("no rtc\n") is None)
     check("irq_line_for encontra IRQ do wake",
           "rtc0" in irq_line_for("  8: 10 0 IO-APIC rtc0\n 14: 1 0 INTC1055\n", "8")
           and irq_line_for("  8: x", "14") == "")
