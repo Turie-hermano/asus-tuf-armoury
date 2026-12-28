@@ -8,7 +8,7 @@ Script: `bin/asustuf-night-lab` (orquestrador) e `bin/asustuf-night-run`
 Como usuário normal (não root):
 
 ```bash
-cd ~/Documentos/asus-tuf-mux
+cd ~/Documentos/asus-tuf-armoury
 ./bin/asustuf-night-run            # padrão 4 h; fases ativas com intervalos de ~10 min
 # ou, se quiser soak final até 8 h:
 ./bin/asustuf-night-run --hours 8

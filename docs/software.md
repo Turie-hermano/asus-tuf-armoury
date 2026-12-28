@@ -26,7 +26,7 @@ noturno.
 ## Como compilar e abrir a UI
 
 ```bash
-cd ~/Documentos/asus-tuf-mux
+cd ~/Documentos/asus-tuf-armoury
 ./bin/asustuf-build-all        # ferramentas C + daemon/helper Rust + UI Qt6
 ./bin/asustuf-control          # sobe asustufd (sessão) se preciso e abre a UI
 ```
