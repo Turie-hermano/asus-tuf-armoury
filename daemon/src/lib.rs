@@ -23,6 +23,10 @@ pub const ECO_LOG_FILE: &str = "/var/log/asustuf-eco/eco-boot.log";
 pub const ECO_DROPIN_NAME: &str = "10-asustuf-eco-boot.conf";
 pub const ECO_MARKER: &str = "Gerenciado por asustuf-helper eco enable";
 pub const CARDWIRE_MODE_JSON: &str = "/var/lib/cardwire/mode.json";
+pub const ASUSD_RON_PATH: &str = "/etc/asusd/asusd.ron";
+pub const ECO_PROFILE_UNIT: &str = "asustuf-eco-profile.service";
+pub const ECO_PROFILE_COMPAT_PATH: &str =
+    "/etc/systemd/system/asustuf-eco-profile.service";
 
 /// Política automática AC↔bateria (opt-in, padrão desligado).
 pub const POLICY_UNIT: &str = "asustuf-policy.service";
@@ -437,6 +441,254 @@ After=cardwired.service\n"
     )
 }
 
+/// Unit oneshot do Eco no boot: aplica o perfil de plataforma seguro (Quiet na
+/// bateria / Performance na tomada) antes do cardwired/display manager, quando
+/// a dGPU ainda está em D0; depois o asusd fica com as trocas automáticas de
+/// perfil desligadas para nunca escrever `platform_profile` em D3cold.
+pub fn eco_profile_unit_text(root: &Path, helper_exe: &Path) -> String {
+    let root_s = root.to_string_lossy();
+    let exe_s = helper_exe.to_string_lossy();
+    format!(
+        "# {ECO_MARKER} (TUF Control; opt-in persistente)\n\
+# Remova com: sudo asustuf-helper eco disable\n\
+[Unit]\n\
+Description=TUF Control — perfil de plataforma no boot (Eco)\n\
+ConditionPathExists={ECO_STATE_FILE}\n\
+After=local-fs.target\n\
+Before=cardwired.service display-manager.service\n\
+[Service]\n\
+Type=oneshot\n\
+ExecStart={exe} --root {root} eco apply-boot-profile\n\
+RemainAfterExit=no\n\
+[Install]\n\
+WantedBy=multi-user.target\n",
+        exe = systemd_quote(&exe_s),
+        root = systemd_quote(&root_s),
+    )
+}
+
+fn ron_find_key_token(text: &str, key: &str, from: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let k = key.as_bytes();
+    let mut i = from;
+    let mut in_str = false;
+    let mut esc = false;
+    while i + k.len() <= bytes.len() {
+        let c = bytes[i];
+        if in_str {
+            if esc {
+                esc = false;
+            } else if c == b'\\' {
+                esc = true;
+            } else if c == b'"' {
+                in_str = false;
+            }
+            i += 1;
+            continue;
+        }
+        if c == b'"' {
+            in_str = true;
+            i += 1;
+            continue;
+        }
+        if &bytes[i..i + k.len()] == k {
+            let prev_ok = i == 0
+                || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_');
+            let next = i + k.len();
+            let next_ok = next >= bytes.len()
+                || !(bytes[next].is_ascii_alphanumeric() || bytes[next] == b'_');
+            if prev_ok && next_ok {
+                return Some(i);
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn ron_find_matching(text: &str, open_idx: usize, open_ch: u8, close_ch: u8) -> Option<usize> {
+    let bytes = text.as_bytes();
+    if bytes.get(open_idx).copied() != Some(open_ch) {
+        return None;
+    }
+    let mut depth = 0i32;
+    let mut in_str = false;
+    let mut esc = false;
+    for (i, &c) in bytes.iter().enumerate().skip(open_idx) {
+        if in_str {
+            if esc {
+                esc = false;
+            } else if c == b'\\' {
+                esc = true;
+            } else if c == b'"' {
+                in_str = false;
+            }
+            continue;
+        }
+        if c == b'"' {
+            in_str = true;
+        } else if c == open_ch {
+            depth += 1;
+        } else if c == close_ch {
+            depth -= 1;
+            if depth == 0 {
+                return Some(i);
+            }
+        }
+    }
+    None
+}
+
+/// Lê o valor booleano de `key: true|false` (fora de strings).
+fn ron_get_bool(text: &str, key: &str) -> Option<bool> {
+    let kpos = ron_find_key_token(text, key, 0)?;
+    let bytes = text.as_bytes();
+    let mut i = kpos + key.len();
+    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    if bytes.get(i) != Some(&b':') {
+        return None;
+    }
+    i += 1;
+    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    if text[i..].starts_with("true") {
+        Some(true)
+    } else if text[i..].starts_with("false") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// Localiza `key: true|false` (fora de strings) e grava o booleano desejado.
+/// Retorna (novo_texto, mudou, encontrado).
+fn ron_set_bool(text: &str, key: &str, value: bool) -> (String, bool, bool) {
+    let want = if value { "true" } else { "false" };
+    let Some(kpos) = ron_find_key_token(text, key, 0) else {
+        return (text.to_string(), false, false);
+    };
+    let bytes = text.as_bytes();
+    let mut i = kpos + key.len();
+    while i < bytes.len() && (bytes[i] == b' ' || bytes[i] == b'\t') {
+        i += 1;
+    }
+    if bytes.get(i) != Some(&b':') {
+        return (text.to_string(), false, false);
+    }
+    i += 1;
+    while i < bytes.len() && (bytes[i] == b' ' || bytes[i] == b'\t' || bytes[i] == b'\n' || bytes[i] == b'\r') {
+        i += 1;
+    }
+    let start = i;
+    while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
+        i += 1;
+    }
+    let token = &text[start..i];
+    if token == want {
+        return (text.to_string(), false, true);
+    }
+    if token != "true" && token != "false" {
+        return (text.to_string(), false, false);
+    }
+    let mut out = String::with_capacity(text.len());
+    out.push_str(&text[..start]);
+    out.push_str(want);
+    out.push_str(&text[i..]);
+    (out, true, true)
+}
+
+/// Patch opt-in do `/etc/asusd/asusd.ron` para o Eco no boot:
+/// - desabilita `change_platform_profile_on_ac` e `..._on_battery` (asusd não
+///   escreve `platform_profile` em AC↔bateria — a escrita em D3cold acorda a
+///   dGPU por ~22 s, confirmado no teste direcionado);
+/// - desabilita `dc_profile_tunings.Quiet.enabled` (evita o write
+///   `nv_temp_target=85` em D3cold, que gera `NVRM nvAssert PlatformRequestHandler`).
+pub fn patch_asusd_ron_eco(text: &str) -> (String, Value) {
+    let mut new = text.to_string();
+    let mut actions: Vec<String> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+    let mut warnings: Vec<String> = Vec::new();
+
+    for key in ["change_platform_profile_on_ac", "change_platform_profile_on_battery"] {
+        let (n, changed, found) = ron_set_bool(&new, key, false);
+        new = n;
+        if !found {
+            warnings.push(format!("{key} ausente em asusd.ron"));
+        } else if changed {
+            actions.push(format!("{key}: true → false"));
+        }
+    }
+
+    if let Some(kpos) = ron_find_key_token(&new, "dc_profile_tunings", 0) {
+        let bytes = new.as_bytes();
+        let mut i = kpos + "dc_profile_tunings".len();
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if bytes.get(i) != Some(&b':') {
+            errors.push("dc_profile_tunings sem ':'".into());
+        } else {
+            i += 1;
+            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            if bytes.get(i) != Some(&b'{') {
+                errors.push("dc_profile_tunings sem '{'".into());
+            } else if let Some(cb) = ron_find_matching(&new, i, b'{', b'}') {
+                let block = &new[i..=cb];
+                if let Some(qpos) = ron_find_key_token(block, "Quiet", 0) {
+                    let bb = block.as_bytes();
+                    let mut j = qpos + "Quiet".len();
+                    while j < bb.len() && bb[j].is_ascii_whitespace() {
+                        j += 1;
+                    }
+                    if bb.get(j) != Some(&b':') {
+                        errors.push("dc_profile_tunings.Quiet sem ':'".into());
+                    } else {
+                        j += 1;
+                        while j < bb.len() && bb[j].is_ascii_whitespace() {
+                            j += 1;
+                        }
+                        if bb.get(j) != Some(&b'(') {
+                            errors.push("dc_profile_tunings.Quiet sem '('".into());
+                        } else if let Some(cp) = ron_find_matching(block, j, b'(', b')') {
+                            let tup = &block[j..=cp];
+                            let (new_tup, changed, found) = ron_set_bool(tup, "enabled", false);
+                            if !found {
+                                errors.push("dc_profile_tunings.Quiet.enabled não encontrado".into());
+                            } else if changed {
+                                let new_block = format!("{}{}{}", &block[..j], new_tup, &block[cp + 1..]);
+                                let updated = format!("{}{}{}", &new[..i], new_block, &new[cb + 1..]);
+                                new = updated;
+                                actions.push("dc_profile_tunings.Quiet.enabled: true → false".into());
+                            }
+                        } else {
+                            errors.push("dc_profile_tunings.Quiet sem ')' correspondente".into());
+                        }
+                    }
+                } else {
+                    errors.push("dc_profile_tunings.Quiet não encontrado".into());
+                }
+            } else {
+                errors.push("dc_profile_tunings sem '}' correspondente".into());
+            }
+        }
+    } else {
+        errors.push("dc_profile_tunings não encontrado".into());
+    }
+
+    let info = json!({
+        "changed": new != text,
+        "actions": actions,
+        "warnings": warnings,
+        "errors": errors,
+    });
+    (new, info)
+}
+
 pub fn parse_mode_json(text: &str) -> Option<String> {
     let v: Value = serde_json::from_str(text).ok()?;
     v.get("mode").and_then(|m| m.as_str()).map(|s| s.to_string())
@@ -480,6 +732,18 @@ fn tail_lines(path: &str, n: usize) -> Vec<String> {
         }
         Err(_) => Vec::new(),
     }
+}
+
+pub fn ac_online() -> bool {
+    if let Ok(rd) = fs::read_dir("/sys/class/power_supply") {
+        for e in rd.flatten() {
+            let ty = read_trim(e.path().join("type")).unwrap_or_default();
+            if ty == "Mains" && read_trim(e.path().join("online")).as_deref() == Some("1") {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Status somente leitura do Eco no boot persistente (funciona sem root).
@@ -559,8 +823,40 @@ pub fn eco_status(_root: &Path) -> Value {
         .unwrap_or(false);
     let mode_ok = live_integrated || (live_mode.is_none() && state_mode_integrated);
     let configs_ok = cfg_ok != Some(false);
+    let ron_text = fs::read_to_string(ASUSD_RON_PATH).ok();
+    let ron_quiet_dc_disabled = ron_text
+        .as_deref()
+        .and_then(|t| {
+            let kpos = ron_find_key_token(t, "dc_profile_tunings", 0)?;
+            let open = t[kpos..].find('{')? + kpos;
+            let close = ron_find_matching(t, open, b'{', b'}')?;
+            let block = &t[open..=close];
+            let qpos = ron_find_key_token(block, "Quiet", 0)?;
+            let popen = block[qpos..].find('(')? + qpos;
+            let pclose = ron_find_matching(block, popen, b'(', b')')?;
+            ron_get_bool(&block[popen..=pclose], "enabled")
+        })
+        .map(|enabled| !enabled)
+        .unwrap_or(false);
+    let ron_auto_profile_off = ron_text
+        .as_deref()
+        .map(|t| {
+            ron_get_bool(t, "change_platform_profile_on_ac") == Some(false)
+                && ron_get_bool(t, "change_platform_profile_on_battery") == Some(false)
+        })
+        .unwrap_or(false);
+    let profile_unit_text = fs::read_to_string(ECO_PROFILE_COMPAT_PATH).ok();
+    let profile_unit_managed = profile_unit_text
+        .as_deref()
+        .map(|t| t.contains(ECO_MARKER))
+        .unwrap_or(false);
+    let guard_ok = if ron_text.is_some() {
+        ron_quiet_dc_disabled && ron_auto_profile_off && profile_unit_managed
+    } else {
+        profile_unit_managed
+    };
     let fully_applied =
-        state_enabled && dropins_present && cardwired_enabled_bool && mode_ok && configs_ok;
+        state_enabled && dropins_present && cardwired_enabled_bool && mode_ok && configs_ok && guard_ok;
 
     json!({
         "ok": true,
@@ -599,6 +895,14 @@ pub fn eco_status(_root: &Path) -> Value {
             },
             "ok": cfg_ok,
             "error": cfg_error,
+        },
+        "asusd_guard": {
+            "ron_exists": ron_text.is_some(),
+            "quiet_dc_tuning_disabled": ron_quiet_dc_disabled,
+            "auto_platform_profile_off": ron_auto_profile_off,
+            "boot_profile_unit_managed": profile_unit_managed,
+            "boot_profile_unit": ECO_PROFILE_COMPAT_PATH,
+            "ok": guard_ok,
         },
         "log_file": ECO_LOG_FILE,
     })
@@ -1230,6 +1534,41 @@ mod tests {
         assert!(dm.contains(ECO_MARKER));
         assert!(dm.contains("Wants=cardwired.service"));
         assert!(dm.contains("After=cardwired.service"));
+    }
+
+    #[test]
+    fn eco_profile_unit_roda_antes_do_cardwired() {
+        let u = eco_profile_unit_text(Path::new("/usr/local/lib/asustuf-armoury"),
+                                      Path::new("/usr/local/lib/asustuf-armoury/daemon/target/release/asustuf-helper"));
+        assert!(u.contains(ECO_MARKER));
+        assert!(u.contains("Before=cardwired.service display-manager.service"));
+        assert!(u.contains("ConditionPathExists=/etc/asustuf-eco-boot.json"));
+        assert!(u.contains("eco apply-boot-profile"));
+    }
+
+    #[test]
+    fn patch_asusd_ron_eco_desliga_flags_e_tuning_quiet_dc() {
+        let sample = "(\n    platform_profile_on_battery: Quiet,\n    change_platform_profile_on_battery: true,\n    platform_profile_on_ac: Performance,\n    change_platform_profile_on_ac: true,\n    ac_profile_tunings: {\n        Quiet: (enabled: true, group: {}),\n    },\n    dc_profile_tunings: {\n        Quiet: (\n            enabled: true,\n            group: { PptPl1Spl: 40, NvTempTarget: 85 },\n        ),\n        Balanced: (enabled: false, group: {}),\n    },\n    armoury_settings: { PanelOverdrive: 1 },\n)\n";
+        let (patched, info) = patch_asusd_ron_eco(sample);
+        assert!(info["errors"].as_array().unwrap().is_empty(), "{info}");
+        assert!(info["changed"] == true);
+        assert!(patched.contains("change_platform_profile_on_battery: false"));
+        assert!(patched.contains("change_platform_profile_on_ac: false"));
+        let dc = &patched[patched.find("dc_profile_tunings").unwrap()..];
+        let ac = &patched[patched.find("ac_profile_tunings").unwrap()..patched.find("dc_profile_tunings").unwrap()];
+        assert!(dc.contains("Quiet: (\n            enabled: false"));
+        assert!(ac.contains("Quiet: (enabled: true"));
+        // idempotente
+        let (patched2, info2) = patch_asusd_ron_eco(&patched);
+        assert!(info2["changed"] == false, "{info2}");
+        assert_eq!(patched, patched2);
+    }
+
+    #[test]
+    fn patch_asusd_ron_eco_reporta_erro_sem_bloco() {
+        let (p, info) = patch_asusd_ron_eco("(change_platform_profile_on_ac: false,)");
+        assert!(p.contains("change_platform_profile_on_ac: false"));
+        assert!(!info["errors"].as_array().unwrap().is_empty());
     }
 
     #[test]

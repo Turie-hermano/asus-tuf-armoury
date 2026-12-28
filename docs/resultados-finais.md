@@ -95,11 +95,16 @@ Logs completos (artefatos, snapshots, journals) permanecem em
 
 ## O que continua faltando (foco)
 
-- **Política Quiet → wake transitório da dGPU (~24 s):** mitigação curta aplicada no helper
-  (early-return de `cardwire_set` e `asus_profile_set` quando o estado já é o alvo,
-  evitando reaplicações desnecessárias; correção do flag `simulated`). Para eliminar o wake
-  de vez, é preciso isolar o atributo culpado do `asusd`/`asus-armoury` e desabilitar/neutralizar
-  o tuning GPU no perfil bateria/Eco (proposta na seção 4.3 de `pendencias-tecnicas.md`).
+- **Política Quiet → wake transitório da dGPU (~22 s):** investigação concluída
+  em 2026-12-28 com `bin/asustuf-quiet-wake-test` (resultado em
+  `results/20261228-192702-quiet-wake/`): a escrita de `platform_profile` em
+  D3cold acorda a dGPU ~22 s mesmo sem `asusd`/tuning; `nv_temp_target` gera o
+  `NVRM nvAssert`. Mitigação implementada no helper/eco/UI: early-return quando
+  o perfil já é o alvo, guarda D3cold na política (`skipped=d3cold_preservado`),
+  unit `asustuf-eco-profile.service` + patch opt-in em `/etc/asusd/asusd.ron`
+  para aplicar o perfil no início do boot (antes do D3cold) e desligar trocas
+  automáticas/tuning DC Quiet. **Falta validar em hardware** com `eco enable`
+  real + reboot (teste direcionado/final atualizados).
 - `Xid 13` em ciclos repetidos de MUX (política atual: 1 ciclo por boot; validado sem Xid 13).
 - `Xid 31/154` ao suspender depois de MUX ao vivo no mesmo boot (política atual: suspender
   antes do MUX ou em boot limpo; o teste recusa boot com MUX/Xid prévio).

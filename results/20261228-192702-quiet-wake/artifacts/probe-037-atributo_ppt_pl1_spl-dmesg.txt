@@ -1,0 +1,1 @@
+[  397.487970] asus_armoury: PPT change requires an active fan curve on this model. Enable a custom fan curve first.

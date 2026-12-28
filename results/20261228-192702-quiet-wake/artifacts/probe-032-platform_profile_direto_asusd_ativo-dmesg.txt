@@ -1,0 +1,5 @@
+[  197.726688] NVRM: nvAssertOkFailedNoLog: Assertion failed: Invalid data passed [NV_ERR_INVALID_DATA] (0x00000025) returned from PlatformRequestHandler failed to get platform power mode from SBIOS @ platform_request_handler_ctrl.c:2118
+[  197.726699] NVRM: nvAssertOkFailedNoLog: Assertion failed: Invalid data passed [NV_ERR_INVALID_DATA] (0x00000025) returned from PshareStatus @ platform_request_handler_ctrl.c:1505
+[  197.727567] NVRM: nvAssertOkFailedNoLog: Assertion failed: Invalid data passed [NV_ERR_INVALID_DATA] (0x00000025) returned from PlatformRequestHandler failed to get platform power mode from SBIOS @ platform_request_handler_ctrl.c:2118
+[  197.727574] NVRM: nvAssertOkFailedNoLog: Assertion failed: Invalid data passed [NV_ERR_INVALID_DATA] (0x00000025) returned from PshareStatus @ platform_request_handler_ctrl.c:1505
+[  214.353925] [UFW BLOCK] IN=wlan0 OUT= MAC=01:00:5e:00:00:01:c0:25:2f:9d:0f:3a:08:00 SRC=192.168.15.1 DST=224.0.0.1 LEN=36 TOS=0x00 PREC=0x00 TTL=1 ID=26088 PROTO=2 

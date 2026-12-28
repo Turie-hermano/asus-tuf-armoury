@@ -14,6 +14,41 @@ root/hardware foi executada nesta análise.
 
 ---
 
+## Atualização pós-teste direcionado do wake (2026-12-28 19:37)
+
+- **Causa raiz confirmada** pelo `bin/asustuf-quiet-wake-test` (boot Eco, bateria,
+  run `quiet-wake-20261228-192702`, **57 PASS / 3 FAIL / 0 SKIP**, limpeza OK;
+  resultados arquivados em `results/20261228-192702-quiet-wake/`):
+  - `cardwire` (helper early-return e `cardwire set integrated` direto) e baseline
+    **não** acordam a dGPU;
+  - **escrever `platform_profile` no sysfs/ACPI já acorda a dGPU em D3cold** por
+    ~22 s, mesmo com o `asusd` parado (probe `platform_profile_direto_asusd_parado`:
+    D0 em 2,07 s, 21,99 s fora de D3cold, 2 `NVRM nvAssert`);
+  - `nv_temp_target` escrito diretamente também acorda e gera os 2 asserts;
+    `panel_overdrive` não acorda; `ppt_pl1_spl`/`ppt_pl2_sppt` são rejeitados
+    (`EBUSY`, exige fan curve ativa) e `nv_dynamic_boost` é inválido (`EINVAL`) neste modelo;
+  - desabilitar `dc_profile_tunings.Quiet.enabled` (v1) e também esvaziar
+    `armoury_settings` (v2) removeu **NVRM asserts e writes de atributos**
+    (`attrs_delta={}`), mas a troca Balanced→Quiet **continua acordando ~21,7 s**
+    porque a própria escrita de `platform_profile` é o gatilho ACPI/firmware.
+  - Conclusão: o wake só é eliminado **não escrevendo `platform_profile` com a
+    dGPU em D3cold**. No boot Eco em bateria o perfil já sobe `Quiet` (asusd/applied
+    antes do D3cold); o helper agora faz early-return quando já está no alvo e a
+    política **preserva D3cold** (skip `d3cold_preservado`) em vez de trocar o
+    perfil; o `eco enable` desliga as trocas automáticas AC↔bateria do `asusd`,
+    desabilita o tuning DC Quiet (`nv_temp_target`) e cria a unit
+    `asustuf-eco-profile.service` que aplica Quiet/Performance no início do boot
+    (dGPU ainda em D0).
+- **Implementado em desenvolvimento:** patch opt-in do `asusd.ron` + unit
+  `asustuf-eco-profile.service` gerenciados por `eco enable/disable`; helper
+  `policy --execute` com guarda D3cold, ordem perfil→cardwire e `simulated`
+  corrigido (`ac != actual_ac`); textos da UI atualizados; teste direcionado
+  atualizado para separar escrita de `platform_profile` (limitação ACPI) de
+  tuning/asserts e validar guarda/steady-state sem wake.
+- **Pendência de validação:** rodar `eco enable` real + reboot e o teste
+  direcionado/final atualizado para confirmar em hardware a unit de boot, o
+  patch do `asusd.ron` e a guarda D3cold (self-tests e builds passam).
+
 ## Atualização pós-teste final (2026-12-28 19:05)
 
 - O teste final guiado passou em **130 PASS / 1 FAIL / 4 SKIP** com limpeza OK; o único FAIL
@@ -38,7 +73,7 @@ root/hardware foi executada nesta análise.
 |---|---|---|---|---|---|
 | 2 | **P0** | `NVRM Xid 31` + `Xid 154` (recuperação = OS Reboot) na entrada de suspensão após ciclos de MUX; depois `UVM fatal 0x60` | Falha do driver NVIDIA open 620.85.02 no caminho de suspensão (`nv_pm_notifier`/canal interno CE2) disparada/exposta após MUX ao vivo; não é cardwire nem `nvidia-powerd` | Bloquear suspensão após MUX ao vivo até reboot; abortar o lab imediatamente em `Xid 154`/UVM fatal; separar MUX e suspensão em boots distintos | **Não** testar suspensão após MUX (nem `--risky-dgpu-suspend`). Só testar suspensão em boot limpo, sem MUX anterior |
 | 1 | **P0/P1** | `NVRM Xid 13` no `kwin_wayland` (`Shader Program Header 18`) no hotplug dGPU dos ciclos 2 e 3 | Exceção gráfica no contexto GL do KWin ao (re)criar/ativar a saída eDP-2 na NVIDIA ~0,46–0,58 s após o pós-RM, dentro da janela de re-probe udev/KWin; KWin recupera o contexto, saída e GameVisual seguem OK | Não fazer >1 ida/volta de MUX por boot até correção; testar patch do script (udev único após `connected` + settle); descartar corrida/stale GL context e `nvidia-drm.fbdev` | Só **1 ciclo** iGPU→dGPU→iGPU por boot, registrar `dmesg` e exigir 0 Xid 13; se falhar, considerar SKIP/limitação conhecida, não PASS silencioso |
-| 4 | **P1** | Política `Quiet` acorda a dGPU de D3cold→D0 por ~22,5 s e gera `NVRM nvAssert PlatformRequestHandler/PshareStatus` | Forte evidência: writes do `asusd` em atributos do `asus-armoury` (`nv_temp_target`, PPT, `panel_overdrive`) ao aplicar `Quiet`; `cardwire set integrated`/`nvidia-powerd` são redundantes (já parado) e comfy/CUDA não acordam a dGPU | Curto prazo: pular `cardwire_set`/perfil quando já no estado desejado, reordenar perfil antes do bloqueio e corrigir flag `simulated`; eliminar wake: isolar atributo e desabilitar tuning GPU do asusd no modo Eco/Integrated (ou aplicar Quiet antes do D3cold) | Sim, desde que o teste estabilize D3cold após a política e trate o wake transitório como **falha de aceite** (ou seja corrigido antes). O consumo deve ser medido só depois de D3cold estável |
+| 4 | **P1** | Política `Quiet` acorda a dGPU de D3cold→D0 por ~22,5 s e gera `NVRM nvAssert PlatformRequestHandler/PshareStatus` | **Confirmado (teste direcionado 19:27–19:37):** escrever `platform_profile` (sysfs/ACPI) em D3cold acorda a dGPU ~22 s mesmo com asusd parado; o tuning DC Quiet do asusd (`nv_temp_target=85`) gera adicionalmente o `NVRM nvAssert`; `cardwire`/`panel_overdrive` não acordam; `ppt_*` são rejeitados (EBUSY) sem fan curve ativa | **Implementado:** early-return de `cardwire_set`/`asus_profile_set`; `policy` preserva D3cold (`d3cold_preservado`) e não escreve platform_profile em D3cold; `eco enable` aplica perfil no início do boot (`asustuf-eco-profile.service`), desliga trocas automáticas AC↔bateria e tuning DC Quiet no `asusd.ron` (restaurado no disable) | Sim: em Eco/bateria o perfil já sobe Quiet e a política não escreve nada; troca explícita de perfil em D3cold permanece como limitação ACPI (~22 s, sem NVRM assert) e é adiada pela política para o próximo boot |
 | 3 | **P1 (teste/sintoma)** | `Atomic commit failed: EACCESS` no KWin + 10 apps “There are no outputs” no instante da entrada da suspensão com cardwire Integrated | **Confirmado:** perda de DRM master do KWin em troca de VT/console (handover de sessão ou suspensão via `/sys/power/state` direto); não é o eBPF do cardwire bloqueando iGPU/card1. Pós-wake recupera (mesmo PID, eDP-1, Intel) | Ajuste de teste: separar avisos de entrada dos erros pós-wake (já iniciado no código atual) e validar `rtc_acordou` de verdade; testar suspensão via `logind` (`rtcwake -m no` + `systemctl suspend`) | Sim: `suspend.sessao_preservada` deve olhar somente pós-wake; avisos de entrada são `WARN` documentado. Corrigir o falso positivo de RTC antes |
 | 5 | **P2 (produto/UI)** | `cardwire Integrated` a quente não atinge D3cold (dGPU fica em D0 porque KWin/Xwayland/RDD/etc. mantêm fds) | **Confirmado:** eBPF só nega novas aberturas; não fecha descritores existentes. Só o boot com `cardwired` antes do display manager (Eco no boot) atingiu D3cold | Não prometer D3cold na troca a quente; UI deve mostrar o estado real e exigir logout/reboot/Eco no boot; alinhar texto da UI e documentar `dgpu_disable`+reboot como alternativa | Sim como documentação/limitação e verificação de que o Eco no boot atinge D3cold; **não** esperar D3cold em `cardwire set integrated` a quente |
 
@@ -540,6 +575,27 @@ if fatal:
 
 ## 4. Política `Quiet` acorda a dGPU transitoriamente (~22,5 s)
 
+> **Conclusão do teste direcionado (2026-12-28 19:27–19:37, run
+> `quiet-wake-20261228-192702`, arquivado em
+> `results/20261228-192702-quiet-wake/`):** há dois gatilhos independentes:
+> (1) **escrita de `platform_profile` (sysfs/ACPI) com a dGPU em D3cold** acorda
+> a dGPU por ~22 s mesmo com o `asusd` parado e sem qualquer tuning (v1/v2
+> desabilitando `dc_profile_tunings.Quiet` e `armoury_settings` mantiveram
+> `attrs_delta={}` e 0 NVRM asserts, mas D0 em 2,22 s por 21,7 s);
+> (2) **escrita de `nv_temp_target`** pelo tuning DC Quiet do `asusd` gera os
+> 2 `NVRM nvAssert PlatformRequestHandler/PshareStatus` (e por si só também
+> acorda). `cardwire set integrated` (helper/direto), baseline e
+> `panel_overdrive` não acordam; `ppt_pl1_spl`/`ppt_pl2_sppt` retornam `EBUSY`
+> sem fan curve ativa e `nv_dynamic_boost` é `EINVAL` (max=0) neste modelo.
+> Mitigação de produto implementada: `eco enable` aplica Quiet/Performance no
+> início do boot (antes do D3cold) via `asustuf-eco-profile.service`, desliga
+> trocas automáticas de `platform_profile` em AC↔bateria e o tuning DC Quiet
+> em `/etc/asusd/asusd.ron`; o helper preserva D3cold na política
+> (`skipped=d3cold_preservado`) e faz early-return quando o perfil já é o alvo.
+> Trocar `platform_profile` explicitamente com a dGPU em D3cold continua sendo
+> limitação do firmware/ACPI (~22 s) e é evitada pela política (adiada para o
+> próximo boot). Detalhes nas seções 4.1–4.6.
+
 ### 4.1 Evidências (battery-test 2026-12-28, boot `ee5fc261…`)
 
 | Hora | Fonte | Evento |
@@ -785,6 +841,50 @@ restaurar atributos/perfil ao final.
    D3cold→D0 em 60 s, 0 `NVRM nvAssert` nesse intervalo, `platform_profile`
    `quiet`, cardwire Integrated/bloqueada, D3cold mantido; no teste de
    consumo de 2 min, `D3cold_em_todas=True` e média ~23–25 W.
+
+### 4.6 Resultado do teste direcionado (2026-12-28 19:27–19:37)
+
+Run `quiet-wake-20261228-192702` (boot Eco, bateria, `cardwire` ativo/bloqueado,
+D3cold desde o login; relatório e evidências em
+`results/20261228-192702-quiet-wake/`):
+
+| Sonda | Acordou? | 1º fora D3cold | Fora D3cold | NVRM asserts | Leitura |
+|---|---:|---:|---:|---:|---|
+| baseline sem ação | não | — | 0 s | 0 | D3cold estável |
+| `asustuf-helper cardwire set integrated` (early-return) | não | — | 0 s | 0 | `skipped=already_in_mode` |
+| `cardwire set integrated` direto | não | — | 0 s | 0 | cardwire não acorda |
+| `asusctl profile set Quiet` (original) | **sim** | 1,14 s | 21,93 s | 2 | write platform_profile + nv_temp_target |
+| escrita direta `platform_profile=quiet` (asusd ativo) | **sim** | 1,04 s | 21,71 s | 4 | asusd reage e escreve atributos |
+| escrita direta `platform_profile=quiet` (asusd **parado**) | **sim** | 2,07 s | 21,99 s | 2 | **platform_profile sozinho acorda** |
+| escrita direta `nv_temp_target` 85→87 (asusd parado) | **sim** | 1,03 s | 21,71 s | 2 | atributo GPU acorda + assert |
+| `nv_dynamic_boost` 0→0 | não | — | 0 s | 0 | `EINVAL` (max=0; não suportado) |
+| `ppt_pl1_spl` 40→45 / `ppt_pl2_sppt` 60→35 | não | — | 0 s | 0 | `EBUSY`: exige fan curve ativa (escrita rejeitada) |
+| `panel_overdrive` 1→0 | não | — | 0 s | 0 | não acorda |
+| v1 (`dc_profile_tunings.Quiet.enabled=false`) Balanced→Quiet | **sim** | 2,22 s | 21,73 s | **0** | sem tuning/attrs, mas platform_profile ainda acorda |
+| v2 (v1 + `armoury_settings={}`) Balanced→Quiet | **sim** | 2,22 s | 21,71 s | **0** | idem: limpar armoury_settings não elimina o wake |
+
+- No run de 19:27, as mitigations v1/v2 foram marcadas FAIL porque o critério
+  antigo do teste exigia 0 D3cold→D0 numa **troca Balanced→Quiet**; isso é
+  impossível sem evitar a escrita de `platform_profile` (limitação
+  ACPI/firmware). O teste foi atualizado para separar:
+  1. troca explícita Balanced→Quiet: exige **0 NVRM asserts e 0 writes de
+     atributos** (o wake de ~22 s do platform_profile é registrado como
+     limitação);
+  2. política em Eco já com perfil Quiet: exige **0 wake** (early-return);
+  3. política com perfil diferente em D3cold: exige `skipped=d3cold_preservado`
+     com **0 wake** (guarda do helper), adiando a troca para o próximo boot.
+- Implementação de produto correspondente:
+  - `eco enable/disable` gerencia `asustuf-eco-profile.service` (oneshot
+    `Before=cardwired.service display-manager.service`, executa
+    `asustuf-helper eco apply-boot-profile`: Quiet+EPP power na bateria,
+    Performance+EPP balance_performance no AC, com a dGPU ainda em D0) e faz
+    patch opt-in em `/etc/asusd/asusd.ron` (`change_platform_profile_on_ac/
+    on_battery=false`, `dc_profile_tunings.Quiet.enabled=false`), restaurando
+    ambos no disable;
+  - `policy_plan/execute`: ordem perfil→cardwire, `simulated = ac != actual_ac`
+    e guarda D3cold em `asus_profile_set(..., guard=true)`;
+  - UI/documentação atualizadas com a causa real e a limitação de troca
+    explícita em D3cold.
 
 ---
 

@@ -1,0 +1,3459 @@
+{
+  "schema": 1,
+  "test": "quiet-wake",
+  "status": "completed_with_failures",
+  "fatal_error": null,
+  "created": "2026-12-28T19:27:02-03:00",
+  "updated": "2026-12-28T19:37:29-03:00",
+  "armed_boot_id": "24254f68-de4b-453a-a6de-177b426880f4",
+  "current_boot_id": "99d1c5cc-4871-499a-a42d-914642c3a4e1",
+  "counts": {
+    "PASS": 57,
+    "FAIL": 3,
+    "SKIP": 0
+  },
+  "results": [
+    {
+      "seq": 1,
+      "ts": "2026-12-28T19:27:02-03:00",
+      "test": "setup.snapshot",
+      "status": "PASS",
+      "ok": true,
+      "summary": "snapshot salvo em /var/log/asustuf-lab/quiet-wake-20261228-192702/snapshot: /etc/cardwire=sim /var/lib/cardwire=sim; cardwired enabled='disabled' active='inactive'; nvidia-powerd active='inactive'; painel=igpu; brilho=11.0%",
+      "data": {
+        "backup_summary": {
+          "cardwired_enabled": "disabled",
+          "cardwired_active": "inactive",
+          "nvidia_powerd_active": "inactive",
+          "brightness": {
+            "name": "nvidia_wmi_ec_backlight",
+            "cur": 11,
+            "max": 100,
+            "pct": 11.0
+          },
+          "panel": "igpu",
+          "dm_unit": "plasmalogin.service",
+          "gpu_mux_mode": "1",
+          "dgpu_disable": "0"
+        }
+      }
+    },
+    {
+      "seq": 2,
+      "ts": "2026-12-28T19:27:03-03:00",
+      "test": "setup.cardwire_configurado",
+      "status": "PASS",
+      "ok": true,
+      "summary": "cardwire set integrated rc=0 out='Mode has been set to Integrated'; configs={'experimental-nvidia-block': {'rc': 0, 'out': 'ExperimentalNvidiaBlock set to true', 'err': ''}, 'battery-auto-switch': {'rc': 0, 'out': 'BatteryAutoSwitch set to false', 'err': ''}}",
+      "data": {
+        "set": {
+          "rc": 0,
+          "out": "Mode has been set to Integrated",
+          "err": ""
+        },
+        "config": {
+          "experimental-nvidia-block": {
+            "rc": 0,
+            "out": "ExperimentalNvidiaBlock set to true",
+            "err": ""
+          },
+          "battery-auto-switch": {
+            "rc": 0,
+            "out": "BatteryAutoSwitch set to false",
+            "err": ""
+          }
+        }
+      }
+    },
+    {
+      "seq": 3,
+      "ts": "2026-12-28T19:27:03-03:00",
+      "test": "setup.mode_integrated_persistido",
+      "status": "PASS",
+      "ok": true,
+      "summary": "cardwire get mode='Integrated'; mode.json='{\\n  \"mode\": \"integrated\"\\n}'",
+      "data": {
+        "get": "Current Mode: Integrated\nAvailable Mode: integrated, hybrid, smart",
+        "mode_json": "{\n  \"mode\": \"integrated\"\n}"
+      }
+    },
+    {
+      "seq": 4,
+      "ts": "2026-12-28T19:27:03-03:00",
+      "test": "setup.cardwired_parado_antes_do_reboot",
+      "status": "PASS",
+      "ok": true,
+      "summary": "cardwired active='inactive' (aplica no próximo boot)",
+      "data": {
+        "active": "inactive"
+      }
+    },
+    {
+      "seq": 5,
+      "ts": "2026-12-28T19:27:04-03:00",
+      "test": "setup.dropins_e_habilitacao",
+      "status": "PASS",
+      "ok": true,
+      "summary": "daemon-reload rc=0; enable rc=0; cardwired enabled='enabled'; dropins carregados=True (cardwired=/etc/systemd/system/cardwired.service.d/10-asustuf-eco-boot.conf; plasmalogin.service=/etc/systemd/system/plasmalogin.service.d/10-asustuf-eco-boot.conf)",
+      "data": {
+        "cardwired_dropin": "/etc/systemd/system/cardwired.service.d/10-asustuf-eco-boot.conf",
+        "dm_dropin": "/etc/systemd/system/plasmalogin.service.d/10-asustuf-eco-boot.conf",
+        "show_cardwired": {
+          "FragmentPath": "/usr/lib/systemd/system/cardwired.service",
+          "DropInPaths": "/etc/systemd/system/cardwired.service.d/10-asustuf-eco-boot.conf"
+        },
+        "show_dm": {
+          "Wants": "cardwired.service",
+          "After": "kmsconvt@tty1.service system.slice systemd-user-sessions.service sysinit.target plymouth-quit.service cardwired.service basic.target systemd-logind.service getty@tty1.service switcheroo-control.service systemd-journald.socket",
+          "DropInPaths": "/etc/systemd/system/plasmalogin.service.d/10-asustuf-eco-boot.conf"
+        },
+        "enable": {
+          "rc": 0,
+          "out": "",
+          "err": "Created symlink '/etc/systemd/system/multi-user.target.wants/cardwired.service' → '/usr/lib/systemd/system/cardwired.service'."
+        }
+      }
+    },
+    {
+      "seq": 6,
+      "ts": "2026-12-28T19:27:04-03:00",
+      "test": "setup.armado",
+      "status": "PASS",
+      "ok": true,
+      "summary": "teste armado para o próximo boot (boot atual 24254f68…): cardwired iniciará antes de plasmalogin.service com modo Integrated persistido",
+      "data": {
+        "armed_boot_id": "24254f68-de4b-453a-a6de-177b426880f4",
+        "dm_unit": "plasmalogin.service",
+        "log_dir": "/var/log/asustuf-lab/quiet-wake-20261228-192702"
+      }
+    },
+    {
+      "seq": 7,
+      "ts": "2026-12-28T19:28:23-03:00",
+      "test": "boot.reboot_confirmado",
+      "status": "PASS",
+      "ok": true,
+      "summary": "boot armado=24254f68… → boot atual=99d1c5cc…",
+      "data": {
+        "armed_boot_id": "24254f68-de4b-453a-a6de-177b426880f4",
+        "current_boot_id": "99d1c5cc-4871-499a-a42d-914642c3a4e1"
+      }
+    },
+    {
+      "seq": 8,
+      "ts": "2026-12-28T19:28:23-03:00",
+      "test": "battery.fonte_bateria",
+      "status": "PASS",
+      "ok": true,
+      "summary": "on_ac=False status='Discharging' capacidade=79% potência=17.92W",
+      "data": {
+        "on_ac": false,
+        "mains": [
+          {
+            "name": "ADP0",
+            "online": false
+          }
+        ],
+        "batteries": [
+          {
+            "name": "BAT0",
+            "status": "Discharging",
+            "capacity": 79,
+            "energy_now": 55731000,
+            "energy_full": 70545000,
+            "energy_full_design": 90005000,
+            "power_now": 17921000,
+            "voltage_now": 15796000
+          }
+        ],
+        "battery": {
+          "name": "BAT0",
+          "status": "Discharging",
+          "capacity": 79,
+          "energy_now": 55731000,
+          "energy_full": 70545000,
+          "energy_full_design": 90005000,
+          "power_now": 17921000,
+          "voltage_now": 15796000
+        }
+      }
+    },
+    {
+      "seq": 9,
+      "ts": "2026-12-28T19:28:23-03:00",
+      "test": "pre.asusd_ativo",
+      "status": "PASS",
+      "ok": true,
+      "summary": "asusd.service='active'; /etc/asusd/asusd.ron existe=True",
+      "data": {
+        "state": "active",
+        "ron_exists": true
+      }
+    },
+    {
+      "seq": 10,
+      "ts": "2026-12-28T19:28:23-03:00",
+      "test": "boot.cardwired_ativo",
+      "status": "PASS",
+      "ok": true,
+      "summary": "cardwired=active/running dropins=/etc/systemd/system/cardwired.service.d/10-asustuf-eco-boot.conf",
+      "data": {
+        "show_cardwired": {
+          "ActiveState": "active",
+          "SubState": "running",
+          "DropInPaths": "/etc/systemd/system/cardwired.service.d/10-asustuf-eco-boot.conf",
+          "ActiveEnterTimestampMonotonic": "5534050",
+          "ExecMainStartTimestampMonotonic": "4555108"
+        },
+        "show_dm": {
+          "ActiveState": "active",
+          "ActiveEnterTimestampMonotonic": "5549691",
+          "ExecMainStartTimestampMonotonic": "5549513"
+        },
+        "dm_unit": "plasmalogin.service"
+      }
+    },
+    {
+      "seq": 11,
+      "ts": "2026-12-28T19:28:23-03:00",
+      "test": "boot.ordem_cardwired_antes_do_display_manager",
+      "status": "PASS",
+      "ok": true,
+      "summary": "cardwired ActiveEnter=5.534s < plasmalogin.service start=5.550s < KWin pid 2060 1ª linha=15.886s",
+      "data": {
+        "cardwired_main_start_ts_s": 4.555108,
+        "cardwired_active_enter_ts_s": 5.53405,
+        "cardwired_active_enter_raw_us": "5534050",
+        "dm_unit": "plasmalogin.service",
+        "dm_start_ts_s": 5.549513,
+        "dm_start_raw_us": "5549513",
+        "kwin_pid": 2060,
+        "kwin_first_ts_s": 15.88616,
+        "show_dm": {
+          "ActiveState": "active",
+          "ActiveEnterTimestampMonotonic": "5549691",
+          "ExecMainStartTimestampMonotonic": "5549513"
+        }
+      }
+    },
+    {
+      "seq": 12,
+      "ts": "2026-12-28T19:28:23-03:00",
+      "test": "boot.cardwired_aplicou_integrated",
+      "status": "PASS",
+      "ok": true,
+      "summary": "journal cardwired: Switched to Integrated=True; fallback/erro=False",
+      "data": {
+        "journal_tail": "O ] plasma-login-wallpaper[1286] tried to access GPU 1 (blocked by cardwire)\n[   10.945068] Batbook cardwired[817]: [INFO ] plasma-login-greeter[1285] tried to access GPU 1 (blocked by cardwire)\n[   17.366217] Batbook cardwired[817]: [INFO ] systemd[948] tried to access GPU 1 (blocked by cardwire)\n[   17.979247] Batbook cardwired[817]: [INFO ] kwin_wayland[2060] tried to access GPU 1 (blocked by cardwire)\n[   18.642458] Batbook cardwired[817]: [INFO ] wireplumber[2169] tried to access GPU 1 (blocked by cardwire)\n[   20.287745] Batbook cardwired[817]: [INFO ] ksplashqml[2063] tried to access GPU 1 (blocked by cardwire)\n[   20.294256] Batbook cardwired[817]: [INFO ] Xwayland[2208] tried to access GPU 1 (blocked by cardwire)\n[   20.550831] Batbook cardwired[817]: [INFO ] org_kde_powerdevil[2203] tried to access GPU 1 (blocked by cardwire)\n[   20.870530] Batbook cardwired[817]: [INFO ] plasmashell[2071] tried to access GPU 1 (blocked by cardwire)\n[   21.892470] Batbook cardwired[817]: [INFO ] rog-control-center[2446] tried to access GPU 1 (blocked by cardwire)\n[   22.135223] Batbook cardwired[817]: [INFO ] bwrap[2436] tried to access GPU 1 (blocked by cardwire)\n[   23.076368] Batbook cardwired[817]: [INFO ] NVIDIA GeForce RTX 4060 Laptop GPU: Power state changed: D3Cold\n[   25.199024] Batbook cardwired[817]: [INFO ] easyeffects[2606] tried to access GPU 1 (blocked by cardwire)\n[   28.553777] Batbook cardwired[817]: [INFO ] python[2274] tried to access GPU 1 (blocked by cardwire)\n",
+        "applied": true,
+        "fallback": false
+      }
+    },
+    {
+      "seq": 13,
+      "ts": "2026-12-28T19:28:23-03:00",
+      "test": "cardwire.modo_integrated",
+      "status": "PASS",
+      "ok": true,
+      "summary": "modo='Integrated' (rc=0); esperado Integrated",
+      "data": {
+        "get": {
+          "rc": 0,
+          "out": "Current Mode: Integrated\nAvailable Mode: integrated, hybrid, smart",
+          "err": "",
+          "parsed": {
+            "mode": "Integrated",
+            "mode_lower": "integrated",
+            "available": "integrated, hybrid, smart"
+          }
+        },
+        "list_raw": "{\n  \"0\": {\n    \"id\": 0,\n    \"name\": \"Intel\",\n    \"pci\": \"0000:00:02.0\",\n    \"render\": 128,\n    \"card\": 1,\n    \"default\": true,\n    \"discrete\": false,\n    \"virtual_gpu\": false,\n    \"available\": true,\n    \"vendor\": \"Intel\",\n    \"driver\": \"i915\",\n    \"blocked\": false,\n    \"launchable\": true,\n    \"nvidia\": false,\n    \"nvidia_minor\": \"none\"\n  },\n  \"1\": {\n    \"id\": 1,\n    \"name\": \"NVIDIA GeForce RTX 4060 Laptop GPU\",\n    \"pci\": \"0000:01:00.0\",\n    \"render\": 129,\n    \"card\": 0,\n    \"default\": false,\n    \"discrete\": true,\n    \"virtual_gpu\": false,\n    \"available\": true,\n    \"vendor\": \"Nvidia\",\n    \"driver\": \"nvidia\",\n    \"blocked\": true,\n    \"launchable\": false,\n    \"nvidia\": true,\n    \"nvidia_minor\": \"0\"\n  }\n}\n"
+      }
+    },
+    {
+      "seq": 14,
+      "ts": "2026-12-28T19:28:23-03:00",
+      "test": "cardwire.config_segura",
+      "status": "PASS",
+      "ok": true,
+      "summary": "experimental-nvidia-block='ExperimentalNvidiaBlock: true' battery-auto-switch='BatteryAutoSwitch: false'",
+      "data": {
+        "configs": {
+          "config_experimental-nvidia-block": {
+            "rc": 0,
+            "out": "ExperimentalNvidiaBlock: true",
+            "err": ""
+          },
+          "config_battery-auto-switch": {
+            "rc": 0,
+            "out": "BatteryAutoSwitch: false",
+            "err": ""
+          }
+        }
+      }
+    },
+    {
+      "seq": 15,
+      "ts": "2026-12-28T19:28:23-03:00",
+      "test": "cardwire.dgpu_bloqueada",
+      "status": "PASS",
+      "ok": true,
+      "summary": "dGPU id=1 pci=0000:01:00.0 blocked=True discrete=True card=0 render=129",
+      "data": {
+        "dgpu": {
+          "id": 1,
+          "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+          "pci": "0000:01:00.0",
+          "render": 129,
+          "card": 0,
+          "default": false,
+          "discrete": true,
+          "virtual_gpu": false,
+          "available": true,
+          "vendor": "Nvidia",
+          "driver": "nvidia",
+          "blocked": true,
+          "launchable": false,
+          "nvidia": true,
+          "nvidia_minor": "0"
+        },
+        "gpus": [
+          {
+            "id": 0,
+            "name": "Intel",
+            "pci": "0000:00:02.0",
+            "render": 128,
+            "card": 1,
+            "default": true,
+            "discrete": false,
+            "virtual_gpu": false,
+            "available": true,
+            "vendor": "Intel",
+            "driver": "i915",
+            "blocked": false,
+            "launchable": true,
+            "nvidia": false,
+            "nvidia_minor": "none"
+          },
+          {
+            "id": 1,
+            "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+            "pci": "0000:01:00.0",
+            "render": 129,
+            "card": 0,
+            "default": false,
+            "discrete": true,
+            "virtual_gpu": false,
+            "available": true,
+            "vendor": "Nvidia",
+            "driver": "nvidia",
+            "blocked": true,
+            "launchable": false,
+            "nvidia": true,
+            "nvidia_minor": "0"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 16,
+      "ts": "2026-12-28T19:28:23-03:00",
+      "test": "cardwire.acesso_negado",
+      "status": "PASS",
+      "ok": true,
+      "summary": "processo do usuário: nvidia_smi_rc=9 /dev/nvidiactl=err:2:No such file or directory /dev/nvidia0=err:2:No such file or directory /dev/dri/card0=err:2:No such file or directory /dev/dri/renderD129=err:2:No such file or directory abertos=[]",
+      "data": {
+        "paths": [
+          "/dev/nvidiactl",
+          "/dev/nvidia0",
+          "/dev/dri/card0",
+          "/dev/dri/renderD129"
+        ],
+        "/dev/nvidiactl": "err:2:No such file or directory",
+        "/dev/nvidia0": "err:2:No such file or directory",
+        "/dev/dri/card0": "err:2:No such file or directory",
+        "/dev/dri/renderD129": "err:2:No such file or directory",
+        "nvidia_smi_rc": 9,
+        "nvidia_smi_out": "NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver. Make sure that the latest NVIDIA driver is installed and running.",
+        "opened": [],
+        "access_allowed": false,
+        "access_blocked": true
+      }
+    },
+    {
+      "seq": 17,
+      "ts": "2026-12-28T19:28:23-03:00",
+      "test": "cardwire.nvidia_powerd_parado",
+      "status": "PASS",
+      "ok": true,
+      "summary": "nvidia-powerd estado='inactive' (Integrated deve manter parado)",
+      "data": {
+        "state": "inactive"
+      }
+    },
+    {
+      "seq": 18,
+      "ts": "2026-12-28T19:28:23-03:00",
+      "test": "session.kwin_no_igpu",
+      "status": "PASS",
+      "ok": true,
+      "summary": "KWin pid=2060 renderer='Intel / Mesa Intel(R) Graphics (RPL-P)' outputs=['eDP-1']",
+      "data": {
+        "session": {
+          "ts": "2026-12-28T19:28:23-03:00",
+          "kwin_pids": [
+            2060
+          ],
+          "kwin_pid": 2060,
+          "panel": "igpu",
+          "edp": {
+            "card1-eDP-1": "connected"
+          },
+          "brightness": {
+            "name": "nvidia_wmi_ec_backlight",
+            "cur": 11,
+            "max": 100,
+            "pct": 11.0
+          },
+          "kwin_support": {
+            "rc": 0,
+            "ok": true,
+            "vendor": "Intel",
+            "renderer": "Mesa Intel(R) Graphics (RPL-P)",
+            "outputs": [
+              "eDP-1"
+            ]
+          },
+          "kscreen": {
+            "ok": true,
+            "outputs": [
+              {
+                "name": "eDP-1",
+                "connected": true,
+                "enabled": true,
+                "currentModeId": "1"
+              }
+            ],
+            "active": [
+              {
+                "name": "eDP-1",
+                "connected": true,
+                "enabled": true,
+                "currentModeId": "1"
+              }
+            ],
+            "rc": 0
+          }
+        }
+      }
+    },
+    {
+      "seq": 19,
+      "ts": "2026-12-28T19:28:24-03:00",
+      "test": "session.saida_habilitada",
+      "status": "PASS",
+      "ok": true,
+      "summary": "painel=igpu edp={'card1-eDP-1': 'connected'} igpu_conectado=True kscreen_ativos=['eDP-1'] connected=[{'name': 'eDP-1', 'connected': True, 'enabled': True, 'currentModeId': '1'}]",
+      "data": {
+        "panel": "igpu",
+        "edp": {
+          "card1-eDP-1": "connected"
+        },
+        "kscreen": {
+          "ok": true,
+          "outputs": [
+            {
+              "name": "eDP-1",
+              "connected": true,
+              "enabled": true,
+              "currentModeId": "1"
+            }
+          ],
+          "active": [
+            {
+              "name": "eDP-1",
+              "connected": true,
+              "enabled": true,
+              "currentModeId": "1"
+            }
+          ],
+          "rc": 0
+        }
+      }
+    },
+    {
+      "seq": 20,
+      "ts": "2026-12-28T19:28:24-03:00",
+      "test": "session.sem_erros_de_saida",
+      "status": "PASS",
+      "ok": true,
+      "summary": "KWin pid=2060 linhas=6 erros=0; erros de saída no usuário=0",
+      "data": {
+        "kwin_pid": 2060,
+        "kwin_lines": 6,
+        "kwin_errors": [],
+        "uid_lines": 1262,
+        "uid_no_outputs": [],
+        "ok": true
+      }
+    },
+    {
+      "seq": 21,
+      "ts": "2026-12-28T19:28:24-03:00",
+      "test": "session.brilho_ok",
+      "status": "PASS",
+      "ok": true,
+      "summary": "brilho=11.0% (11/100)",
+      "data": {
+        "name": "nvidia_wmi_ec_backlight",
+        "cur": 11,
+        "max": 100,
+        "pct": 11.0
+      }
+    },
+    {
+      "seq": 22,
+      "ts": "2026-12-28T19:28:24-03:00",
+      "test": "kernel.sem_anomalias_criticas",
+      "status": "PASS",
+      "ok": true,
+      "summary": "dmesg desde o boot: críticas=0 Xid=0 avisos=0 benignas=7",
+      "data": {
+        "critical": [],
+        "warnings": [],
+        "xid_count": 0,
+        "benign_count": 7
+      }
+    },
+    {
+      "seq": 23,
+      "ts": "2026-12-28T19:28:24-03:00",
+      "test": "cardwire.d3cold_boot",
+      "status": "PASS",
+      "ok": true,
+      "summary": "D3cold=True em 0.0s; estado_final=D3cold; amostras=[{'t': 0.0, 'power_state': 'D3cold', 'rc': 0, 'error': ''}]; lsof_seguradores=['cardwired']",
+      "data": {
+        "d3": {
+          "reached": true,
+          "seconds": 0.0,
+          "samples": [
+            {
+              "t": 0.0,
+              "power_state": "D3cold",
+              "rc": 0,
+              "error": ""
+            }
+          ],
+          "final": {
+            "power_state": "D3cold"
+          }
+        },
+        "lsof": {
+          "rc": 0,
+          "raw": "/dev/nvidiactl: [\"cardwired\"]\n  /dev/dri/renderD129: [\"cardwired\"]\n  /dev/dri/card0: []\n  /dev/nvidia0: [\"cardwired\"]",
+          "err": "",
+          "map": {
+            "/dev/nvidiactl": [
+              "cardwired"
+            ],
+            "/dev/dri/renderD129": [
+              "cardwired"
+            ],
+            "/dev/dri/card0": [],
+            "/dev/nvidia0": [
+              "cardwired"
+            ]
+          },
+          "holders": [
+            "cardwired"
+          ]
+        }
+      }
+    },
+    {
+      "seq": 24,
+      "ts": "2026-12-28T19:28:24-03:00",
+      "test": "cardwire.sem_seguradores_da_sessao",
+      "status": "PASS",
+      "ok": true,
+      "summary": "processos da sessão com dGPU aberta: nenhum; todos os seguradores=['cardwired']",
+      "data": {
+        "session_holders": [],
+        "holders": [
+          "cardwired"
+        ],
+        "raw": "/dev/nvidiactl: [\"cardwired\"]\n  /dev/dri/renderD129: [\"cardwired\"]\n  /dev/dri/card0: []\n  /dev/nvidia0: [\"cardwired\"]"
+      }
+    },
+    {
+      "seq": 25,
+      "ts": "2026-12-28T19:28:24-03:00",
+      "test": "session.estavel_apos_testes",
+      "status": "PASS",
+      "ok": true,
+      "summary": "kwin=2060 (inicial 2060) painel=igpu kscreen_ok=True erros_saida=0",
+      "data": {
+        "inicial": {
+          "ts": "2026-12-28T19:28:23-03:00",
+          "kwin_pids": [
+            2060
+          ],
+          "kwin_pid": 2060,
+          "panel": "igpu",
+          "edp": {
+            "card1-eDP-1": "connected"
+          },
+          "brightness": {
+            "name": "nvidia_wmi_ec_backlight",
+            "cur": 11,
+            "max": 100,
+            "pct": 11.0
+          },
+          "kwin_support": {
+            "rc": 0,
+            "ok": true,
+            "vendor": "Intel",
+            "renderer": "Mesa Intel(R) Graphics (RPL-P)",
+            "outputs": [
+              "eDP-1"
+            ]
+          },
+          "kscreen": {
+            "ok": true,
+            "outputs": [
+              {
+                "name": "eDP-1",
+                "connected": true,
+                "enabled": true,
+                "currentModeId": "1"
+              }
+            ],
+            "active": [
+              {
+                "name": "eDP-1",
+                "connected": true,
+                "enabled": true,
+                "currentModeId": "1"
+              }
+            ],
+            "rc": 0
+          }
+        },
+        "final": {
+          "ts": "2026-12-28T19:28:24-03:00",
+          "kwin_pids": [
+            2060
+          ],
+          "kwin_pid": 2060,
+          "panel": "igpu",
+          "edp": {
+            "card1-eDP-1": "connected"
+          },
+          "brightness": {
+            "name": "nvidia_wmi_ec_backlight",
+            "cur": 11,
+            "max": 100,
+            "pct": 11.0
+          },
+          "kwin_support": {
+            "rc": 0,
+            "ok": true,
+            "vendor": "Intel",
+            "renderer": "Mesa Intel(R) Graphics (RPL-P)",
+            "outputs": [
+              "eDP-1"
+            ]
+          },
+          "kscreen": {
+            "ok": true,
+            "outputs": [
+              {
+                "name": "eDP-1",
+                "connected": true,
+                "enabled": true,
+                "currentModeId": "1"
+              }
+            ],
+            "active": [
+              {
+                "name": "eDP-1",
+                "connected": true,
+                "enabled": true,
+                "currentModeId": "1"
+              }
+            ],
+            "rc": 0
+          }
+        },
+        "journal_final": {
+          "kwin_pid": 2060,
+          "kwin_lines": 6,
+          "kwin_errors": [],
+          "uid_lines": 1262,
+          "uid_no_outputs": [],
+          "ok": true
+        }
+      }
+    },
+    {
+      "seq": 26,
+      "ts": "2026-12-28T19:28:28-03:00",
+      "test": "baseline.atributos_iniciais",
+      "status": "PASS",
+      "ok": true,
+      "summary": "nv_temp_target=87; nv_dynamic_boost=0; ppt_pl1_spl=45; ppt_pl2_sppt=60; panel_overdrive=1",
+      "data": {
+        "attrs": {
+          "nv_temp_target": {
+            "value": "87",
+            "min_value": "75",
+            "max_value": "87",
+            "default_value": "87",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "nv_dynamic_boost": {
+            "value": "0",
+            "min_value": "0",
+            "max_value": "0",
+            "default_value": "0",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "ppt_pl1_spl": {
+            "value": "45",
+            "min_value": "25",
+            "max_value": "45",
+            "default_value": "45",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "ppt_pl2_sppt": {
+            "value": "60",
+            "min_value": "35",
+            "max_value": "60",
+            "default_value": "60",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "panel_overdrive": {
+            "value": "1",
+            "possible_values": "0;1",
+            "type": "enumeration"
+          }
+        },
+        "platform_profile": "quiet",
+        "asusd_ron": {
+          "path": "/etc/asusd/asusd.ron",
+          "sha256_len": 1581,
+          "dc_quiet_enabled": true
+        }
+      }
+    },
+    {
+      "seq": 27,
+      "ts": "2026-12-28T19:28:56-03:00",
+      "test": "baseline.perfil_trabalho_balanced",
+      "status": "PASS",
+      "ok": true,
+      "summary": "platform_profile='balanced'; ação={'ok': True, 'skipped': None, 'before': 'quiet', 'after': 'balanced', 'steps': [{'cmd': ['asusctl', 'profile', 'set', 'balanced'], 'rc': 0, 'stdout': '', 'stderr': ''}]}; D3cold estável=True",
+      "data": {
+        "ok": true,
+        "profile": {
+          "ok": true,
+          "skipped": null,
+          "before": "quiet",
+          "after": "balanced",
+          "steps": [
+            {
+              "cmd": [
+                "asusctl",
+                "profile",
+                "set",
+                "balanced"
+              ],
+              "rc": 0,
+              "stdout": "",
+              "stderr": ""
+            }
+          ]
+        },
+        "attr_writes": {},
+        "attrs": {
+          "nv_temp_target": {
+            "value": "87",
+            "min_value": "75",
+            "max_value": "87",
+            "default_value": "87",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "nv_dynamic_boost": {
+            "value": "0",
+            "min_value": "0",
+            "max_value": "0",
+            "default_value": "0",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "ppt_pl1_spl": {
+            "value": "45",
+            "min_value": "25",
+            "max_value": "45",
+            "default_value": "45",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "ppt_pl2_sppt": {
+            "value": "60",
+            "min_value": "35",
+            "max_value": "60",
+            "default_value": "60",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "panel_overdrive": {
+            "value": "1",
+            "possible_values": "0;1",
+            "type": "enumeration"
+          }
+        },
+        "d3": {
+          "stable": true,
+          "reached": true,
+          "seconds": 26.1,
+          "samples": [
+            {
+              "t": 0.0,
+              "power_state": "D3cold"
+            },
+            {
+              "t": 2.0,
+              "power_state": "D0"
+            },
+            {
+              "t": 22.1,
+              "power_state": "D3cold"
+            }
+          ],
+          "final": {
+            "power_state": "D3cold"
+          },
+          "transient_not_d3cold": true
+        }
+      }
+    },
+    {
+      "seq": 28,
+      "ts": "2026-12-28T19:29:08-03:00",
+      "test": "probe.baseline_sem_acao",
+      "status": "PASS",
+      "ok": true,
+      "summary": "acordou=False (1º fora D3cold=Nones; retorno D3cold estável=False em Nones; fora D3cold total=0s; NVRM asserts=0; ação=0.0s)",
+      "data": {
+        "probe": {
+          "label": "baseline_sem_acao",
+          "note": "controle: D3cold deve permanecer estável sem ação",
+          "pre_state": "D3cold",
+          "action": {
+            "noop": true
+          },
+          "action_elapsed_s": 0.0,
+          "window_s": 8.0,
+          "return_timeout_s": 35.0,
+          "wall_s": 8.01,
+          "woke": false,
+          "first_non_d3cold_t": null,
+          "returned_d3cold": false,
+          "first_return_t": null,
+          "non_d3cold_intervals": [],
+          "non_d3cold_total_s": 0,
+          "transitions": [],
+          "samples": [
+            {
+              "t": 0.0,
+              "power_state": "D3cold",
+              "phase": "pre"
+            }
+          ],
+          "final_state": "D3cold",
+          "read_errors": 0,
+          "measurement_ok": true,
+          "dmesg_nvrm_assert_count": 0,
+          "dmesg_nvrm_asserts": [],
+          "dmesg_new_lines_count": 0,
+          "asusd_events": [
+            "-- No entries --"
+          ]
+        }
+      }
+    },
+    {
+      "seq": 29,
+      "ts": "2026-12-28T19:29:20-03:00",
+      "test": "probe.cardwire_helper_early_return",
+      "status": "PASS",
+      "ok": true,
+      "summary": "acordou=False (1º fora D3cold=Nones; retorno D3cold estável=False em Nones; fora D3cold total=0s; NVRM asserts=0; ação=0.08s skipped='already_in_mode' action_ok=True)",
+      "data": {
+        "probe": {
+          "label": "cardwire_helper_integrated",
+          "note": "helper deve retornar skipped=already_in_mode sem tocar no cardwire",
+          "pre_state": "D3cold",
+          "action": {
+            "cmd": [
+              "/home/turie/Documentos/asus-tuf-armoury/daemon/target/release/asustuf-helper",
+              "--root",
+              "/home/turie/Documentos/asus-tuf-armoury",
+              "cardwire",
+              "set",
+              "integrated"
+            ],
+            "rc": 0,
+            "stdout": "{\n  \"dgpu_lsof\": {\n    \"id\": 1,\n    \"rc\": 0,\n    \"stderr\": \"\",\n    \"stdout\": \"/dev/dri/card0: []\\n  /dev/dri/renderD129: [\\\"cardwired\\\"]\\n  /dev/nvidiactl: [\\\"cardwired\\\"]\\n  /dev/nvidia0: [\\\"cardwired\\\"]\"\n  },\n  \"ok\": true,\n  \"panel_mux\": \"igpu\",\n  \"rc\": 0,\n  \"requested\": \"integrated\",\n  \"skipped\": \"already_in_mode\",\n  \"state\": {\n    \"available\": true,\n    \"available_modes\": \"integrated, hybrid, smart\",\n    \"battery_auto_switch\": \"BatteryAutoSwitch: false\",\n    \"gpus\": {\n      \"0\": {\n        \"available\": true,\n        \"blocked\": false,\n        \"card\": 1,\n        \"default\": true,\n        \"discrete\": false,\n        \"driver\": \"i915\",\n        \"id\": 0,\n        \"launchable\": true,\n        \"name\": \"Intel\",\n        \"nvidia\": false,\n        \"nvidia_minor\": \"none\",\n        \"pci\": \"0000:00:02.0\",\n        \"render\": 128,\n        \"vendor\": \"Intel\",\n        \"virtual_gpu\": false\n      },\n      \"1\": {\n        \"available\": true,\n        \"blocked\": true,\n        \"card\": 0,\n        \"default\": false,\n        \"discrete\": true,\n        \"driver\": \"nvidia\",\n        \"id\": 1,\n        \"launchable\": false,\n        \"name\": \"NVIDIA GeForce RTX 4060 Laptop GPU\",\n        \"nvidia\": true,\n        \"nvidia_minor\": \"0\",\n        \"pci\": \"0000:01:00.0\",\n        \"render\": 129,\n        \"vendor\": \"Nvidia\",\n        \"virtual_gpu\": false\n      }\n    },\n    \"mode\": \"Integrated\",\n    \"nvidia_block_config\": \"ExperimentalNvidiaBlock: true\",\n    \"nvidia_power\": {\n      \"card\": \"card0\",\n      \"driver_version\": \"620.85.02\",\n      \"pci\": \"0000:01:00.0\",\n      \"power_state\": null,\n      \"runtime_control\": null,\n      \"runtime_d3_status\": \"Enabled (fine-grained)\",\n      \"runtime_status\": null\n    },\n    \"service\": \"active\"\n  }\n}",
+            "stderr": "",
+            "json": {
+              "dgpu_lsof": {
+                "id": 1,
+                "rc": 0,
+                "stderr": "",
+                "stdout": "/dev/dri/card0: []\n  /dev/dri/renderD129: [\"cardwired\"]\n  /dev/nvidiactl: [\"cardwired\"]\n  /dev/nvidia0: [\"cardwired\"]"
+              },
+              "ok": true,
+              "panel_mux": "igpu",
+              "rc": 0,
+              "requested": "integrated",
+              "skipped": "already_in_mode",
+              "state": {
+                "available": true,
+                "available_modes": "integrated, hybrid, smart",
+                "battery_auto_switch": "BatteryAutoSwitch: false",
+                "gpus": {
+                  "0": {
+                    "available": true,
+                    "blocked": false,
+                    "card": 1,
+                    "default": true,
+                    "discrete": false,
+                    "driver": "i915",
+                    "id": 0,
+                    "launchable": true,
+                    "name": "Intel",
+                    "nvidia": false,
+                    "nvidia_minor": "none",
+                    "pci": "0000:00:02.0",
+                    "render": 128,
+                    "vendor": "Intel",
+                    "virtual_gpu": false
+                  },
+                  "1": {
+                    "available": true,
+                    "blocked": true,
+                    "card": 0,
+                    "default": false,
+                    "discrete": true,
+                    "driver": "nvidia",
+                    "id": 1,
+                    "launchable": false,
+                    "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+                    "nvidia": true,
+                    "nvidia_minor": "0",
+                    "pci": "0000:01:00.0",
+                    "render": 129,
+                    "vendor": "Nvidia",
+                    "virtual_gpu": false
+                  }
+                },
+                "mode": "Integrated",
+                "nvidia_block_config": "ExperimentalNvidiaBlock: true",
+                "nvidia_power": {
+                  "card": "card0",
+                  "driver_version": "620.85.02",
+                  "pci": "0000:01:00.0",
+                  "power_state": null,
+                  "runtime_control": null,
+                  "runtime_d3_status": "Enabled (fine-grained)",
+                  "runtime_status": null
+                },
+                "service": "active"
+              }
+            }
+          },
+          "action_elapsed_s": 0.08,
+          "window_s": 12.0,
+          "return_timeout_s": 35.0,
+          "wall_s": 12.13,
+          "woke": false,
+          "first_non_d3cold_t": null,
+          "returned_d3cold": false,
+          "first_return_t": null,
+          "non_d3cold_intervals": [],
+          "non_d3cold_total_s": 0,
+          "transitions": [],
+          "samples": [
+            {
+              "t": 0.0,
+              "power_state": "D3cold",
+              "phase": "pre"
+            }
+          ],
+          "final_state": "D3cold",
+          "read_errors": 0,
+          "measurement_ok": true,
+          "dmesg_nvrm_assert_count": 0,
+          "dmesg_nvrm_asserts": [],
+          "dmesg_new_lines_count": 0,
+          "asusd_events": [
+            "-- No entries --"
+          ]
+        }
+      }
+    },
+    {
+      "seq": 30,
+      "ts": "2026-12-28T19:29:36-03:00",
+      "test": "diagnostico.cardwire_set_direto",
+      "status": "PASS",
+      "ok": true,
+      "summary": "acordou=False (1º fora D3cold=Nones; retorno D3cold estável=False em Nones; fora D3cold total=0s; NVRM asserts=0; ação=0.01s)",
+      "data": {
+        "probe": {
+          "label": "cardwire_set_integrated_direto",
+          "note": "diagnóstico: cardwire set direto (sem early-return) sobre D3cold",
+          "pre_state": "D3cold",
+          "action": {
+            "cmd": [
+              "cardwire",
+              "set",
+              "integrated"
+            ],
+            "rc": 0,
+            "stdout": "Mode has been set to Integrated",
+            "stderr": ""
+          },
+          "action_elapsed_s": 0.01,
+          "window_s": 12.0,
+          "return_timeout_s": 35.0,
+          "wall_s": 12.08,
+          "woke": false,
+          "first_non_d3cold_t": null,
+          "returned_d3cold": false,
+          "first_return_t": null,
+          "non_d3cold_intervals": [],
+          "non_d3cold_total_s": 0,
+          "transitions": [],
+          "samples": [
+            {
+              "t": 0.0,
+              "power_state": "D3cold",
+              "phase": "pre"
+            }
+          ],
+          "final_state": "D3cold",
+          "read_errors": 0,
+          "measurement_ok": true,
+          "dmesg_nvrm_assert_count": 0,
+          "dmesg_nvrm_asserts": [],
+          "dmesg_new_lines_count": 1,
+          "asusd_events": [
+            "-- No entries --"
+          ]
+        }
+      }
+    },
+    {
+      "seq": 31,
+      "ts": "2026-12-28T19:30:12-03:00",
+      "test": "probe.perfil_quiet_original",
+      "status": "PASS",
+      "ok": true,
+      "summary": "acordou=True (1º fora D3cold=1.14s; retorno D3cold estável=True em 23.07s; fora D3cold total=21.93s; NVRM asserts=2; ação=0.11s)",
+      "data": {
+        "probe": {
+          "label": "perfil_quiet_original",
+          "note": "asusd.ron original: asusctl profile set Quiet a partir de balanced",
+          "pre_state": "D3cold",
+          "action": {
+            "cmd": [
+              "asusctl",
+              "profile",
+              "set",
+              "Quiet"
+            ],
+            "rc": 0,
+            "stdout": "",
+            "stderr": ""
+          },
+          "action_elapsed_s": 0.11,
+          "window_s": 12.0,
+          "return_timeout_s": 35.0,
+          "wall_s": 27.19,
+          "woke": true,
+          "first_non_d3cold_t": 1.14,
+          "returned_d3cold": true,
+          "first_return_t": 23.07,
+          "non_d3cold_intervals": [
+            {
+              "start": 1.14,
+              "duration": 21.93,
+              "state": "fora_d3cold"
+            }
+          ],
+          "non_d3cold_total_s": 21.93,
+          "transitions": [
+            {
+              "t": 1.14,
+              "from": "D3cold",
+              "to": "D0"
+            },
+            {
+              "t": 22.81,
+              "from": "D0",
+              "to": "D3hot"
+            },
+            {
+              "t": 23.07,
+              "from": "D3hot",
+              "to": "D3cold"
+            }
+          ],
+          "samples": [
+            {
+              "t": 0.0,
+              "power_state": "D3cold",
+              "phase": "pre"
+            },
+            {
+              "t": 1.14,
+              "power_state": "D0"
+            },
+            {
+              "t": 22.81,
+              "power_state": "D3hot"
+            },
+            {
+              "t": 23.07,
+              "power_state": "D3cold"
+            }
+          ],
+          "final_state": "D3cold",
+          "read_errors": 0,
+          "measurement_ok": true,
+          "dmesg_nvrm_assert_count": 2,
+          "dmesg_nvrm_asserts": [
+            "[  141.583285] NVRM: nvAssertOkFailedNoLog: Assertion failed: Invalid data passed [NV_ERR_INVALID_DATA] (0x00000025) returned from PlatformRequestHandler failed to get platform power mode from SBIOS @ platform_request_handler_ctrl.c:2118",
+            "[  141.583297] NVRM: nvAssertOkFailedNoLog: Assertion failed: Invalid data passed [NV_ERR_INVALID_DATA] (0x00000025) returned from PshareStatus @ platform_request_handler_ctrl.c:1505"
+          ],
+          "dmesg_new_lines_count": 2,
+          "asusd_events": [
+            "[  139.211630] Batbook asusd[1038]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state",
+            "[  139.212136] Batbook asusd[1038]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state",
+            "[  139.212669] Batbook asusd[1038]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state",
+            "[  139.244533] Batbook asusd[1038]: [INFO  asusd::ctrl_platform] ThrottlePolicy setting EPP",
+            "[  139.244533] Batbook asusd[1038]: [DEBUG asusd::ctrl_platform] Available EPP: [Default, Performance, BalancePerformance, BalancePower, Power]",
+            "[  139.244533] Batbook asusd[1038]: [DEBUG asusd::ctrl_platform] Setting Power",
+            "[  139.257705] Batbook asusd[1038]: [DEBUG rog_profiles] write_profile_curve_to_platform: writing profile:(quiet), CurveData { fan: GPU, pwm: [2, 12, 35, 63, 81, 81, 81, 255], temp: [60, 64, 68, 72, 76, 76, 76, 97], enabled: false }",
+            "[  139.262104] Batbook asusd[1038]: [DEBUG rog_profiles] write_profile_curve_to_platform: writing profile:(quiet), CurveData { fan: CPU, pwm: [2, 17, 48, 76, 104, 104, 104, 255], temp: [60, 64, 68, 72, 76, 76, 76, 97], enabled: true }",
+            "[  139.266607] Batbook asusd[1038]: [DEBUG asusd::ctrl_platform] Platform: watch_platform_profile changed",
+            "[  139.266607] Batbook asusd[1038]: [INFO  asusd::ctrl_platform] ThrottlePolicy setting EPP",
+            "[  139.266691] Batbook asusd[1038]: [DEBUG asusd::ctrl_platform] Available EPP: [Default, Performance, BalancePerformance, BalancePower, Power]",
+            "[  139.266691] Batbook asusd[1038]: [DEBUG asusd::ctrl_platform] Setting Power",
+            "[  139.266784] Batbook asusd[1038]: [WARN  asusd::ctrl_platform] Something modified asusd.ron vi/vim style. Now need to reload inotify watch",
+            "[  139.277645] Batbook asusd[1038]: [DEBUG rog_profiles] write_profile_curve_to_platform: writing profile:(quiet), CurveData { fan: GPU, pwm: [2, 12, 35, 63, 81, 81, 81, 255], temp: [60, 64, 68, 72, 76, 76, 76, 97], enabled: false }",
+            "[  139.281785] Batbook asusd[1038]: [DEBUG rog_profiles] write_profile_curve_to_platform: writing profile:(quiet), CurveData { fan: CPU, pwm: [2, 17, 48, 76, 104, 104, 104, 255], temp: [60, 64, 68, 72, 76, 76, 76, 97], enabled: true }",
+            "[  139.286772] Batbook asusd[1038]: [WARN  asusd::asus_armoury] Failed to set PPT nv_dynamic_boost: falling back to default/current value.",
+            "[  139.287594] Batbook asusd[1038]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state",
+            "[  139.288896] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] nv_temp_target changed",
+            "[  139.288896] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] nv_temp_target changed",
+            "[  139.289087] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] nv_temp_target changed",
+            "[  139.289255] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] nv_temp_target changed",
+            "[  139.294082] Batbook asusd[1038]: [INFO  asusd::asus_armoury] Restored armoury setting for panel_overdrive = 1",
+            "[  139.294082] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] panel_overdrive changed",
+            "[  139.294082] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] panel_overdrive changed",
+            "[  139.294215] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] panel_overdrive changed",
+            "[  139.294215] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] panel_overdrive changed",
+            "[  139.302748] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl1_spl changed",
+            "[  139.302748] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl1_spl changed",
+            "[  139.302748] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl1_spl changed",
+            "[  139.302878] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl1_spl changed",
+            "[  139.308585] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl2_sppt changed",
+            "[  139.308585] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl2_sppt changed",
+            "[  139.308696] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl2_sppt changed",
+            "[  139.308796] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl2_sppt changed",
+            "[  139.320321] Batbook asusd[1038]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state"
+          ],
+          "attrs_after_changed": {
+            "nv_temp_target": [
+              "87",
+              "85"
+            ],
+            "ppt_pl1_spl": [
+              "45",
+              "40"
+            ]
+          },
+          "attrs_after_balanced": {
+            "nv_temp_target": {
+              "value": "85",
+              "min_value": "75",
+              "max_value": "87",
+              "default_value": "87",
+              "type": "integer",
+              "scalar_increment": "1"
+            },
+            "nv_dynamic_boost": {
+              "value": "0",
+              "min_value": "0",
+              "max_value": "0",
+              "default_value": "0",
+              "type": "integer",
+              "scalar_increment": "1"
+            },
+            "ppt_pl1_spl": {
+              "value": "40",
+              "min_value": "25",
+              "max_value": "45",
+              "default_value": "45",
+              "type": "integer",
+              "scalar_increment": "1"
+            },
+            "ppt_pl2_sppt": {
+              "value": "60",
+              "min_value": "35",
+              "max_value": "60",
+              "default_value": "60",
+              "type": "integer",
+              "scalar_increment": "1"
+            },
+            "panel_overdrive": {
+              "value": "1",
+              "possible_values": "0;1",
+              "type": "enumeration"
+            }
+          }
+        }
+      }
+    },
+    {
+      "seq": 32,
+      "ts": "2026-12-28T19:31:08-03:00",
+      "test": "probe.platform_profile_direto_asusd_ativo",
+      "status": "PASS",
+      "ok": true,
+      "summary": "acordou=True (1º fora D3cold=1.04s; retorno D3cold estável=True em 22.74s; fora D3cold total=21.71s; NVRM asserts=4; ação=0.0s)",
+      "data": {
+        "probe": {
+          "label": "platform_profile_direto_asusd_ativo",
+          "note": "escrita direta do sysfs platform_profile=quiet com asusd ativo (asusd reage)",
+          "pre_state": "D3cold",
+          "action": {
+            "write": {
+              "ok": true,
+              "written": 6,
+              "value": "quiet"
+            },
+            "value_after": "quiet"
+          },
+          "action_elapsed_s": 0.0,
+          "window_s": 12.0,
+          "return_timeout_s": 35.0,
+          "wall_s": 26.88,
+          "woke": true,
+          "first_non_d3cold_t": 1.04,
+          "returned_d3cold": true,
+          "first_return_t": 22.74,
+          "non_d3cold_intervals": [
+            {
+              "start": 1.04,
+              "duration": 21.71,
+              "state": "fora_d3cold"
+            }
+          ],
+          "non_d3cold_total_s": 21.71,
+          "transitions": [
+            {
+              "t": 1.04,
+              "from": "D3cold",
+              "to": "D0"
+            },
+            {
+              "t": 22.74,
+              "from": "D0",
+              "to": "D3cold"
+            }
+          ],
+          "samples": [
+            {
+              "t": 0.0,
+              "power_state": "D3cold",
+              "phase": "pre"
+            },
+            {
+              "t": 1.04,
+              "power_state": "D0"
+            },
+            {
+              "t": 22.74,
+              "power_state": "D3cold"
+            }
+          ],
+          "final_state": "D3cold",
+          "read_errors": 0,
+          "measurement_ok": true,
+          "dmesg_nvrm_assert_count": 4,
+          "dmesg_nvrm_asserts": [
+            "[  197.726688] NVRM: nvAssertOkFailedNoLog: Assertion failed: Invalid data passed [NV_ERR_INVALID_DATA] (0x00000025) returned from PlatformRequestHandler failed to get platform power mode from SBIOS @ platform_request_handler_ctrl.c:2118",
+            "[  197.726699] NVRM: nvAssertOkFailedNoLog: Assertion failed: Invalid data passed [NV_ERR_INVALID_DATA] (0x00000025) returned from PshareStatus @ platform_request_handler_ctrl.c:1505",
+            "[  197.727567] NVRM: nvAssertOkFailedNoLog: Assertion failed: Invalid data passed [NV_ERR_INVALID_DATA] (0x00000025) returned from PlatformRequestHandler failed to get platform power mode from SBIOS @ platform_request_handler_ctrl.c:2118",
+            "[  197.727574] NVRM: nvAssertOkFailedNoLog: Assertion failed: Invalid data passed [NV_ERR_INVALID_DATA] (0x00000025) returned from PshareStatus @ platform_request_handler_ctrl.c:1505"
+          ],
+          "dmesg_new_lines_count": 5,
+          "asusd_events": [
+            "[  195.426584] Batbook asusd[1038]: [DEBUG asusd::ctrl_platform] Platform: watch_platform_profile changed",
+            "[  195.427073] Batbook asusd[1038]: [INFO  asusd::ctrl_platform] ThrottlePolicy setting EPP",
+            "[  195.427073] Batbook asusd[1038]: [DEBUG asusd::ctrl_platform] Available EPP: [Default, Performance, BalancePerformance, BalancePower, Power]",
+            "[  195.427073] Batbook asusd[1038]: [DEBUG asusd::ctrl_platform] Setting Power",
+            "[  195.441237] Batbook asusd[1038]: [DEBUG rog_profiles] write_profile_curve_to_platform: writing profile:(quiet), CurveData { fan: GPU, pwm: [2, 12, 35, 63, 81, 81, 81, 255], temp: [60, 64, 68, 72, 76, 76, 76, 97], enabled: false }",
+            "[  195.444562] Batbook asusd[1038]: [DEBUG rog_profiles] write_profile_curve_to_platform: writing profile:(quiet), CurveData { fan: CPU, pwm: [2, 17, 48, 76, 104, 104, 104, 255], temp: [60, 64, 68, 72, 76, 76, 76, 97], enabled: true }",
+            "[  195.448526] Batbook asusd[1038]: [WARN  asusd::asus_armoury] Failed to set PPT nv_dynamic_boost: falling back to default/current value.",
+            "[  195.449247] Batbook asusd[1038]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state",
+            "[  195.454275] Batbook asusd[1038]: [INFO  asusd::asus_armoury] Restored armoury setting for panel_overdrive = 1",
+            "[  195.460066] Batbook asusd[1038]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state",
+            "[  195.473670] Batbook asusd[1038]: [DEBUG asusd::ctrl_platform] Platform: watch_platform_profile changed",
+            "[  195.473670] Batbook asusd[1038]: [INFO  asusd::ctrl_platform] ThrottlePolicy setting EPP",
+            "[  195.473775] Batbook asusd[1038]: [DEBUG asusd::ctrl_platform] Available EPP: [Default, Performance, BalancePerformance, BalancePower, Power]",
+            "[  195.473775] Batbook asusd[1038]: [DEBUG asusd::ctrl_platform] Setting Power",
+            "[  195.484211] Batbook asusd[1038]: [DEBUG rog_profiles] write_profile_curve_to_platform: writing profile:(quiet), CurveData { fan: GPU, pwm: [2, 12, 35, 63, 81, 81, 81, 255], temp: [60, 64, 68, 72, 76, 76, 76, 97], enabled: false }",
+            "[  195.488643] Batbook asusd[1038]: [DEBUG rog_profiles] write_profile_curve_to_platform: writing profile:(quiet), CurveData { fan: CPU, pwm: [2, 17, 48, 76, 104, 104, 104, 255], temp: [60, 64, 68, 72, 76, 76, 76, 97], enabled: true }",
+            "[  195.493719] Batbook asusd[1038]: [WARN  asusd::asus_armoury] Failed to set PPT nv_dynamic_boost: falling back to default/current value.",
+            "[  195.494438] Batbook asusd[1038]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state",
+            "[  195.497256] Batbook asusd[1038]: [INFO  asusd::asus_armoury] Restored armoury setting for panel_overdrive = 1",
+            "[  195.502077] Batbook asusd[1038]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state",
+            "[  195.510208] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl2_sppt changed",
+            "[  195.510208] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] panel_overdrive changed",
+            "[  195.510208] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] nv_temp_target changed",
+            "[  195.510208] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] nv_temp_target changed",
+            "[  195.510208] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] panel_overdrive changed",
+            "[  195.510325] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] panel_overdrive changed",
+            "[  195.510325] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] nv_temp_target changed",
+            "[  195.510325] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl1_spl changed",
+            "[  195.510394] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl1_spl changed",
+            "[  195.510413] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl2_sppt changed",
+            "[  195.510599] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl2_sppt changed",
+            "[  195.510599] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl1_spl changed",
+            "[  195.510715] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl2_sppt changed",
+            "[  195.510715] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl1_spl changed",
+            "[  195.510745] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] panel_overdrive changed",
+            "[  195.510874] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] nv_temp_target changed"
+          ]
+        }
+      }
+    },
+    {
+      "seq": 33,
+      "ts": "2026-12-28T19:31:38-03:00",
+      "test": "pre.asusd_parado_para_isolamento",
+      "status": "PASS",
+      "ok": true,
+      "summary": "systemctl stop asusd rc=0 active='inactive'",
+      "data": {
+        "rc": 0,
+        "err": ""
+      }
+    },
+    {
+      "seq": 34,
+      "ts": "2026-12-28T19:32:10-03:00",
+      "test": "probe.platform_profile_direto_asusd_parado",
+      "status": "PASS",
+      "ok": true,
+      "summary": "acordou=True (1º fora D3cold=2.07s; retorno D3cold estável=True em 24.05s; fora D3cold total=21.99s; NVRM asserts=2; ação=0.0s)",
+      "data": {
+        "probe": {
+          "label": "platform_profile_direto_asusd_parado",
+          "note": "escrita direta platform_profile=quiet com asusd parado (sem tuning do asusd)",
+          "pre_state": "D3cold",
+          "action": {
+            "write": {
+              "ok": true,
+              "written": 6,
+              "value": "quiet"
+            },
+            "value_after": "quiet"
+          },
+          "action_elapsed_s": 0.0,
+          "window_s": 12.0,
+          "return_timeout_s": 35.0,
+          "wall_s": 28.2,
+          "woke": true,
+          "first_non_d3cold_t": 2.07,
+          "returned_d3cold": true,
+          "first_return_t": 24.05,
+          "non_d3cold_intervals": [
+            {
+              "start": 2.07,
+              "duration": 21.99,
+              "state": "fora_d3cold"
+            }
+          ],
+          "non_d3cold_total_s": 21.99,
+          "transitions": [
+            {
+              "t": 2.07,
+              "from": "D3cold",
+              "to": "D0"
+            },
+            {
+              "t": 23.8,
+              "from": "D0",
+              "to": "D3hot"
+            },
+            {
+              "t": 24.05,
+              "from": "D3hot",
+              "to": "D3cold"
+            }
+          ],
+          "samples": [
+            {
+              "t": 0.0,
+              "power_state": "D3cold",
+              "phase": "pre"
+            },
+            {
+              "t": 2.07,
+              "power_state": "D0"
+            },
+            {
+              "t": 23.8,
+              "power_state": "D3hot"
+            },
+            {
+              "t": 24.05,
+              "power_state": "D3cold"
+            }
+          ],
+          "final_state": "D3cold",
+          "read_errors": 0,
+          "measurement_ok": true,
+          "dmesg_nvrm_assert_count": 2,
+          "dmesg_nvrm_asserts": [
+            "[  260.109578] NVRM: nvAssertOkFailedNoLog: Assertion failed: Invalid data passed [NV_ERR_INVALID_DATA] (0x00000025) returned from PlatformRequestHandler failed to get platform power mode from SBIOS @ platform_request_handler_ctrl.c:2118",
+            "[  260.109592] NVRM: nvAssertOkFailedNoLog: Assertion failed: Invalid data passed [NV_ERR_INVALID_DATA] (0x00000025) returned from PshareStatus @ platform_request_handler_ctrl.c:1505"
+          ],
+          "dmesg_new_lines_count": 3,
+          "asusd_events": [
+            "-- No entries --"
+          ]
+        }
+      }
+    },
+    {
+      "seq": 35,
+      "ts": "2026-12-28T19:33:10-03:00",
+      "test": "probe.atributo_nv_temp_target",
+      "status": "PASS",
+      "ok": true,
+      "summary": "nv_temp_target: '85'→'87' (após='87'); acordou=True (1º fora D3cold=1.03s; retorno D3cold estável=True em 22.74s; fora D3cold total=21.71s; NVRM asserts=2; ação=0.01s)",
+      "data": {
+        "probe": {
+          "label": "atributo_nv_temp_target",
+          "note": "escrita direta nv_temp_target=87 (era 85) com asusd parado",
+          "pre_state": "D3cold",
+          "action": {
+            "ok": true,
+            "before": "85",
+            "written": "87",
+            "after": "87",
+            "write": {
+              "ok": true,
+              "written": 3,
+              "value": "87"
+            }
+          },
+          "action_elapsed_s": 0.01,
+          "window_s": 12.0,
+          "return_timeout_s": 35.0,
+          "wall_s": 26.9,
+          "woke": true,
+          "first_non_d3cold_t": 1.03,
+          "returned_d3cold": true,
+          "first_return_t": 22.74,
+          "non_d3cold_intervals": [
+            {
+              "start": 1.03,
+              "duration": 21.71,
+              "state": "fora_d3cold"
+            }
+          ],
+          "non_d3cold_total_s": 21.71,
+          "transitions": [
+            {
+              "t": 1.03,
+              "from": "D3cold",
+              "to": "D0"
+            },
+            {
+              "t": 22.74,
+              "from": "D0",
+              "to": "D3cold"
+            }
+          ],
+          "samples": [
+            {
+              "t": 0.0,
+              "power_state": "D3cold",
+              "phase": "pre"
+            },
+            {
+              "t": 1.03,
+              "power_state": "D0"
+            },
+            {
+              "t": 22.74,
+              "power_state": "D3cold"
+            }
+          ],
+          "final_state": "D3cold",
+          "read_errors": 0,
+          "measurement_ok": true,
+          "dmesg_nvrm_assert_count": 2,
+          "dmesg_nvrm_asserts": [
+            "[  319.810825] NVRM: nvAssertOkFailedNoLog: Assertion failed: Invalid data passed [NV_ERR_INVALID_DATA] (0x00000025) returned from PlatformRequestHandler failed to get platform power mode from SBIOS @ platform_request_handler_ctrl.c:2118",
+            "[  319.810840] NVRM: nvAssertOkFailedNoLog: Assertion failed: Invalid data passed [NV_ERR_INVALID_DATA] (0x00000025) returned from PshareStatus @ platform_request_handler_ctrl.c:1505"
+          ],
+          "dmesg_new_lines_count": 3,
+          "asusd_events": [
+            "-- No entries --"
+          ],
+          "attr_name": "nv_temp_target",
+          "attr_before": "85",
+          "attr_alt": "87",
+          "attr_after_write": "87"
+        }
+      }
+    },
+    {
+      "seq": 36,
+      "ts": "2026-12-28T19:33:54-03:00",
+      "test": "probe.atributo_nv_dynamic_boost",
+      "status": "PASS",
+      "ok": true,
+      "summary": "nv_dynamic_boost: '0'→'0' (após='0'); acordou=False (1º fora D3cold=Nones; retorno D3cold estável=False em Nones; fora D3cold total=0s; NVRM asserts=0; ação=0.0s)",
+      "data": {
+        "probe": {
+          "label": "atributo_nv_dynamic_boost",
+          "note": "escrita direta nv_dynamic_boost=0 (era 0) com asusd parado",
+          "pre_state": "D3cold",
+          "action": {
+            "ok": false,
+            "before": "0",
+            "written": "0",
+            "after": "0",
+            "write": {
+              "ok": false,
+              "errno": 22,
+              "error": "Invalid argument",
+              "value": "0"
+            }
+          },
+          "action_elapsed_s": 0.0,
+          "window_s": 12.0,
+          "return_timeout_s": 35.0,
+          "wall_s": 12.16,
+          "woke": false,
+          "first_non_d3cold_t": null,
+          "returned_d3cold": false,
+          "first_return_t": null,
+          "non_d3cold_intervals": [],
+          "non_d3cold_total_s": 0,
+          "transitions": [],
+          "samples": [
+            {
+              "t": 0.0,
+              "power_state": "D3cold",
+              "phase": "pre"
+            }
+          ],
+          "final_state": "D3cold",
+          "read_errors": 0,
+          "measurement_ok": true,
+          "dmesg_nvrm_assert_count": 0,
+          "dmesg_nvrm_asserts": [],
+          "dmesg_new_lines_count": 1,
+          "asusd_events": [
+            "-- No entries --"
+          ],
+          "attr_name": "nv_dynamic_boost",
+          "attr_before": "0",
+          "attr_alt": "0",
+          "attr_after_write": "0"
+        }
+      }
+    },
+    {
+      "seq": 37,
+      "ts": "2026-12-28T19:34:15-03:00",
+      "test": "probe.atributo_ppt_pl1_spl",
+      "status": "PASS",
+      "ok": true,
+      "summary": "ppt_pl1_spl: '40'→'45' (após='40'); acordou=False (1º fora D3cold=Nones; retorno D3cold estável=False em Nones; fora D3cold total=0s; NVRM asserts=0; ação=0.0s)",
+      "data": {
+        "probe": {
+          "label": "atributo_ppt_pl1_spl",
+          "note": "escrita direta ppt_pl1_spl=45 (era 40) com asusd parado",
+          "pre_state": "D3cold",
+          "action": {
+            "ok": false,
+            "before": "40",
+            "written": "45",
+            "after": "40",
+            "write": {
+              "ok": false,
+              "errno": 16,
+              "error": "Device or resource busy",
+              "value": "40"
+            }
+          },
+          "action_elapsed_s": 0.0,
+          "window_s": 12.0,
+          "return_timeout_s": 35.0,
+          "wall_s": 12.16,
+          "woke": false,
+          "first_non_d3cold_t": null,
+          "returned_d3cold": false,
+          "first_return_t": null,
+          "non_d3cold_intervals": [],
+          "non_d3cold_total_s": 0,
+          "transitions": [],
+          "samples": [
+            {
+              "t": 0.0,
+              "power_state": "D3cold",
+              "phase": "pre"
+            }
+          ],
+          "final_state": "D3cold",
+          "read_errors": 0,
+          "measurement_ok": true,
+          "dmesg_nvrm_assert_count": 0,
+          "dmesg_nvrm_asserts": [],
+          "dmesg_new_lines_count": 1,
+          "asusd_events": [
+            "-- No entries --"
+          ],
+          "attr_name": "ppt_pl1_spl",
+          "attr_before": "40",
+          "attr_alt": "45",
+          "attr_after_write": "40"
+        }
+      }
+    },
+    {
+      "seq": 38,
+      "ts": "2026-12-28T19:34:35-03:00",
+      "test": "probe.atributo_ppt_pl2_sppt",
+      "status": "PASS",
+      "ok": true,
+      "summary": "ppt_pl2_sppt: '60'→'35' (após='60'); acordou=False (1º fora D3cold=Nones; retorno D3cold estável=False em Nones; fora D3cold total=0s; NVRM asserts=0; ação=0.0s)",
+      "data": {
+        "probe": {
+          "label": "atributo_ppt_pl2_sppt",
+          "note": "escrita direta ppt_pl2_sppt=35 (era 60) com asusd parado",
+          "pre_state": "D3cold",
+          "action": {
+            "ok": false,
+            "before": "60",
+            "written": "35",
+            "after": "60",
+            "write": {
+              "ok": false,
+              "errno": 16,
+              "error": "Device or resource busy",
+              "value": "60"
+            }
+          },
+          "action_elapsed_s": 0.0,
+          "window_s": 12.0,
+          "return_timeout_s": 35.0,
+          "wall_s": 12.17,
+          "woke": false,
+          "first_non_d3cold_t": null,
+          "returned_d3cold": false,
+          "first_return_t": null,
+          "non_d3cold_intervals": [],
+          "non_d3cold_total_s": 0,
+          "transitions": [],
+          "samples": [
+            {
+              "t": 0.0,
+              "power_state": "D3cold",
+              "phase": "pre"
+            }
+          ],
+          "final_state": "D3cold",
+          "read_errors": 0,
+          "measurement_ok": true,
+          "dmesg_nvrm_assert_count": 0,
+          "dmesg_nvrm_asserts": [],
+          "dmesg_new_lines_count": 0,
+          "asusd_events": [
+            "-- No entries --"
+          ],
+          "attr_name": "ppt_pl2_sppt",
+          "attr_before": "60",
+          "attr_alt": "35",
+          "attr_after_write": "60"
+        }
+      }
+    },
+    {
+      "seq": 39,
+      "ts": "2026-12-28T19:34:55-03:00",
+      "test": "probe.atributo_panel_overdrive",
+      "status": "PASS",
+      "ok": true,
+      "summary": "panel_overdrive: '1'→'0' (após='0'); acordou=False (1º fora D3cold=Nones; retorno D3cold estável=False em Nones; fora D3cold total=0s; NVRM asserts=0; ação=0.01s)",
+      "data": {
+        "probe": {
+          "label": "atributo_panel_overdrive",
+          "note": "escrita direta panel_overdrive=0 (era 1) com asusd parado",
+          "pre_state": "D3cold",
+          "action": {
+            "ok": true,
+            "before": "1",
+            "written": "0",
+            "after": "0",
+            "write": {
+              "ok": true,
+              "written": 2,
+              "value": "0"
+            }
+          },
+          "action_elapsed_s": 0.01,
+          "window_s": 12.0,
+          "return_timeout_s": 35.0,
+          "wall_s": 12.19,
+          "woke": false,
+          "first_non_d3cold_t": null,
+          "returned_d3cold": false,
+          "first_return_t": null,
+          "non_d3cold_intervals": [],
+          "non_d3cold_total_s": 0,
+          "transitions": [],
+          "samples": [
+            {
+              "t": 0.0,
+              "power_state": "D3cold",
+              "phase": "pre"
+            }
+          ],
+          "final_state": "D3cold",
+          "read_errors": 0,
+          "measurement_ok": true,
+          "dmesg_nvrm_assert_count": 0,
+          "dmesg_nvrm_asserts": [],
+          "dmesg_new_lines_count": 0,
+          "asusd_events": [
+            "-- No entries --"
+          ],
+          "attr_name": "panel_overdrive",
+          "attr_before": "1",
+          "attr_alt": "0",
+          "attr_after_write": "0"
+        }
+      }
+    },
+    {
+      "seq": 40,
+      "ts": "2026-12-28T19:35:01-03:00",
+      "test": "pre.asusd_religado",
+      "status": "PASS",
+      "ok": true,
+      "summary": "systemctl start asusd rc=0 active='active'",
+      "data": {
+        "rc": 0,
+        "err": ""
+      }
+    },
+    {
+      "seq": 41,
+      "ts": "2026-12-28T19:35:30-03:00",
+      "test": "analise.isolamento_atributos",
+      "status": "PASS",
+      "ok": true,
+      "summary": "perfil Quiet original acordou=True; atributos que acordam=['nv_temp_target']; platform_profile direto (asusd ativo) acordou=True; platform_profile direto (asusd parado) acordou=True",
+      "data": {
+        "atributos_que_acordam": [
+          "nv_temp_target"
+        ],
+        "perfil_quiet_original": {
+          "label": "perfil_quiet_original",
+          "note": "asusd.ron original: asusctl profile set Quiet a partir de balanced",
+          "pre_state": "D3cold",
+          "action": {
+            "cmd": [
+              "asusctl",
+              "profile",
+              "set",
+              "Quiet"
+            ],
+            "rc": 0,
+            "stdout": "",
+            "stderr": ""
+          },
+          "action_elapsed_s": 0.11,
+          "window_s": 12.0,
+          "return_timeout_s": 35.0,
+          "wall_s": 27.19,
+          "woke": true,
+          "first_non_d3cold_t": 1.14,
+          "returned_d3cold": true,
+          "first_return_t": 23.07,
+          "non_d3cold_intervals": [
+            {
+              "start": 1.14,
+              "duration": 21.93,
+              "state": "fora_d3cold"
+            }
+          ],
+          "non_d3cold_total_s": 21.93,
+          "transitions": [
+            {
+              "t": 1.14,
+              "from": "D3cold",
+              "to": "D0"
+            },
+            {
+              "t": 22.81,
+              "from": "D0",
+              "to": "D3hot"
+            },
+            {
+              "t": 23.07,
+              "from": "D3hot",
+              "to": "D3cold"
+            }
+          ],
+          "samples": [
+            {
+              "t": 0.0,
+              "power_state": "D3cold",
+              "phase": "pre"
+            },
+            {
+              "t": 1.14,
+              "power_state": "D0"
+            },
+            {
+              "t": 22.81,
+              "power_state": "D3hot"
+            },
+            {
+              "t": 23.07,
+              "power_state": "D3cold"
+            }
+          ],
+          "final_state": "D3cold",
+          "read_errors": 0,
+          "measurement_ok": true,
+          "dmesg_nvrm_assert_count": 2,
+          "dmesg_nvrm_asserts": [
+            "[  141.583285] NVRM: nvAssertOkFailedNoLog: Assertion failed: Invalid data passed [NV_ERR_INVALID_DATA] (0x00000025) returned from PlatformRequestHandler failed to get platform power mode from SBIOS @ platform_request_handler_ctrl.c:2118",
+            "[  141.583297] NVRM: nvAssertOkFailedNoLog: Assertion failed: Invalid data passed [NV_ERR_INVALID_DATA] (0x00000025) returned from PshareStatus @ platform_request_handler_ctrl.c:1505"
+          ],
+          "dmesg_new_lines_count": 2,
+          "asusd_events": [
+            "[  139.211630] Batbook asusd[1038]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state",
+            "[  139.212136] Batbook asusd[1038]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state",
+            "[  139.212669] Batbook asusd[1038]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state",
+            "[  139.244533] Batbook asusd[1038]: [INFO  asusd::ctrl_platform] ThrottlePolicy setting EPP",
+            "[  139.244533] Batbook asusd[1038]: [DEBUG asusd::ctrl_platform] Available EPP: [Default, Performance, BalancePerformance, BalancePower, Power]",
+            "[  139.244533] Batbook asusd[1038]: [DEBUG asusd::ctrl_platform] Setting Power",
+            "[  139.257705] Batbook asusd[1038]: [DEBUG rog_profiles] write_profile_curve_to_platform: writing profile:(quiet), CurveData { fan: GPU, pwm: [2, 12, 35, 63, 81, 81, 81, 255], temp: [60, 64, 68, 72, 76, 76, 76, 97], enabled: false }",
+            "[  139.262104] Batbook asusd[1038]: [DEBUG rog_profiles] write_profile_curve_to_platform: writing profile:(quiet), CurveData { fan: CPU, pwm: [2, 17, 48, 76, 104, 104, 104, 255], temp: [60, 64, 68, 72, 76, 76, 76, 97], enabled: true }",
+            "[  139.266607] Batbook asusd[1038]: [DEBUG asusd::ctrl_platform] Platform: watch_platform_profile changed",
+            "[  139.266607] Batbook asusd[1038]: [INFO  asusd::ctrl_platform] ThrottlePolicy setting EPP",
+            "[  139.266691] Batbook asusd[1038]: [DEBUG asusd::ctrl_platform] Available EPP: [Default, Performance, BalancePerformance, BalancePower, Power]",
+            "[  139.266691] Batbook asusd[1038]: [DEBUG asusd::ctrl_platform] Setting Power",
+            "[  139.266784] Batbook asusd[1038]: [WARN  asusd::ctrl_platform] Something modified asusd.ron vi/vim style. Now need to reload inotify watch",
+            "[  139.277645] Batbook asusd[1038]: [DEBUG rog_profiles] write_profile_curve_to_platform: writing profile:(quiet), CurveData { fan: GPU, pwm: [2, 12, 35, 63, 81, 81, 81, 255], temp: [60, 64, 68, 72, 76, 76, 76, 97], enabled: false }",
+            "[  139.281785] Batbook asusd[1038]: [DEBUG rog_profiles] write_profile_curve_to_platform: writing profile:(quiet), CurveData { fan: CPU, pwm: [2, 17, 48, 76, 104, 104, 104, 255], temp: [60, 64, 68, 72, 76, 76, 76, 97], enabled: true }",
+            "[  139.286772] Batbook asusd[1038]: [WARN  asusd::asus_armoury] Failed to set PPT nv_dynamic_boost: falling back to default/current value.",
+            "[  139.287594] Batbook asusd[1038]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state",
+            "[  139.288896] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] nv_temp_target changed",
+            "[  139.288896] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] nv_temp_target changed",
+            "[  139.289087] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] nv_temp_target changed",
+            "[  139.289255] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] nv_temp_target changed",
+            "[  139.294082] Batbook asusd[1038]: [INFO  asusd::asus_armoury] Restored armoury setting for panel_overdrive = 1",
+            "[  139.294082] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] panel_overdrive changed",
+            "[  139.294082] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] panel_overdrive changed",
+            "[  139.294215] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] panel_overdrive changed",
+            "[  139.294215] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] panel_overdrive changed",
+            "[  139.302748] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl1_spl changed",
+            "[  139.302748] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl1_spl changed",
+            "[  139.302748] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl1_spl changed",
+            "[  139.302878] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl1_spl changed",
+            "[  139.308585] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl2_sppt changed",
+            "[  139.308585] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl2_sppt changed",
+            "[  139.308696] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl2_sppt changed",
+            "[  139.308796] Batbook asusd[1038]: [DEBUG asusd::asus_armoury] ppt_pl2_sppt changed",
+            "[  139.320321] Batbook asusd[1038]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state"
+          ],
+          "attrs_after_changed": {
+            "nv_temp_target": [
+              "87",
+              "85"
+            ],
+            "ppt_pl1_spl": [
+              "45",
+              "40"
+            ]
+          },
+          "attrs_after_balanced": {
+            "nv_temp_target": {
+              "value": "85",
+              "min_value": "75",
+              "max_value": "87",
+              "default_value": "87",
+              "type": "integer",
+              "scalar_increment": "1"
+            },
+            "nv_dynamic_boost": {
+              "value": "0",
+              "min_value": "0",
+              "max_value": "0",
+              "default_value": "0",
+              "type": "integer",
+              "scalar_increment": "1"
+            },
+            "ppt_pl1_spl": {
+              "value": "40",
+              "min_value": "25",
+              "max_value": "45",
+              "default_value": "45",
+              "type": "integer",
+              "scalar_increment": "1"
+            },
+            "ppt_pl2_sppt": {
+              "value": "60",
+              "min_value": "35",
+              "max_value": "60",
+              "default_value": "60",
+              "type": "integer",
+              "scalar_increment": "1"
+            },
+            "panel_overdrive": {
+              "value": "1",
+              "possible_values": "0;1",
+              "type": "enumeration"
+            }
+          }
+        },
+        "atributos": {
+          "nv_temp_target": {
+            "label": "atributo_nv_temp_target",
+            "note": "escrita direta nv_temp_target=87 (era 85) com asusd parado",
+            "pre_state": "D3cold",
+            "action": {
+              "ok": true,
+              "before": "85",
+              "written": "87",
+              "after": "87",
+              "write": {
+                "ok": true,
+                "written": 3,
+                "value": "87"
+              }
+            },
+            "action_elapsed_s": 0.01,
+            "window_s": 12.0,
+            "return_timeout_s": 35.0,
+            "wall_s": 26.9,
+            "woke": true,
+            "first_non_d3cold_t": 1.03,
+            "returned_d3cold": true,
+            "first_return_t": 22.74,
+            "non_d3cold_intervals": [
+              {
+                "start": 1.03,
+                "duration": 21.71,
+                "state": "fora_d3cold"
+              }
+            ],
+            "non_d3cold_total_s": 21.71,
+            "transitions": [
+              {
+                "t": 1.03,
+                "from": "D3cold",
+                "to": "D0"
+              },
+              {
+                "t": 22.74,
+                "from": "D0",
+                "to": "D3cold"
+              }
+            ],
+            "samples": [
+              {
+                "t": 0.0,
+                "power_state": "D3cold",
+                "phase": "pre"
+              },
+              {
+                "t": 1.03,
+                "power_state": "D0"
+              },
+              {
+                "t": 22.74,
+                "power_state": "D3cold"
+              }
+            ],
+            "final_state": "D3cold",
+            "read_errors": 0,
+            "measurement_ok": true,
+            "dmesg_nvrm_assert_count": 2,
+            "dmesg_nvrm_asserts": [
+              "[  319.810825] NVRM: nvAssertOkFailedNoLog: Assertion failed: Invalid data passed [NV_ERR_INVALID_DATA] (0x00000025) returned from PlatformRequestHandler failed to get platform power mode from SBIOS @ platform_request_handler_ctrl.c:2118",
+              "[  319.810840] NVRM: nvAssertOkFailedNoLog: Assertion failed: Invalid data passed [NV_ERR_INVALID_DATA] (0x00000025) returned from PshareStatus @ platform_request_handler_ctrl.c:1505"
+            ],
+            "dmesg_new_lines_count": 3,
+            "asusd_events": [
+              "-- No entries --"
+            ],
+            "attr_name": "nv_temp_target",
+            "attr_before": "85",
+            "attr_alt": "87",
+            "attr_after_write": "87"
+          },
+          "nv_dynamic_boost": {
+            "label": "atributo_nv_dynamic_boost",
+            "note": "escrita direta nv_dynamic_boost=0 (era 0) com asusd parado",
+            "pre_state": "D3cold",
+            "action": {
+              "ok": false,
+              "before": "0",
+              "written": "0",
+              "after": "0",
+              "write": {
+                "ok": false,
+                "errno": 22,
+                "error": "Invalid argument",
+                "value": "0"
+              }
+            },
+            "action_elapsed_s": 0.0,
+            "window_s": 12.0,
+            "return_timeout_s": 35.0,
+            "wall_s": 12.16,
+            "woke": false,
+            "first_non_d3cold_t": null,
+            "returned_d3cold": false,
+            "first_return_t": null,
+            "non_d3cold_intervals": [],
+            "non_d3cold_total_s": 0,
+            "transitions": [],
+            "samples": [
+              {
+                "t": 0.0,
+                "power_state": "D3cold",
+                "phase": "pre"
+              }
+            ],
+            "final_state": "D3cold",
+            "read_errors": 0,
+            "measurement_ok": true,
+            "dmesg_nvrm_assert_count": 0,
+            "dmesg_nvrm_asserts": [],
+            "dmesg_new_lines_count": 1,
+            "asusd_events": [
+              "-- No entries --"
+            ],
+            "attr_name": "nv_dynamic_boost",
+            "attr_before": "0",
+            "attr_alt": "0",
+            "attr_after_write": "0"
+          },
+          "ppt_pl1_spl": {
+            "label": "atributo_ppt_pl1_spl",
+            "note": "escrita direta ppt_pl1_spl=45 (era 40) com asusd parado",
+            "pre_state": "D3cold",
+            "action": {
+              "ok": false,
+              "before": "40",
+              "written": "45",
+              "after": "40",
+              "write": {
+                "ok": false,
+                "errno": 16,
+                "error": "Device or resource busy",
+                "value": "40"
+              }
+            },
+            "action_elapsed_s": 0.0,
+            "window_s": 12.0,
+            "return_timeout_s": 35.0,
+            "wall_s": 12.16,
+            "woke": false,
+            "first_non_d3cold_t": null,
+            "returned_d3cold": false,
+            "first_return_t": null,
+            "non_d3cold_intervals": [],
+            "non_d3cold_total_s": 0,
+            "transitions": [],
+            "samples": [
+              {
+                "t": 0.0,
+                "power_state": "D3cold",
+                "phase": "pre"
+              }
+            ],
+            "final_state": "D3cold",
+            "read_errors": 0,
+            "measurement_ok": true,
+            "dmesg_nvrm_assert_count": 0,
+            "dmesg_nvrm_asserts": [],
+            "dmesg_new_lines_count": 1,
+            "asusd_events": [
+              "-- No entries --"
+            ],
+            "attr_name": "ppt_pl1_spl",
+            "attr_before": "40",
+            "attr_alt": "45",
+            "attr_after_write": "40"
+          },
+          "ppt_pl2_sppt": {
+            "label": "atributo_ppt_pl2_sppt",
+            "note": "escrita direta ppt_pl2_sppt=35 (era 60) com asusd parado",
+            "pre_state": "D3cold",
+            "action": {
+              "ok": false,
+              "before": "60",
+              "written": "35",
+              "after": "60",
+              "write": {
+                "ok": false,
+                "errno": 16,
+                "error": "Device or resource busy",
+                "value": "60"
+              }
+            },
+            "action_elapsed_s": 0.0,
+            "window_s": 12.0,
+            "return_timeout_s": 35.0,
+            "wall_s": 12.17,
+            "woke": false,
+            "first_non_d3cold_t": null,
+            "returned_d3cold": false,
+            "first_return_t": null,
+            "non_d3cold_intervals": [],
+            "non_d3cold_total_s": 0,
+            "transitions": [],
+            "samples": [
+              {
+                "t": 0.0,
+                "power_state": "D3cold",
+                "phase": "pre"
+              }
+            ],
+            "final_state": "D3cold",
+            "read_errors": 0,
+            "measurement_ok": true,
+            "dmesg_nvrm_assert_count": 0,
+            "dmesg_nvrm_asserts": [],
+            "dmesg_new_lines_count": 0,
+            "asusd_events": [
+              "-- No entries --"
+            ],
+            "attr_name": "ppt_pl2_sppt",
+            "attr_before": "60",
+            "attr_alt": "35",
+            "attr_after_write": "60"
+          },
+          "panel_overdrive": {
+            "label": "atributo_panel_overdrive",
+            "note": "escrita direta panel_overdrive=0 (era 1) com asusd parado",
+            "pre_state": "D3cold",
+            "action": {
+              "ok": true,
+              "before": "1",
+              "written": "0",
+              "after": "0",
+              "write": {
+                "ok": true,
+                "written": 2,
+                "value": "0"
+              }
+            },
+            "action_elapsed_s": 0.01,
+            "window_s": 12.0,
+            "return_timeout_s": 35.0,
+            "wall_s": 12.19,
+            "woke": false,
+            "first_non_d3cold_t": null,
+            "returned_d3cold": false,
+            "first_return_t": null,
+            "non_d3cold_intervals": [],
+            "non_d3cold_total_s": 0,
+            "transitions": [],
+            "samples": [
+              {
+                "t": 0.0,
+                "power_state": "D3cold",
+                "phase": "pre"
+              }
+            ],
+            "final_state": "D3cold",
+            "read_errors": 0,
+            "measurement_ok": true,
+            "dmesg_nvrm_assert_count": 0,
+            "dmesg_nvrm_asserts": [],
+            "dmesg_new_lines_count": 0,
+            "asusd_events": [
+              "-- No entries --"
+            ],
+            "attr_name": "panel_overdrive",
+            "attr_before": "1",
+            "attr_alt": "0",
+            "attr_after_write": "0"
+          }
+        }
+      }
+    },
+    {
+      "seq": 42,
+      "ts": "2026-12-28T19:35:31-03:00",
+      "test": "mitigacao.v1_sem_tuning_quiet.config_aplicada",
+      "status": "PASS",
+      "ok": true,
+      "summary": "patch=['dc_profile_tunings.Quiet.enabled: true → false']; reload='inotify' ok=True; erro=",
+      "data": {
+        "patch": {
+          "changed": true,
+          "actions": [
+            "dc_profile_tunings.Quiet.enabled: true → false"
+          ],
+          "errors": []
+        },
+        "apply": {
+          "ok": true,
+          "via": "inotify",
+          "events": [
+            "[  485.088974] Batbook asusd[21333]: [INFO  asusd::ctrl_platform] asusd.ron updated externally, reloading and updating internal copy",
+            "[  485.100348] Batbook asusd[21333]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state"
+          ]
+        },
+        "patched_ron": "(\n    charge_control_end_threshold: 85,\n    base_charge_control_end_threshold: 0,\n    disable_nvidia_powerd_on_battery: true,\n    ac_command: \"\",\n    bat_command: \"\",\n    platform_profile_linked_epp: true,\n    platform_profile_on_battery: Quiet,\n    change_platform_profile_on_battery: true,\n    platform_profile_on_ac: Performance,\n    change_platform_profile_on_ac: true,\n    profile_quiet_epp: Power,\n    profile_balanced_epp: BalancePower,\n    profile_custom_epp: Performance,\n    profile_performance_epp: BalancePerformance,\n    ac_profile_tunings: {\n        Balanced: (\n            enabled: true,\n            group: {\n                PptPl1Spl: 40,\n                NvTempTarget: 80,\n                PptPl2Sppt: 70,\n                NvDynamicBoost: 25,\n            },\n        ),\n        Performance: (\n            enabled: false,\n            group: {},\n        ),\n        Quiet: (\n            enabled: true,\n            group: {\n                NvTempTarget: 85,\n                PptPl1Spl: 45,\n                NvDynamicBoost: 18,\n                PptPl2Sppt: 95,\n            },\n        ),\n    },\n    dc_profile_tunings: {\n        Balanced: (\n            enabled: false,\n            group: {},\n        ),\n        Performance: (\n            enabled: false,\n            group: {},\n        ),\n        Quiet: (\n            enabled: false,\n            group: {\n                PptPl1Spl: 40,\n                PptPl2Sppt: 60,\n                NvDynamicBoost: 0,\n                NvTempTarget: 85,\n            },\n        ),\n    },\n    armoury_settings: {\n        PanelOverdrive: 1,\n    },\n)"
+      }
+    },
+    {
+      "seq": 43,
+      "ts": "2026-12-28T19:35:59-03:00",
+      "test": "mitigacao.v1_sem_tuning_quiet.preparacao",
+      "status": "PASS",
+      "ok": true,
+      "summary": "perfil='balanced'; atributos=nv_temp_target=87, nv_dynamic_boost=0, ppt_pl1_spl=45, ppt_pl2_sppt=60, panel_overdrive=1; escritas_default={'nv_temp_target': ('87', None), 'nv_dynamic_boost': (False, None), 'ppt_pl1_spl': ('45', None), 'ppt_pl2_sppt': (False, None), 'panel_overdrive': (False, None)}",
+      "data": {
+        "prep": {
+          "ok": true,
+          "profile": {
+            "ok": true,
+            "skipped": null,
+            "before": "quiet",
+            "after": "balanced",
+            "steps": [
+              {
+                "cmd": [
+                  "asusctl",
+                  "profile",
+                  "set",
+                  "balanced"
+                ],
+                "rc": 0,
+                "stdout": "",
+                "stderr": ""
+              }
+            ]
+          },
+          "attr_writes": {
+            "nv_temp_target": {
+              "ok": true,
+              "before": "85",
+              "written": "87",
+              "after": "87",
+              "write": {
+                "ok": true,
+                "written": 3,
+                "value": "87"
+              }
+            },
+            "nv_dynamic_boost": {
+              "ok": true,
+              "before": "0",
+              "after": "0",
+              "written": false,
+              "skipped": "already_default"
+            },
+            "ppt_pl1_spl": {
+              "ok": true,
+              "before": "40",
+              "written": "45",
+              "after": "45",
+              "write": {
+                "ok": true,
+                "written": 3,
+                "value": "45"
+              }
+            },
+            "ppt_pl2_sppt": {
+              "ok": true,
+              "before": "60",
+              "after": "60",
+              "written": false,
+              "skipped": "already_default"
+            },
+            "panel_overdrive": {
+              "ok": true,
+              "before": "1",
+              "after": "1",
+              "written": false,
+              "skipped": "already_default"
+            }
+          },
+          "attrs": {
+            "nv_temp_target": {
+              "value": "87",
+              "min_value": "75",
+              "max_value": "87",
+              "default_value": "87",
+              "type": "integer",
+              "scalar_increment": "1"
+            },
+            "nv_dynamic_boost": {
+              "value": "0",
+              "min_value": "0",
+              "max_value": "0",
+              "default_value": "0",
+              "type": "integer",
+              "scalar_increment": "1"
+            },
+            "ppt_pl1_spl": {
+              "value": "45",
+              "min_value": "25",
+              "max_value": "45",
+              "default_value": "45",
+              "type": "integer",
+              "scalar_increment": "1"
+            },
+            "ppt_pl2_sppt": {
+              "value": "60",
+              "min_value": "35",
+              "max_value": "60",
+              "default_value": "60",
+              "type": "integer",
+              "scalar_increment": "1"
+            },
+            "panel_overdrive": {
+              "value": "1",
+              "possible_values": "0;1",
+              "type": "enumeration"
+            }
+          },
+          "d3": {
+            "stable": true,
+            "reached": true,
+            "seconds": 26.1,
+            "samples": [
+              {
+                "t": 0.0,
+                "power_state": "D3cold"
+              },
+              {
+                "t": 2.0,
+                "power_state": "D0"
+              },
+              {
+                "t": 22.1,
+                "power_state": "D3cold"
+              }
+            ],
+            "final": {
+              "power_state": "D3cold"
+            },
+            "transient_not_d3cold": true
+          }
+        },
+        "attrs_before": {
+          "nv_temp_target": {
+            "value": "87",
+            "min_value": "75",
+            "max_value": "87",
+            "default_value": "87",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "nv_dynamic_boost": {
+            "value": "0",
+            "min_value": "0",
+            "max_value": "0",
+            "default_value": "0",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "ppt_pl1_spl": {
+            "value": "45",
+            "min_value": "25",
+            "max_value": "45",
+            "default_value": "45",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "ppt_pl2_sppt": {
+            "value": "60",
+            "min_value": "35",
+            "max_value": "60",
+            "default_value": "60",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "panel_overdrive": {
+            "value": "1",
+            "possible_values": "0;1",
+            "type": "enumeration"
+          }
+        }
+      }
+    },
+    {
+      "seq": 44,
+      "ts": "2026-12-28T19:36:27-03:00",
+      "test": "mitigacao.v1_sem_tuning_quiet.quiet_sem_wake",
+      "status": "FAIL",
+      "ok": false,
+      "summary": "acordou=True (1º fora D3cold=2.22s; retorno D3cold estável=True em 23.96s; fora D3cold total=21.73s; NVRM asserts=0; ação=0.41s profile='quiet' action_ok=True); perfil_final='quiet'; attrs_delta={}",
+      "data": {
+        "probe": {
+          "label": "v1_sem_tuning_quiet_profile_set_quiet",
+          "note": "mitigação: helper profile set Quiet a partir de balanced",
+          "pre_state": "D3cold",
+          "action": {
+            "cmd": [
+              "/home/turie/Documentos/asus-tuf-armoury/daemon/target/release/asustuf-helper",
+              "--root",
+              "/home/turie/Documentos/asus-tuf-armoury",
+              "profile",
+              "set",
+              "Quiet"
+            ],
+            "rc": 0,
+            "stdout": "{\n  \"ok\": true,\n  \"platform_profile\": \"quiet\",\n  \"profile\": \"Quiet\",\n  \"rc\": 0,\n  \"stderr\": \"\",\n  \"stdout\": \"\"\n}",
+            "stderr": "",
+            "json": {
+              "ok": true,
+              "platform_profile": "quiet",
+              "profile": "Quiet",
+              "rc": 0,
+              "stderr": "",
+              "stdout": ""
+            }
+          },
+          "action_elapsed_s": 0.41,
+          "window_s": 12.0,
+          "return_timeout_s": 35.0,
+          "wall_s": 28.09,
+          "woke": true,
+          "first_non_d3cold_t": 2.22,
+          "returned_d3cold": true,
+          "first_return_t": 23.96,
+          "non_d3cold_intervals": [
+            {
+              "start": 2.22,
+              "duration": 21.73,
+              "state": "fora_d3cold"
+            }
+          ],
+          "non_d3cold_total_s": 21.73,
+          "transitions": [
+            {
+              "t": 2.22,
+              "from": "D3cold",
+              "to": "D0"
+            },
+            {
+              "t": 23.96,
+              "from": "D0",
+              "to": "D3cold"
+            }
+          ],
+          "samples": [
+            {
+              "t": 0.0,
+              "power_state": "D3cold",
+              "phase": "pre"
+            },
+            {
+              "t": 2.22,
+              "power_state": "D0"
+            },
+            {
+              "t": 23.96,
+              "power_state": "D3cold"
+            }
+          ],
+          "final_state": "D3cold",
+          "read_errors": 0,
+          "measurement_ok": true,
+          "dmesg_nvrm_assert_count": 0,
+          "dmesg_nvrm_asserts": [],
+          "dmesg_new_lines_count": 0,
+          "asusd_events": [
+            "[  513.780526] Batbook asusd[21333]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state",
+            "[  513.780949] Batbook asusd[21333]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state",
+            "[  513.781512] Batbook asusd[21333]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state",
+            "[  513.810561] Batbook asusd[21333]: [INFO  asusd::ctrl_platform] ThrottlePolicy setting EPP",
+            "[  513.810561] Batbook asusd[21333]: [DEBUG asusd::ctrl_platform] Available EPP: [Default, Performance, BalancePerformance, BalancePower, Power]",
+            "[  513.810650] Batbook asusd[21333]: [DEBUG asusd::ctrl_platform] Setting Power",
+            "[  513.825088] Batbook asusd[21333]: [DEBUG rog_profiles] write_profile_curve_to_platform: writing profile:(quiet), CurveData { fan: GPU, pwm: [2, 12, 35, 63, 81, 81, 81, 255], temp: [60, 64, 68, 72, 76, 76, 76, 97], enabled: false }",
+            "[  513.828611] Batbook asusd[21333]: [DEBUG rog_profiles] write_profile_curve_to_platform: writing profile:(quiet), CurveData { fan: CPU, pwm: [2, 17, 48, 76, 104, 104, 104, 255], temp: [60, 64, 68, 72, 76, 76, 76, 97], enabled: true }",
+            "[  513.833738] Batbook asusd[21333]: [DEBUG asusd::ctrl_platform] Platform: watch_platform_profile changed",
+            "[  513.833738] Batbook asusd[21333]: [INFO  asusd::ctrl_platform] ThrottlePolicy setting EPP",
+            "[  513.833835] Batbook asusd[21333]: [DEBUG asusd::ctrl_platform] Available EPP: [Default, Performance, BalancePerformance, BalancePower, Power]",
+            "[  513.833835] Batbook asusd[21333]: [DEBUG asusd::ctrl_platform] Setting Power",
+            "[  513.833868] Batbook asusd[21333]: [WARN  asusd::ctrl_platform] Something modified asusd.ron vi/vim style. Now need to reload inotify watch",
+            "[  513.844246] Batbook asusd[21333]: [DEBUG rog_profiles] write_profile_curve_to_platform: writing profile:(quiet), CurveData { fan: GPU, pwm: [2, 12, 35, 63, 81, 81, 81, 255], temp: [60, 64, 68, 72, 76, 76, 76, 97], enabled: false }",
+            "[  513.847905] Batbook asusd[21333]: [DEBUG rog_profiles] write_profile_curve_to_platform: writing profile:(quiet), CurveData { fan: CPU, pwm: [2, 17, 48, 76, 104, 104, 104, 255], temp: [60, 64, 68, 72, 76, 76, 76, 97], enabled: true }",
+            "[  513.853244] Batbook asusd[21333]: [DEBUG asusd::asus_armoury] Tuning group is not enabled, skipping",
+            "[  513.853244] Batbook asusd[21333]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state",
+            "[  513.853244] Batbook asusd[21333]: [DEBUG asusd::asus_armoury] Tuning group is not enabled, skipping",
+            "[  513.855226] Batbook asusd[21333]: [INFO  asusd::asus_armoury] Restored armoury setting for panel_overdrive = 1",
+            "[  513.855226] Batbook asusd[21333]: [DEBUG asusd::asus_armoury] Tuning group is not enabled, skipping",
+            "[  513.855226] Batbook asusd[21333]: [DEBUG asusd::asus_armoury] Tuning group is not enabled, skipping",
+            "[  513.855338] Batbook asusd[21333]: [DEBUG asusd::asus_armoury] panel_overdrive changed",
+            "[  513.855338] Batbook asusd[21333]: [DEBUG asusd::asus_armoury] panel_overdrive changed",
+            "[  513.855373] Batbook asusd[21333]: [DEBUG asusd::asus_armoury] panel_overdrive changed",
+            "[  513.855373] Batbook asusd[21333]: [DEBUG asusd::asus_armoury] panel_overdrive changed",
+            "[  513.859866] Batbook asusd[21333]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state"
+          ],
+          "attrs_after_changed": {}
+        },
+        "profile_after": "quiet",
+        "attrs_after": {
+          "nv_temp_target": {
+            "value": "87",
+            "min_value": "75",
+            "max_value": "87",
+            "default_value": "87",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "nv_dynamic_boost": {
+            "value": "0",
+            "min_value": "0",
+            "max_value": "0",
+            "default_value": "0",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "ppt_pl1_spl": {
+            "value": "45",
+            "min_value": "25",
+            "max_value": "45",
+            "default_value": "45",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "ppt_pl2_sppt": {
+            "value": "60",
+            "min_value": "35",
+            "max_value": "60",
+            "default_value": "60",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "panel_overdrive": {
+            "value": "1",
+            "possible_values": "0;1",
+            "type": "enumeration"
+          }
+        },
+        "attrs_changed": {},
+        "clean": false,
+        "helper_ok": true
+      }
+    },
+    {
+      "seq": 45,
+      "ts": "2026-12-28T19:36:28-03:00",
+      "test": "mitigacao.v2_sem_tuning_e_sem_armoury_settings.config_aplicada",
+      "status": "PASS",
+      "ok": true,
+      "summary": "patch=['dc_profile_tunings.Quiet.enabled: true → false', 'armoury_settings esvaziado (remove restore de PanelOverdrive)']; reload='inotify' ok=True; erro=",
+      "data": {
+        "patch": {
+          "changed": true,
+          "actions": [
+            "dc_profile_tunings.Quiet.enabled: true → false",
+            "armoury_settings esvaziado (remove restore de PanelOverdrive)"
+          ],
+          "errors": []
+        },
+        "apply": {
+          "ok": true,
+          "via": "inotify",
+          "events": [
+            "[  541.843743] Batbook asusd[21333]: [INFO  asusd::ctrl_platform] asusd.ron updated externally, reloading and updating internal copy",
+            "[  541.854906] Batbook asusd[21333]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state"
+          ]
+        },
+        "patched_ron": "(\n    charge_control_end_threshold: 85,\n    base_charge_control_end_threshold: 0,\n    disable_nvidia_powerd_on_battery: true,\n    ac_command: \"\",\n    bat_command: \"\",\n    platform_profile_linked_epp: true,\n    platform_profile_on_battery: Quiet,\n    change_platform_profile_on_battery: true,\n    platform_profile_on_ac: Performance,\n    change_platform_profile_on_ac: true,\n    profile_quiet_epp: Power,\n    profile_balanced_epp: BalancePower,\n    profile_custom_epp: Performance,\n    profile_performance_epp: BalancePerformance,\n    ac_profile_tunings: {\n        Balanced: (\n            enabled: true,\n            group: {\n                PptPl1Spl: 40,\n                NvTempTarget: 80,\n                PptPl2Sppt: 70,\n                NvDynamicBoost: 25,\n            },\n        ),\n        Performance: (\n            enabled: false,\n            group: {},\n        ),\n        Quiet: (\n            enabled: true,\n            group: {\n                NvTempTarget: 85,\n                PptPl1Spl: 45,\n                NvDynamicBoost: 18,\n                PptPl2Sppt: 95,\n            },\n        ),\n    },\n    dc_profile_tunings: {\n        Balanced: (\n            enabled: false,\n            group: {},\n        ),\n        Performance: (\n            enabled: false,\n            group: {},\n        ),\n        Quiet: (\n            enabled: false,\n            group: {\n                PptPl1Spl: 40,\n                PptPl2Sppt: 60,\n                NvDynamicBoost: 0,\n                NvTempTarget: 85,\n            },\n        ),\n    },\n    armoury_settings: {},\n)"
+      }
+    },
+    {
+      "seq": 46,
+      "ts": "2026-12-28T19:36:56-03:00",
+      "test": "mitigacao.v2_sem_tuning_e_sem_armoury_settings.preparacao",
+      "status": "PASS",
+      "ok": true,
+      "summary": "perfil='balanced'; atributos=nv_temp_target=87, nv_dynamic_boost=0, ppt_pl1_spl=45, ppt_pl2_sppt=60, panel_overdrive=1; escritas_default={'nv_temp_target': (False, None), 'nv_dynamic_boost': (False, None), 'ppt_pl1_spl': (False, None), 'ppt_pl2_sppt': (False, None), 'panel_overdrive': (False, None)}",
+      "data": {
+        "prep": {
+          "ok": true,
+          "profile": {
+            "ok": true,
+            "skipped": null,
+            "before": "quiet",
+            "after": "balanced",
+            "steps": [
+              {
+                "cmd": [
+                  "asusctl",
+                  "profile",
+                  "set",
+                  "balanced"
+                ],
+                "rc": 0,
+                "stdout": "",
+                "stderr": ""
+              }
+            ]
+          },
+          "attr_writes": {
+            "nv_temp_target": {
+              "ok": true,
+              "before": "87",
+              "after": "87",
+              "written": false,
+              "skipped": "already_default"
+            },
+            "nv_dynamic_boost": {
+              "ok": true,
+              "before": "0",
+              "after": "0",
+              "written": false,
+              "skipped": "already_default"
+            },
+            "ppt_pl1_spl": {
+              "ok": true,
+              "before": "45",
+              "after": "45",
+              "written": false,
+              "skipped": "already_default"
+            },
+            "ppt_pl2_sppt": {
+              "ok": true,
+              "before": "60",
+              "after": "60",
+              "written": false,
+              "skipped": "already_default"
+            },
+            "panel_overdrive": {
+              "ok": true,
+              "before": "1",
+              "after": "1",
+              "written": false,
+              "skipped": "already_default"
+            }
+          },
+          "attrs": {
+            "nv_temp_target": {
+              "value": "87",
+              "min_value": "75",
+              "max_value": "87",
+              "default_value": "87",
+              "type": "integer",
+              "scalar_increment": "1"
+            },
+            "nv_dynamic_boost": {
+              "value": "0",
+              "min_value": "0",
+              "max_value": "0",
+              "default_value": "0",
+              "type": "integer",
+              "scalar_increment": "1"
+            },
+            "ppt_pl1_spl": {
+              "value": "45",
+              "min_value": "25",
+              "max_value": "45",
+              "default_value": "45",
+              "type": "integer",
+              "scalar_increment": "1"
+            },
+            "ppt_pl2_sppt": {
+              "value": "60",
+              "min_value": "35",
+              "max_value": "60",
+              "default_value": "60",
+              "type": "integer",
+              "scalar_increment": "1"
+            },
+            "panel_overdrive": {
+              "value": "1",
+              "possible_values": "0;1",
+              "type": "enumeration"
+            }
+          },
+          "d3": {
+            "stable": true,
+            "reached": true,
+            "seconds": 26.1,
+            "samples": [
+              {
+                "t": 0.0,
+                "power_state": "D3cold"
+              },
+              {
+                "t": 2.0,
+                "power_state": "D0"
+              },
+              {
+                "t": 22.1,
+                "power_state": "D3cold"
+              }
+            ],
+            "final": {
+              "power_state": "D3cold"
+            },
+            "transient_not_d3cold": true
+          }
+        },
+        "attrs_before": {
+          "nv_temp_target": {
+            "value": "87",
+            "min_value": "75",
+            "max_value": "87",
+            "default_value": "87",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "nv_dynamic_boost": {
+            "value": "0",
+            "min_value": "0",
+            "max_value": "0",
+            "default_value": "0",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "ppt_pl1_spl": {
+            "value": "45",
+            "min_value": "25",
+            "max_value": "45",
+            "default_value": "45",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "ppt_pl2_sppt": {
+            "value": "60",
+            "min_value": "35",
+            "max_value": "60",
+            "default_value": "60",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "panel_overdrive": {
+            "value": "1",
+            "possible_values": "0;1",
+            "type": "enumeration"
+          }
+        }
+      }
+    },
+    {
+      "seq": 47,
+      "ts": "2026-12-28T19:37:24-03:00",
+      "test": "mitigacao.v2_sem_tuning_e_sem_armoury_settings.quiet_sem_wake",
+      "status": "FAIL",
+      "ok": false,
+      "summary": "acordou=True (1º fora D3cold=2.22s; retorno D3cold estável=True em 23.93s; fora D3cold total=21.71s; NVRM asserts=0; ação=0.4s profile='quiet' action_ok=True); perfil_final='quiet'; attrs_delta={}",
+      "data": {
+        "probe": {
+          "label": "v2_sem_tuning_e_sem_armoury_settings_profile_set_quiet",
+          "note": "mitigação: helper profile set Quiet a partir de balanced",
+          "pre_state": "D3cold",
+          "action": {
+            "cmd": [
+              "/home/turie/Documentos/asus-tuf-armoury/daemon/target/release/asustuf-helper",
+              "--root",
+              "/home/turie/Documentos/asus-tuf-armoury",
+              "profile",
+              "set",
+              "Quiet"
+            ],
+            "rc": 0,
+            "stdout": "{\n  \"ok\": true,\n  \"platform_profile\": \"quiet\",\n  \"profile\": \"Quiet\",\n  \"rc\": 0,\n  \"stderr\": \"\",\n  \"stdout\": \"\"\n}",
+            "stderr": "",
+            "json": {
+              "ok": true,
+              "platform_profile": "quiet",
+              "profile": "Quiet",
+              "rc": 0,
+              "stderr": "",
+              "stdout": ""
+            }
+          },
+          "action_elapsed_s": 0.4,
+          "window_s": 12.0,
+          "return_timeout_s": 35.0,
+          "wall_s": 28.07,
+          "woke": true,
+          "first_non_d3cold_t": 2.22,
+          "returned_d3cold": true,
+          "first_return_t": 23.93,
+          "non_d3cold_intervals": [
+            {
+              "start": 2.22,
+              "duration": 21.71,
+              "state": "fora_d3cold"
+            }
+          ],
+          "non_d3cold_total_s": 21.71,
+          "transitions": [
+            {
+              "t": 2.22,
+              "from": "D3cold",
+              "to": "D0"
+            },
+            {
+              "t": 23.93,
+              "from": "D0",
+              "to": "D3cold"
+            }
+          ],
+          "samples": [
+            {
+              "t": 0.0,
+              "power_state": "D3cold",
+              "phase": "pre"
+            },
+            {
+              "t": 2.22,
+              "power_state": "D0"
+            },
+            {
+              "t": 23.93,
+              "power_state": "D3cold"
+            }
+          ],
+          "final_state": "D3cold",
+          "read_errors": 0,
+          "measurement_ok": true,
+          "dmesg_nvrm_assert_count": 0,
+          "dmesg_nvrm_asserts": [],
+          "dmesg_new_lines_count": 1,
+          "asusd_events": [
+            "[  570.525799] Batbook asusd[21333]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state",
+            "[  570.526327] Batbook asusd[21333]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state",
+            "[  570.526877] Batbook asusd[21333]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state",
+            "[  570.555387] Batbook asusd[21333]: [INFO  asusd::ctrl_platform] ThrottlePolicy setting EPP",
+            "[  570.555506] Batbook asusd[21333]: [DEBUG asusd::ctrl_platform] Available EPP: [Default, Performance, BalancePerformance, BalancePower, Power]",
+            "[  570.555506] Batbook asusd[21333]: [DEBUG asusd::ctrl_platform] Setting Power",
+            "[  570.568603] Batbook asusd[21333]: [DEBUG rog_profiles] write_profile_curve_to_platform: writing profile:(quiet), CurveData { fan: GPU, pwm: [2, 12, 35, 63, 81, 81, 81, 255], temp: [60, 64, 68, 72, 76, 76, 76, 97], enabled: false }",
+            "[  570.572384] Batbook asusd[21333]: [DEBUG rog_profiles] write_profile_curve_to_platform: writing profile:(quiet), CurveData { fan: CPU, pwm: [2, 17, 48, 76, 104, 104, 104, 255], temp: [60, 64, 68, 72, 76, 76, 76, 97], enabled: true }",
+            "[  570.577482] Batbook asusd[21333]: [DEBUG asusd::ctrl_platform] Platform: watch_platform_profile changed",
+            "[  570.577482] Batbook asusd[21333]: [INFO  asusd::ctrl_platform] ThrottlePolicy setting EPP",
+            "[  570.577580] Batbook asusd[21333]: [DEBUG asusd::ctrl_platform] Available EPP: [Default, Performance, BalancePerformance, BalancePower, Power]",
+            "[  570.577580] Batbook asusd[21333]: [DEBUG asusd::ctrl_platform] Setting Power",
+            "[  570.577775] Batbook asusd[21333]: [WARN  asusd::ctrl_platform] Something modified asusd.ron vi/vim style. Now need to reload inotify watch",
+            "[  570.587807] Batbook asusd[21333]: [DEBUG rog_profiles] write_profile_curve_to_platform: writing profile:(quiet), CurveData { fan: GPU, pwm: [2, 12, 35, 63, 81, 81, 81, 255], temp: [60, 64, 68, 72, 76, 76, 76, 97], enabled: false }",
+            "[  570.590902] Batbook asusd[21333]: [DEBUG rog_profiles] write_profile_curve_to_platform: writing profile:(quiet), CurveData { fan: CPU, pwm: [2, 17, 48, 76, 104, 104, 104, 255], temp: [60, 64, 68, 72, 76, 76, 76, 97], enabled: true }",
+            "[  570.594384] Batbook asusd[21333]: [DEBUG asusd::asus_armoury] Tuning group is not enabled, skipping",
+            "[  570.594384] Batbook asusd[21333]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state",
+            "[  570.594384] Batbook asusd[21333]: [DEBUG asusd::asus_armoury] Tuning group is not enabled, skipping",
+            "[  570.594384] Batbook asusd[21333]: [DEBUG asusd::asus_armoury] Tuning group is not enabled, skipping",
+            "[  570.594384] Batbook asusd[21333]: [DEBUG asusd::asus_armoury] Tuning group is not enabled, skipping",
+            "[  570.596133] Batbook asusd[21333]: [ERROR rog_platform::asus_armoury] Invalid firmware attribute: dgpu_power_state"
+          ],
+          "attrs_after_changed": {}
+        },
+        "profile_after": "quiet",
+        "attrs_after": {
+          "nv_temp_target": {
+            "value": "87",
+            "min_value": "75",
+            "max_value": "87",
+            "default_value": "87",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "nv_dynamic_boost": {
+            "value": "0",
+            "min_value": "0",
+            "max_value": "0",
+            "default_value": "0",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "ppt_pl1_spl": {
+            "value": "45",
+            "min_value": "25",
+            "max_value": "45",
+            "default_value": "45",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "ppt_pl2_sppt": {
+            "value": "60",
+            "min_value": "35",
+            "max_value": "60",
+            "default_value": "60",
+            "type": "integer",
+            "scalar_increment": "1"
+          },
+          "panel_overdrive": {
+            "value": "1",
+            "possible_values": "0;1",
+            "type": "enumeration"
+          }
+        },
+        "attrs_changed": {},
+        "clean": false,
+        "helper_ok": true
+      }
+    },
+    {
+      "seq": 48,
+      "ts": "2026-12-28T19:37:24-03:00",
+      "test": "resultado.mitigacao",
+      "status": "FAIL",
+      "ok": false,
+      "summary": "mitigação eficaz=None; atributos que acordam=['nv_temp_target']; perfil original acordou=True",
+      "data": {
+        "winner": null,
+        "variants": [
+          {
+            "label": "v1_sem_tuning_quiet",
+            "disable_tuning": true,
+            "clear_armoury": false,
+            "ok": false,
+            "profile_set": {
+              "clean": false,
+              "profile_after": "quiet",
+              "woke": true,
+              "first_non_d3cold_t": 2.22,
+              "d0_total_s": 21.73,
+              "nvrm_asserts": 0,
+              "attrs_changed": {}
+            }
+          },
+          {
+            "label": "v2_sem_tuning_e_sem_armoury_settings",
+            "disable_tuning": true,
+            "clear_armoury": true,
+            "ok": false,
+            "profile_set": {
+              "clean": false,
+              "profile_after": "quiet",
+              "woke": true,
+              "first_non_d3cold_t": 2.22,
+              "d0_total_s": 21.71,
+              "nvrm_asserts": 0,
+              "attrs_changed": {}
+            }
+          }
+        ]
+      }
+    },
+    {
+      "seq": 49,
+      "ts": "2026-12-28T19:37:24-03:00",
+      "test": "kernel.sem_anomalias_apos_testes",
+      "status": "PASS",
+      "ok": true,
+      "summary": "dmesg completo: críticas=0 avisos=0 benignas=21",
+      "data": {
+        "critical": [],
+        "warnings": [],
+        "benign_count": 21
+      }
+    },
+    {
+      "seq": 50,
+      "ts": "2026-12-28T19:37:24-03:00",
+      "test": "session.estavel_apos_probes",
+      "status": "PASS",
+      "ok": true,
+      "summary": "kwin=2060 painel=igpu renderer='Intel / Mesa Intel(R) Graphics (RPL-P)' outputs=['eDP-1'] kscreen_ok=True erros_saida=0",
+      "data": {
+        "session": {
+          "ts": "2026-12-28T19:37:24-03:00",
+          "kwin_pids": [
+            2060
+          ],
+          "kwin_pid": 2060,
+          "panel": "igpu",
+          "edp": {
+            "card1-eDP-1": "connected"
+          },
+          "brightness": {
+            "name": "nvidia_wmi_ec_backlight",
+            "cur": 11,
+            "max": 100,
+            "pct": 11.0
+          },
+          "kwin_support": {
+            "rc": 0,
+            "ok": true,
+            "vendor": "Intel",
+            "renderer": "Mesa Intel(R) Graphics (RPL-P)",
+            "outputs": [
+              "eDP-1"
+            ]
+          },
+          "kscreen": {
+            "ok": true,
+            "outputs": [
+              {
+                "name": "eDP-1",
+                "connected": true,
+                "enabled": true,
+                "currentModeId": "1"
+              }
+            ],
+            "active": [
+              {
+                "name": "eDP-1",
+                "connected": true,
+                "enabled": true,
+                "currentModeId": "1"
+              }
+            ],
+            "rc": 0
+          }
+        },
+        "journal": {
+          "kwin_pid": 2060,
+          "kwin_lines": 6,
+          "kwin_errors": [],
+          "uid_lines": 3456,
+          "uid_no_outputs": [],
+          "ok": true
+        }
+      }
+    },
+    {
+      "seq": 51,
+      "ts": "2026-12-28T19:37:29-03:00",
+      "test": "cleanup.arquivos_cardwire",
+      "status": "PASS",
+      "ok": true,
+      "summary": "/etc/cardwire e /var/lib/cardwire restaurados=True",
+      "data": null
+    },
+    {
+      "seq": 52,
+      "ts": "2026-12-28T19:37:29-03:00",
+      "test": "cleanup.dropins",
+      "status": "PASS",
+      "ok": true,
+      "summary": "drop-ins temporários removidos/restaurados=True",
+      "data": null
+    },
+    {
+      "seq": 53,
+      "ts": "2026-12-28T19:37:29-03:00",
+      "test": "cleanup.cardwired_servico",
+      "status": "PASS",
+      "ok": true,
+      "summary": "cardwired enabled/active restaurados=True (enabled_ok=True active_ok=True)",
+      "data": null
+    },
+    {
+      "seq": 54,
+      "ts": "2026-12-28T19:37:29-03:00",
+      "test": "cleanup.nvidia_powerd",
+      "status": "PASS",
+      "ok": true,
+      "summary": "nvidia-powerd restaurado=True",
+      "data": null
+    },
+    {
+      "seq": 55,
+      "ts": "2026-12-28T19:37:29-03:00",
+      "test": "cleanup.brilho",
+      "status": "PASS",
+      "ok": true,
+      "summary": "brilho restaurado=True",
+      "data": null
+    },
+    {
+      "seq": 56,
+      "ts": "2026-12-28T19:37:29-03:00",
+      "test": "cleanup.perfil_plataforma",
+      "status": "PASS",
+      "ok": true,
+      "summary": "perfil de plataforma restaurado=True (atual='quiet')",
+      "data": {
+        "current": "quiet"
+      }
+    },
+    {
+      "seq": 57,
+      "ts": "2026-12-28T19:37:29-03:00",
+      "test": "cleanup.asusd_ron",
+      "status": "PASS",
+      "ok": true,
+      "summary": "/etc/asusd/asusd.ron restaurado=True",
+      "data": {
+        "ok": true
+      }
+    },
+    {
+      "seq": 58,
+      "ts": "2026-12-28T19:37:29-03:00",
+      "test": "cleanup.asusd_servico",
+      "status": "PASS",
+      "ok": true,
+      "summary": "asusd ativo/estado basal restaurado=True",
+      "data": {
+        "ok": true
+      }
+    },
+    {
+      "seq": 59,
+      "ts": "2026-12-28T19:37:29-03:00",
+      "test": "cleanup.atributos_asus_armoury",
+      "status": "PASS",
+      "ok": true,
+      "summary": "atributos restaurados=True; nv_temp_target=85, nv_dynamic_boost=0, ppt_pl1_spl=40, ppt_pl2_sppt=60, panel_overdrive=1",
+      "data": {
+        "nv_temp_target": {
+          "ok": true,
+          "before": "87",
+          "after": "85",
+          "written": true,
+          "write": {
+            "ok": true,
+            "written": 3,
+            "value": "85"
+          }
+        },
+        "nv_dynamic_boost": {
+          "ok": true,
+          "before": "0",
+          "after": "0",
+          "written": false
+        },
+        "ppt_pl1_spl": {
+          "ok": true,
+          "before": "45",
+          "after": "40",
+          "written": true,
+          "write": {
+            "ok": true,
+            "written": 3,
+            "value": "40"
+          }
+        },
+        "ppt_pl2_sppt": {
+          "ok": true,
+          "before": "60",
+          "after": "60",
+          "written": false
+        },
+        "panel_overdrive": {
+          "ok": true,
+          "before": "1",
+          "after": "1",
+          "written": false
+        }
+      }
+    },
+    {
+      "seq": 60,
+      "ts": "2026-12-28T19:37:29-03:00",
+      "test": "cleanup.sessao_intacta",
+      "status": "PASS",
+      "ok": true,
+      "summary": "após restaurar: kwin=2060 painel=igpu brilho=11.0%",
+      "data": {
+        "kwin_pids": [
+          2060
+        ],
+        "panel": "igpu",
+        "brightness": {
+          "name": "nvidia_wmi_ec_backlight",
+          "cur": 11,
+          "max": 100,
+          "pct": 11.0
+        }
+      }
+    }
+  ],
+  "cleanup_ok": true,
+  "cleanup": {
+    "dropins_ok": true,
+    "files_ok": true,
+    "cardwired_active_ok": true,
+    "cardwired_enabled_ok": true,
+    "cardwired_state_ok": true,
+    "nvidia_powerd_ok": true,
+    "brightness_ok": true,
+    "platform_profile_ok": true,
+    "asusd_ron_ok": true,
+    "asusd_active_ok": true,
+    "asus_attrs_ok": true,
+    "asus_attrs_details": {
+      "nv_temp_target": {
+        "ok": true,
+        "before": "87",
+        "after": "85",
+        "written": true,
+        "write": {
+          "ok": true,
+          "written": 3,
+          "value": "85"
+        }
+      },
+      "nv_dynamic_boost": {
+        "ok": true,
+        "before": "0",
+        "after": "0",
+        "written": false
+      },
+      "ppt_pl1_spl": {
+        "ok": true,
+        "before": "45",
+        "after": "40",
+        "written": true,
+        "write": {
+          "ok": true,
+          "written": 3,
+          "value": "40"
+        }
+      },
+      "ppt_pl2_sppt": {
+        "ok": true,
+        "before": "60",
+        "after": "60",
+        "written": false
+      },
+      "panel_overdrive": {
+        "ok": true,
+        "before": "1",
+        "after": "1",
+        "written": false
+      }
+    }
+  },
+  "mitigation_winner": null,
+  "mitigation_results": [
+    {
+      "label": "v1_sem_tuning_quiet",
+      "disable_tuning": true,
+      "clear_armoury": false,
+      "ok": false,
+      "profile_set": {
+        "clean": false,
+        "profile_after": "quiet",
+        "woke": true,
+        "first_non_d3cold_t": 2.22,
+        "d0_total_s": 21.73,
+        "nvrm_asserts": 0,
+        "attrs_changed": {}
+      }
+    },
+    {
+      "label": "v2_sem_tuning_e_sem_armoury_settings",
+      "disable_tuning": true,
+      "clear_armoury": true,
+      "ok": false,
+      "profile_set": {
+        "clean": false,
+        "profile_after": "quiet",
+        "woke": true,
+        "first_non_d3cold_t": 2.22,
+        "d0_total_s": 21.71,
+        "nvrm_asserts": 0,
+        "attrs_changed": {}
+      }
+    }
+  ],
+  "attrs_start": {
+    "nv_temp_target": {
+      "value": "87",
+      "min_value": "75",
+      "max_value": "87",
+      "default_value": "87",
+      "type": "integer",
+      "scalar_increment": "1"
+    },
+    "nv_dynamic_boost": {
+      "value": "0",
+      "min_value": "0",
+      "max_value": "0",
+      "default_value": "0",
+      "type": "integer",
+      "scalar_increment": "1"
+    },
+    "ppt_pl1_spl": {
+      "value": "45",
+      "min_value": "25",
+      "max_value": "45",
+      "default_value": "45",
+      "type": "integer",
+      "scalar_increment": "1"
+    },
+    "ppt_pl2_sppt": {
+      "value": "60",
+      "min_value": "35",
+      "max_value": "60",
+      "default_value": "60",
+      "type": "integer",
+      "scalar_increment": "1"
+    },
+    "panel_overdrive": {
+      "value": "1",
+      "possible_values": "0;1",
+      "type": "enumeration"
+    }
+  },
+  "meta": {
+    "backup": {
+      "dirs": {
+        "etc": {
+          "src": "/etc/cardwire",
+          "snapshot": "/var/log/asustuf-lab/quiet-wake-20261228-192702/snapshot/etc-cardwire",
+          "existed": true,
+          "digest": "e048abcbfc3f30fe49c5ee7c7544d11beb74087e0ac288ec480cb013de4778e3"
+        },
+        "var": {
+          "src": "/var/lib/cardwire",
+          "snapshot": "/var/log/asustuf-lab/quiet-wake-20261228-192702/snapshot/var-lib-cardwire",
+          "existed": true,
+          "digest": "1c0d5e8f20e0e602812672071d64d511d6da2390a1adc35c207f7d4a31e9537c"
+        }
+      },
+      "dropins": [
+        {
+          "path": "/etc/systemd/system/cardwired.service.d/10-asustuf-eco-boot.conf",
+          "existed": false,
+          "dir_existed": false,
+          "content_b64": null,
+          "mode": null
+        },
+        {
+          "path": "/etc/systemd/system/plasmalogin.service.d/10-asustuf-eco-boot.conf",
+          "existed": false,
+          "dir_existed": false,
+          "content_b64": null,
+          "mode": null
+        }
+      ],
+      "dm_unit": "plasmalogin.service",
+      "cardwired_enabled": "disabled",
+      "cardwired_active": "inactive",
+      "nvidia_powerd_active": "inactive",
+      "brightness": {
+        "name": "nvidia_wmi_ec_backlight",
+        "cur": 11,
+        "max": 100,
+        "pct": 11.0
+      },
+      "panel": "igpu",
+      "edp": {
+        "card0-eDP-2": "disconnected",
+        "card1-eDP-1": "connected"
+      },
+      "gpu_mux_mode": "1",
+      "dgpu_disable": "0",
+      "model": "ASUS TUF Gaming F15 FX507VV_FX507VV",
+      "bios": "FX507VV.332",
+      "kernel": "7.4.0-3-cachyos",
+      "nvidia_driver": "NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  620.85.02  Release Build  (notroot@)  Thu Dec 24 12:42:33 UTC 2026",
+      "cardwire_version": "cardwire-cli 0.12.5",
+      "platform_profile": "quiet",
+      "platform_profile_choices": "quiet balanced performance",
+      "power_at_setup": {
+        "on_ac": false,
+        "mains": [
+          {
+            "name": "ADP0",
+            "online": false
+          }
+        ],
+        "batteries": [
+          {
+            "name": "BAT0",
+            "status": "Discharging",
+            "capacity": 80,
+            "energy_now": 56437000,
+            "energy_full": 70545000,
+            "energy_full_design": 90005000,
+            "power_now": 18032000,
+            "voltage_now": 16008000
+          }
+        ],
+        "battery": {
+          "name": "BAT0",
+          "status": "Discharging",
+          "capacity": 80,
+          "energy_now": 56437000,
+          "energy_full": 70545000,
+          "energy_full_design": 90005000,
+          "power_now": 18032000,
+          "voltage_now": 16008000
+        }
+      },
+      "asusd_active": "active",
+      "asus_attrs": {
+        "nv_temp_target": {
+          "value": "85",
+          "min_value": "75",
+          "max_value": "87",
+          "default_value": "87",
+          "type": "integer",
+          "scalar_increment": "1"
+        },
+        "nv_dynamic_boost": {
+          "value": "0",
+          "min_value": "0",
+          "max_value": "0",
+          "default_value": "0",
+          "type": "integer",
+          "scalar_increment": "1"
+        },
+        "ppt_pl1_spl": {
+          "value": "40",
+          "min_value": "25",
+          "max_value": "45",
+          "default_value": "45",
+          "type": "integer",
+          "scalar_increment": "1"
+        },
+        "ppt_pl2_sppt": {
+          "value": "60",
+          "min_value": "35",
+          "max_value": "60",
+          "default_value": "60",
+          "type": "integer",
+          "scalar_increment": "1"
+        },
+        "panel_overdrive": {
+          "value": "1",
+          "possible_values": "0;1",
+          "type": "enumeration"
+        }
+      }
+    }
+  }
+}

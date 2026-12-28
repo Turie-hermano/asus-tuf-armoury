@@ -109,18 +109,24 @@ Uso: `asustuf-helper [--root DIR] <comando>`; saída sempre JSON.
 - `cardwire start|stop|status|set <integrated|hybrid>` — `set integrated` é
   recusado se o painel estiver no MUX dGPU; o helper nunca escreve
   `dgpu_disable`/`gpu_mux_mode` do firmware;
-- `profile get|set <Quiet|Balanced|Performance>` — via asusd (`asusctl`);
+- `profile get|set <Quiet|Balanced|Performance>` — via asusd (`asusctl`); o
+  `set` explícito é aplicado mesmo em D3cold (pode acordar a dGPU ~22 s por
+  limitação ACPI/firmware); a política interna usa a guarda D3cold;
 - `brightness status|record <igpu|dgpu>|set <igpu|dgpu> <pct> [--apply]|apply <pct>`
   — brilho por modo do MUX (dois níveis; ver [brilho-por-modo.md](brilho-por-modo.md));
 - `eco status|enable [--dry-run]|disable [--dry-run]` — Eco no boot persistente
   opt-in (ver seção própria abaixo); `enable`/`disable` exigem root, `status` e
-  `--dry-run` funcionam sem root;
+  `--dry-run` funcionam sem root; `eco apply-boot-profile` é o comando interno
+  da unit de boot;
 - `policy auto status|enable [--dry-run]|disable [--dry-run]` — ativa/desativa o
   serviço systemd opt-in da política automática AC↔bateria (ver seção própria);
 - `policy (--dry-run|--execute) [--simulate-ac auto|1|0]` — política Optimized:
-  AC → cardwire Hybrid + perfil Performance; bateria → painel iGPU (MUX ao vivo
-  se necessário) + cardwire Integrated (bloqueio eBPF) + perfil Quiet. O PPD não
-  é alterado para não disputar o `platform_profile` com o asusd.
+  AC → perfil Performance + cardwire Hybrid; bateria → painel iGPU (MUX ao vivo
+  se necessário) + perfil Quiet + cardwire Integrated (bloqueio eBPF). O PPD não
+  é alterado para não disputar o `platform_profile` com o asusd. Com a dGPU em
+  D3cold, a troca de `platform_profile` é **adiada** (`skipped=d3cold_preservado`)
+  para não acordar a GPU; `simulated` só é marcado quando a fonte simulada difere
+  da real; a ordem é perfil antes do cardwire.
 
 ### Eco no boot persistente (opt-in)
 
@@ -145,25 +151,44 @@ O `eco enable` (root):
    (`Before=<display-manager> display-manager.service`, `ExecStartPre=-/usr/bin/udevadm settle --timeout=10`,
    `TimeoutStartSec=25`) e `/etc/systemd/system/<display-manager>.d/10-asustuf-eco-boot.conf`
    (`Wants=cardwired.service`, `After=cardwired.service`);
-4. roda `systemctl daemon-reload`, habilita `cardwired.service` e para o
-   `cardwired` se ele não estava ativo antes (o bloqueio real vale no próximo
-   boot, antes do display manager);
-5. registra em `/etc/asustuf-eco-boot.json` o que foi ativado e o snapshot
-   anterior (drop-ins, configs/modo do cardwire, enabled/active do cardwired).
-   O estado é separado do snapshot de teste e tem marcador próprio nos drop-ins
+4. grava a unit `/etc/systemd/system/asustuf-eco-profile.service`
+   (`Before=cardwired.service display-manager.service`,
+   `ConditionPathExists=/etc/asustuf-eco-boot.json`,
+   `ExecStart=<helper> --root <root> eco apply-boot-profile`), que aplica
+   `platform_profile` seguro no início do boot (Quiet + EPP `power` na bateria;
+   Performance + EPP `balance_performance` na tomada) enquanto a dGPU ainda está
+   em D0;
+5. faz patch opt-in em `/etc/asusd/asusd.ron` (com reload a quente via inotify):
+   `change_platform_profile_on_ac=false`, `change_platform_profile_on_battery=false`
+   (o asusd não escreve `platform_profile` em AC↔bateria, o que acordaria a dGPU
+   por ~22 s em D3cold) e `dc_profile_tunings.Quiet.enabled=false` (evita o
+   write `nv_temp_target=85` que gerava `NVRM nvAssert PlatformRequestHandler`);
+6. roda `systemctl daemon-reload`, habilita `cardwired.service` e
+   `asustuf-eco-profile.service` e para o `cardwired` se ele não estava ativo
+   antes (o bloqueio real vale no próximo boot, antes do display manager);
+7. registra em `/etc/asustuf-eco-boot.json` o que foi ativado e o snapshot
+   anterior (drop-ins, unit, `/etc/asusd/asusd.ron`, configs/modo do cardwire,
+   enabled/active do cardwired). O estado é separado do snapshot de teste e tem
+   marcador próprio nos arquivos gerenciados
    (`Gerenciado por asustuf-helper eco enable`).
 
-`eco disable` restaura drop-ins (ou remove os gerenciados), configs/modo do
-cardwire, enabled/active do cardwired e remove o estado; é idempotente e nunca
-apaga drop-ins de teste/estranhos. `eco status` devolve JSON com `enabled`,
-`fully_applied`, `dropins` (cardwired/display manager), `cardwired`
-(enabled/active), `mode_json`/`mode`, `configs` (experimental-nvidia-block,
-battery-auto-switch) e `state_file`.
+`eco disable` restaura drop-ins/unit (ou remove os gerenciados), `/etc/asusd/asusd.ron`
+(com restart do asusd), configs/modo do cardwire, enabled/active do cardwired e
+remove o estado; é idempotente e nunca apaga drop-ins/unit de teste/estranhos.
+`eco status` devolve JSON com `enabled`, `fully_applied`, `dropins`
+(cardwired/display manager), `cardwired` (enabled/active), `mode_json`/`mode`,
+`configs` (experimental-nvidia-block, battery-auto-switch), `asusd_guard`
+(`ron_exists`, `quiet_dc_tuning_disabled`, `auto_platform_profile_off`,
+`boot_profile_unit_managed`) e `state_file`.
 
-**Riscos:** altera a ordem de boot (cardwired antes do display manager) e
-bloqueia a dGPU já no boot; um MUX dGPU posterior pode exigir logout/reboot (ver
-interação KWin/cardwire acima). Desative (`sudo asustuf-helper eco disable`)
-antes de rodar `asustuf-eco-boot`, `asustuf-battery-test` ou
+**Riscos:** altera a ordem de boot (cardwired antes do display manager), bloqueia
+a dGPU já no boot e modifica `/etc/asusd/asusd.ron` (tudo restaurado no disable);
+um MUX dGPU posterior pode exigir logout/reboot (ver interação KWin/cardwire
+acima). Trocar o perfil explicitamente enquanto a dGPU está em D3cold ainda
+acorda a GPU por ~22 s (limitação ACPI/firmware — a escrita de `platform_profile`
+em si acorda a dGPU); a política evita essa escrita e adia a troca para o próximo
+boot. Desative (`sudo asustuf-helper eco disable`) antes de rodar
+`asustuf-eco-boot`, `asustuf-battery-test`, `asustuf-quiet-wake-test` ou
 `asustuf-night-lab`, pois os testes usam os mesmos caminhos de drop-in/serviço
 e restauram snapshot próprio.
 

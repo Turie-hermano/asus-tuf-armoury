@@ -905,9 +905,15 @@ class QuietWakeTest(bt.BatteryTest):
                 res["attr_before"] = cur
                 res["attr_alt"] = alt
                 res["attr_after_write"] = read_attr(name)
+                w_action = ((res.get("action") or {}).get("write") or {})
+                res["attr_write_ok"] = bool(w_action.get("ok")) and (
+                    res["attr_after_write"] == alt or cur == alt)
                 self.attr_probe_results[name] = res
+                write_note = "" if res["attr_write_ok"] else (
+                    f" [escrita rejeitada: errno={w_action.get('errno')} {w_action.get('error')}]")
                 self.record(f"probe.atributo_{name}", bool(res.get("measurement_ok")),
-                            f"{name}: {cur!r}→{alt!r} (após={res['attr_after_write']!r}); " + self._probe_summary(res),
+                            f"{name}: {cur!r}→{alt!r} (após={res['attr_after_write']!r}){write_note}; "
+                            + self._probe_summary(res),
                             {"probe": res})
                 # restaura valor anterior
                 if read_attr(name) != cur:
@@ -934,13 +940,22 @@ class QuietWakeTest(bt.BatteryTest):
 
             # análise do isolamento
             culprits = [n for n, r in self.attr_probe_results.items()
-                        if r.get("woke") or r.get("dmesg_nvrm_assert_count")]
+                        if r.get("attr_write_ok") and (r.get("woke") or r.get("dmesg_nvrm_assert_count"))]
+            rejected = {n: {"errno": ((r.get("action") or {}).get("write") or {}).get("errno"),
+                            "error": ((r.get("action") or {}).get("write") or {}).get("error")}
+                        for n, r in self.attr_probe_results.items() if not r.get("attr_write_ok")}
             profile_wake = bool(r_quiet_orig.get("woke") or r_quiet_orig.get("dmesg_nvrm_assert_count"))
+            pp_active = self._probe_attr("probe.platform_profile_direto_asusd_ativo")
+            pp_stopped = self._probe_attr("probe.platform_profile_direto_asusd_parado")
+            pp_trigger = pp_stopped
             self.record("analise.isolamento_atributos", True,
-                        f"perfil Quiet original acordou={profile_wake}; atributos que acordam={culprits or 'nenhum'}; "
-                        f"platform_profile direto (asusd ativo) acordou={self._probe_attr('probe.platform_profile_direto_asusd_ativo')}; "
-                        f"platform_profile direto (asusd parado) acordou={self._probe_attr('probe.platform_profile_direto_asusd_parado')}",
+                        f"perfil Quiet original acordou={profile_wake}; platform_profile direto (asusd ativo) acordou={pp_active}; "
+                        f"platform_profile direto (asusd parado) acordou={pp_stopped} → platform_profile em si é gatilho de wake; "
+                        f"atributos com escrita efetiva que acordam={culprits or 'nenhum'}; "
+                        f"escritas rejeitadas={rejected or 'nenhuma'}",
                         {"atributos_que_acordam": culprits,
+                         "escritas_rejeitadas": rejected,
+                         "platform_profile_gatilho_wake": pp_trigger,
                          "perfil_quiet_original": self._probe_result("probe.perfil_quiet_original"),
                          "atributos": {n: self._probe_result(f"probe.atributo_{n}") for n in ATTR_NAMES}})
 
@@ -1080,80 +1095,114 @@ class QuietWakeTest(bt.BatteryTest):
                     + f"; escritas_default={ {k: (v.get('written'), v.get('write', {}).get('errno')) for k, v in prep['attr_writes'].items()} }",
                     {"prep": prep, "attrs_before": attrs_before})
 
-        # perfil Quiet via helper (é o que a política usa)
+        attrs_before = read_attrs_all()
+
+        def extract_skips(pj: dict):
+            cw_skip = None
+            prof_skip = None
+            for sr in (pj.get("results") or []):
+                step = sr.get("step") or {}
+                if step.get("action") == "cardwire":
+                    cw_skip = (sr.get("result") or {}).get("skipped")
+                if step.get("action") == "asus_profile":
+                    prof_skip = (sr.get("result") or {}).get("skipped")
+            return cw_skip, prof_skip
+
+        # (A) política com perfil diferente em D3cold: o helper deve preservar
+        # D3cold (skip d3cold_preservado) em vez de escrever platform_profile.
+        res_guard = self._run_probe(
+            f"{label}_policy_guard_balanced",
+            lambda: self._cmd_action([str(HELPER), "--root", str(ROOT), "policy", "--execute"],
+                                     timeout=120, parse_json=True),
+            max(float(self.args.window), 12.0), float(self.args.return_timeout),
+            note="mitigação: policy --execute a partir de balanced com dGPU em D3cold (deve adiar a troca de perfil)")
+        prof_guard = eco.read_text(PLATFORM_PROFILE)
+        pg = ((res_guard.get("action") or {}).get("json") or {})
+        plan_g = pg.get("plan") or {}
+        cw_skip_g, prof_skip_g = extract_skips(pg)
+        guard_clean = (not res_guard.get("woke")) and res_guard.get("dmesg_nvrm_assert_count") == 0
+        guard_ok = (guard_clean and pg.get("ok") is True
+                    and plan_g.get("policy") == "optimized-battery"
+                    and prof_guard.lower() == "balanced"
+                    and prof_skip_g == "d3cold_preservado")
+        self.record(f"mitigacao.{label}.policy_d3cold_guard_sem_wake", guard_ok,
+                    f"{self._probe_summary(res_guard)}; policy={plan_g.get('policy')!r}; "
+                    f"perfil_final={prof_guard!r}; cardwire_skipped={cw_skip_g!r}; "
+                    f"profile_skipped={prof_skip_g!r}; deferred={pg.get('deferred_d3cold')}",
+                    {"probe": res_guard, "helper": pg, "profile_after": prof_guard,
+                     "cardwire_skipped": cw_skip_g, "profile_skipped": prof_skip_g,
+                     "clean": guard_clean})
+
+        variant_doc = {"label": label, "disable_tuning": disable_tuning,
+                       "clear_armoury": clear_armoury, "ok": False,
+                       "policy_guard": {"clean": guard_clean, "ok": guard_ok,
+                                        "profile_after": prof_guard,
+                                        "profile_skipped": prof_skip_g,
+                                        "woke": res_guard.get("woke"),
+                                        "nvrm_asserts": res_guard.get("dmesg_nvrm_assert_count")}}
+        if not guard_ok:
+            self.mitigation_results.append(variant_doc)
+            return False
+
+        # (B) troca explícita Balanced→Quiet: platform_profile em D3cold ainda
+        # acorda ~22 s (limitação ACPI/firmware), mas sem NVRM assert e sem
+        # writes de atributos asus-armoury quando o tuning DC Quiet está off.
+        self._ensure_d3cold(f"{label} antes troca explícita")
         res_q = self._run_probe(
             f"{label}_profile_set_quiet",
             lambda: self._cmd_action([str(HELPER), "--root", str(ROOT), "profile", "set", "Quiet"],
                                      timeout=35, parse_json=True),
             float(self.args.window), float(self.args.return_timeout),
-            note="mitigação: helper profile set Quiet a partir de balanced")
+            note="mitigação: helper profile set Quiet explícito a partir de balanced")
         prof_after = eco.read_text(PLATFORM_PROFILE)
         attrs_after = read_attrs_all()
         changed = self._attrs_diff(attrs_before, attrs_after)
         res_q["attrs_after_changed"] = changed
         aj = ((res_q.get("action") or {}).get("json") or {})
-        clean = (not res_q.get("woke")) and res_q.get("dmesg_nvrm_assert_count") == 0
-        ok = clean and prof_after.lower() == "quiet" and aj.get("ok") is True
-        self.record(f"mitigacao.{label}.quiet_sem_wake", ok,
-                    f"{self._probe_summary(res_q)}; perfil_final={prof_after!r}; attrs_delta={changed}",
+        q_ok = (res_q.get("dmesg_nvrm_assert_count") == 0
+                and prof_after.lower() == "quiet" and aj.get("ok") is True
+                and changed == {})
+        self.record(f"mitigacao.{label}.troca_explicita_quiet_sem_nvrm_assert", q_ok,
+                    f"{self._probe_summary(res_q)}; perfil_final={prof_after!r}; attrs_delta={changed}; "
+                    "nota: platform_profile em D3cold ainda acorda ~22s (limitação ACPI/firmware) — o que se elimina aqui é o NVRM assert e os writes asus-armoury",
                     {"probe": res_q, "profile_after": prof_after, "attrs_after": attrs_after,
-                     "attrs_changed": changed, "clean": clean, "helper_ok": aj.get("ok")})
-        variant_doc = {"label": label, "disable_tuning": disable_tuning,
-                       "clear_armoury": clear_armoury, "ok": False,
-                       "profile_set": {"clean": clean, "profile_after": prof_after,
-                                       "woke": res_q.get("woke"),
-                                       "first_non_d3cold_t": res_q.get("first_non_d3cold_t"),
-                                       "d0_total_s": res_q.get("non_d3cold_total_s"),
-                                       "nvrm_asserts": res_q.get("dmesg_nvrm_assert_count"),
-                                       "attrs_changed": changed}}
-        if not ok:
+                     "attrs_changed": changed, "helper_ok": aj.get("ok"),
+                     "wake_esperado_platform_profile": bool(res_q.get("woke"))})
+        variant_doc["profile_set"] = {"ok": q_ok, "profile_after": prof_after,
+                                      "woke": res_q.get("woke"),
+                                      "first_non_d3cold_t": res_q.get("first_non_d3cold_t"),
+                                      "d0_total_s": res_q.get("non_d3cold_total_s"),
+                                      "nvrm_asserts": res_q.get("dmesg_nvrm_assert_count"),
+                                      "attrs_changed": changed}
+        if not q_ok:
             self.mitigation_results.append(variant_doc)
             return False
 
-        # valida helper policy --execute (bateria) com a configuração mitigada
-        try:
-            prep2 = self._prepare_working_state("balanced", set_defaults=True, label=f"{label} policy prep")
-            prep2_ok = True
-        except Exception as e:
-            prep2 = {"error": str(e)}
-            prep2_ok = False
-        self.record(f"mitigacao.{label}.policy_preparacao", prep2_ok,
-                    f"preparado perfil=balanced attrs default D3cold={prep2_ok}",
-                    {"prep": prep2})
-        if not prep2_ok:
-            variant_doc["policy_error"] = prep2.get("error")
-            self.mitigation_results.append(variant_doc)
-            return False
-
+        # (C) estado estável do Eco: perfil já Quiet + cardwire Integrated; a
+        # política deve ser 100% early-return, sem wake nem NVRM assert.
+        self._ensure_d3cold(f"{label} pós troca explícita")
         res_pol = self._run_probe(
             f"{label}_policy_execute",
             lambda: self._cmd_action([str(HELPER), "--root", str(ROOT), "policy", "--execute"],
                                      timeout=120, parse_json=True),
             max(float(self.args.window), 12.0), float(self.args.return_timeout),
-            note="mitigação: helper policy --execute em bateria (cardwire early-return + Quiet)")
+            note="mitigação: policy --execute em bateria já com perfil Quiet e cardwire Integrated")
         prof_pol = eco.read_text(PLATFORM_PROFILE)
         pj = ((res_pol.get("action") or {}).get("json") or {})
         plan = pj.get("plan") or {}
-        steps_res = pj.get("results") or []
-        cw_skip = None
-        prof_skip = None
-        for sr in steps_res:
-            step = sr.get("step") or {}
-            if step.get("action") == "cardwire":
-                cw_skip = (sr.get("result") or {}).get("skipped")
-            if step.get("action") == "asus_profile":
-                prof_skip = (sr.get("result") or {}).get("skipped")
+        cw_skip, prof_skip = extract_skips(pj)
         pol_clean = (not res_pol.get("woke")) and res_pol.get("dmesg_nvrm_assert_count") == 0
         pol_ok = (pol_clean and pj.get("ok") is True and prof_pol.lower() == "quiet"
-                  and plan.get("policy") == "optimized-battery")
-        self.record(f"mitigacao.{label}.policy_execute_sem_wake", pol_ok,
+                  and plan.get("policy") == "optimized-battery"
+                  and prof_skip == "already_current")
+        self.record(f"mitigacao.{label}.policy_quiet_ja_aplicado_sem_wake", pol_ok,
                     f"{self._probe_summary(res_pol)}; policy={plan.get('policy')!r}; "
                     f"perfil_final={prof_pol!r}; cardwire_skipped={cw_skip!r}; profile_skipped={prof_skip!r}",
                     {"probe": res_pol, "helper": pj, "profile_after": prof_pol,
                      "cardwire_skipped": cw_skip, "profile_skipped": prof_skip,
                      "clean": pol_clean})
 
-        # repetição idempotente (já em Quiet/Integrated) — não deve reaplicar nem acordar
+        # (D) repetição idempotente
         res_rep = self._run_probe(
             f"{label}_policy_repetida",
             lambda: self._cmd_action([str(HELPER), "--root", str(ROOT), "policy", "--execute"],
@@ -1161,14 +1210,16 @@ class QuietWakeTest(bt.BatteryTest):
             max(6.0, float(self.args.window) / 2.0), float(self.args.return_timeout),
             note="mitigação: repetição de policy --execute já em Quiet/Integrated")
         rj = ((res_rep.get("action") or {}).get("json") or {})
+        r_prof_skip = extract_skips(rj)[1]
         rep_clean = (not res_rep.get("woke")) and res_rep.get("dmesg_nvrm_assert_count") == 0
         rep_ok = rep_clean and rj.get("ok") is True
         res_rep["attrs_after_changed"] = {}
         self.record(f"mitigacao.{label}.policy_repetida_sem_wake", rep_ok,
-                    f"{self._probe_summary(res_rep)}; helper_ok={rj.get('ok')}",
-                    {"probe": res_rep, "helper": rj, "clean": rep_clean})
+                    f"{self._probe_summary(res_rep)}; helper_ok={rj.get('ok')} profile_skipped={r_prof_skip!r}",
+                    {"probe": res_rep, "helper": rj, "clean": rep_clean,
+                     "profile_skipped": r_prof_skip})
 
-        variant_doc["ok"] = bool(pol_ok and rep_ok)
+        variant_doc["ok"] = bool(guard_ok and q_ok and pol_ok and rep_ok)
         variant_doc["policy"] = {"clean": pol_clean, "ok": pol_ok,
                                  "policy": plan.get("policy"), "profile_after": prof_pol,
                                  "cardwire_skipped": cw_skip, "profile_skipped": prof_skip,
