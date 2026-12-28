@@ -1,0 +1,39 @@
+#!/bin/sh
+# Compila tudo que é local (ferramentas C, daemon/helper Rust, UI Qt6/QML) e
+# roda as verificações estáticas. Não precisa de root e não instala nada.
+set -eu
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$DIR"
+
+echo "== ferramentas C =="
+sh bin/asustuf-build-tools
+
+echo "== daemon/helper Rust =="
+if command -v cargo >/dev/null 2>&1; then
+    cargo build --release --manifest-path daemon/Cargo.toml
+elif [ -x "$HOME/.cargo/bin/cargo" ]; then
+    PATH="$HOME/.cargo/bin:$PATH" cargo build --release --manifest-path daemon/Cargo.toml
+else
+    echo "ERRO: cargo/rust não encontrado. Instale com 'sudo pacman -S --needed rust' (ou rustup) e rode de novo." >&2
+    exit 1
+fi
+test -x daemon/target/release/asustufd
+test -x daemon/target/release/asustuf-helper
+
+echo "== UI Qt6/QML + Kirigami =="
+sh bin/asustuf-build-ui
+test -x build/asustuf-control
+
+echo "== verificações estáticas =="
+python3 -m py_compile bin/asustuf-gamevisual bin/asustuf-brightness bin/asustuf-eco-boot bin/asustuf-battery-test bin/asustuf-final-test bin/asustuf-night-lab tools/extract-gamevisual-luts.py
+sh -n bin/asustuf-build-tools
+sh -n bin/asustuf-build-ui
+sh -n bin/asustuf-build-all
+sh -n bin/asustuf-control
+sh -n bin/asustuf-night-run
+# scripts do driver obrigatório (submódulo driver/ ou ASUSTUF_DRIVER_ROOT)
+DRIVER_DIR="${ASUSTUF_DRIVER_ROOT:-$DIR/driver}"
+for f in asustuf-mux-preflight asustuf-mux-status asustuf-mux-switch asustuf-mux-reboot-wmi; do
+    [ -f "$DRIVER_DIR/bin/$f" ] && sh -n "$DRIVER_DIR/bin/$f"
+done
+echo "OK: build completo em $DIR/build e $DIR/daemon/target/release"

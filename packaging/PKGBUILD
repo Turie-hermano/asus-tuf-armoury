@@ -1,0 +1,66 @@
+# Armoury recriado / TUF Control — pacote de SOFTWARE.
+# O driver de MUX (módulo asustufmux + scripts asustuf-mux-*) vem do pacote
+# obrigatório `asus-tuf-control` (repo github.com/turiehermano24-tech/asus-tuf-control).
+# Esqueleto experimental; não testado com makepkg completo neste ambiente.
+
+pkgname=asus-tuf-armoury
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Armoury recriado / TUF Control para ASUS TUF FX507VV (software; requer driver asus-tuf-control)"
+arch=('x86_64')
+url="https://github.com/turiehermano24-tech/asus-tuf-armoury"
+license=('MIT')
+depends=('asus-tuf-control' 'cardwire' 'asusctl' 'power-profiles-daemon' 'flatpak'
+         'kscreen' 'python' 'python-dbus' 'qt6-declarative' 'kirigami' 'lcms2'
+         'libdrm' 'polkit')
+makedepends=('rust' 'gcc' 'pkgconf' 'qt6-base' 'qt6-tools' 'git')
+optdepends=('nvidia-open: módulos open da NVIDIA'
+            'linux-cachyos-headers: headers para o driver no CachyOS'
+            'linux-headers: headers para o driver no Arch')
+source=("git+https://github.com/turiehermano24-tech/asus-tuf-armoury.git#branch=main")
+sha256sums=('SKIP')
+
+build() {
+  cd "$srcdir/asus-tuf-armoury"
+  export PATH="$HOME/.cargo/bin:$PATH"
+  sh bin/asustuf-build-all
+}
+
+package() {
+  local libdir="$pkgdir/usr/local/lib/asustuf-armoury"
+  local entry name target
+  cd "$srcdir/asus-tuf-armoury"
+
+  install -d "$libdir" "$pkgdir/usr/local/bin" "$pkgdir/usr/share/applications" \
+    "$pkgdir/usr/lib/systemd/user" "$pkgdir/usr/share/doc/$pkgname" \
+    "$pkgdir/usr/share/licenses/$pkgname"
+
+  cp -a bin gamevisual tools docs README.md LICENSE "$libdir/"
+  rm -rf "$libdir/bin/__pycache__" "$libdir/tools/__pycache__"
+  install -d "$libdir/build" "$libdir/daemon/target/release" "$libdir/ui"
+  install -m755 build/drm-lut build/mk-icc build/asustuf-control "$libdir/build/"
+  install -m755 daemon/target/release/asustufd daemon/target/release/asustuf-helper \
+    "$libdir/daemon/target/release/"
+  cp -a ui/qml "$libdir/ui/"
+  install -m644 packaging/asustuf-control.desktop "$pkgdir/usr/share/applications/"
+  install -m644 systemd/asustufd.service "$pkgdir/usr/lib/systemd/user/"
+  install -m644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -m644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+
+  # Scripts Python resolvem __file__ com Path.resolve(): symlink direto preserva a raiz.
+  for name in asustuf-gamevisual asustuf-brightness asustuf-battery-test asustuf-eco-boot asustuf-night-lab asustuf-final-test; do
+    ln -sf "/usr/local/lib/asustuf-armoury/bin/$name" "$pkgdir/usr/local/bin/$name"
+  done
+  ln -sf /usr/local/lib/asustuf-armoury/daemon/target/release/asustuf-helper "$pkgdir/usr/local/bin/asustuf-helper"
+  ln -sf /usr/local/lib/asustuf-armoury/build/drm-lut "$pkgdir/usr/local/bin/asustuf-drm-lut"
+
+  # Scripts shell calculam a raiz por $0/..: wrappers preservam o caminho real.
+  for entry in \
+      "asustuf-control:bin/asustuf-control" \
+      "asustuf-night-run:bin/asustuf-night-run"; do
+    name="${entry%%:*}"
+    target="${entry#*:}"
+    printf '#!/bin/sh\nexec /usr/local/lib/asustuf-armoury/%s "$@"\n' "$target" > "$pkgdir/usr/local/bin/$name"
+    chmod 755 "$pkgdir/usr/local/bin/$name"
+  done
+}

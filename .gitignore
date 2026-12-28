@@ -1,0 +1,23 @@
+# Build artifacts (ferramentas C / Rust / UI / Python)
+*.o
+*.ko
+*.mod
+*.mod.c
+*.mod.o
+*.mod.S
+*.symvers
+*.order
+*.cmd
+.tmp_versions/
+/build/
+/daemon/target/
+__pycache__/
+*.pyc
+*.log
+# submódulo do driver (conteúdo próprio; gitlink + .gitmodules ficam versionados)
+# lixo de editor/OS
+.DS_Store
+Thumbs.db
+*~
+.vscode/
+.idea/

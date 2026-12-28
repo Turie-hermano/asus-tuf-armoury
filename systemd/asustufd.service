@@ -1,0 +1,16 @@
+[Unit]
+Description=TUF Control daemon (ASUS TUF FX507VV — software; driver asus-tuf-control)
+Documentation=file:///usr/local/lib/asustuf-armoury/docs/software.md
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/lib/asustuf-armoury/daemon/target/release/asustufd --root /usr/local/lib/asustuf-armoury
+Restart=on-failure
+RestartSec=2
+Environment=ASUSTUF_ROOT=/usr/local/lib/asustuf-armoury
+Environment=ASUSTUF_DRIVER_ROOT=/usr/local/lib/asustuf-control
+
+[Install]
+WantedBy=graphical-session.target
