@@ -11,10 +11,11 @@ Rectangle {
     property string iconFallback: ""
     property bool highlight: false
     property int cutSize: 10
+    property int padding: 18
     default property alias content: body.data
 
     color: "transparent"
-    implicitHeight: body.implicitHeight + 36
+    implicitHeight: body.implicitHeight + padding * 2
 
     Canvas {
         id: bg
@@ -53,7 +54,8 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.margins: 18
+        anchors.bottom: parent.bottom
+        anchors.margins: card.padding
         spacing: 10
 
         RowLayout {

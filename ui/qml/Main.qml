@@ -736,17 +736,6 @@ Kirigami.ApplicationWindow {
                 }
 
                 Item { Layout.fillHeight: true }
-
-                Rectangle { Layout.fillWidth: true; height: 1; color: theme.lineSoft }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    Rectangle { width: 7; height: 7; radius: 3.5; color: root.backendError.length === 0 ? root.cGreen : root.cRed }
-                    Text {
-                        text: root.backendError.length === 0 ? "Serviço conectado" : "Serviço desconectado"
-                        color: root.cMuted; font.pixelSize: 10; Layout.fillWidth: true
-                    }
-                }
             }
         }
 
@@ -757,12 +746,13 @@ Kirigami.ApplicationWindow {
             spacing: 0
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 68
+                Layout.preferredHeight: 76
                 color: root.cBg
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.line }
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 28; anchors.rightMargin: 28
+                    anchors.topMargin: 8; anchors.bottomMargin: 8
                     spacing: 12
                     ColumnLayout {
                         Layout.fillWidth: true
@@ -838,8 +828,15 @@ Kirigami.ApplicationWindow {
                 C.ScrollView {
                     id: page0; clip: true; contentWidth: availableWidth
                     C.ScrollBar.vertical.policy: C.ScrollBar.AsNeeded
-                    ColumnLayout {
-                        width: page0.availableWidth - 56; x: 28; y: 20; spacing: 16
+                    Item {
+                        width: page0.availableWidth
+                        height: Math.max(page0.availableHeight, homeColumn.implicitHeight + 20)
+                        ColumnLayout {
+                            id: homeColumn
+                            anchors.fill: parent
+                            anchors.leftMargin: 28; anchors.rightMargin: 28
+                            anchors.topMargin: 10; anchors.bottomMargin: 10
+                            spacing: 10
 
                         RowLayout {
                             Layout.fillWidth: true
@@ -1088,9 +1085,13 @@ Kirigami.ApplicationWindow {
                             }
                         }
 
-                        // Faixa de modo de operação (perfis) como no rodapé do Home original
+                        // Faixa de modo de operação (perfis) fixa no rodapé da tela,
+                        // acompanhando o redimensionamento vertical da janela.
                         Card {
                             Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.minimumHeight: 142
+                            padding: 14
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 8
@@ -1112,10 +1113,12 @@ Kirigami.ApplicationWindow {
                             }
                             RowLayout {
                                 Layout.fillWidth: true
+                                Layout.fillHeight: true
                                 Layout.topMargin: 4
                                 spacing: 10
                                 ProfileOption {
                                     Layout.fillWidth: true
+                                    Layout.fillHeight: true
                                     title: "Silencioso"
                                     iconName: "silence"; iconOn: "silence_on"; iconFallback: "audio-volume-low"
                                     active: root.profileNow === "quiet"
@@ -1123,6 +1126,7 @@ Kirigami.ApplicationWindow {
                                 }
                                 ProfileOption {
                                     Layout.fillWidth: true
+                                    Layout.fillHeight: true
                                     title: "Equilibrado"
                                     iconName: "balanced"; iconOn: "balanced_on"; iconFallback: "speedometer"
                                     active: root.profileNow === "balanced"
@@ -1130,12 +1134,14 @@ Kirigami.ApplicationWindow {
                                 }
                                 ProfileOption {
                                     Layout.fillWidth: true
+                                    Layout.fillHeight: true
                                     title: "Desempenho"
                                     iconName: "perf"; iconOn: "perf_on"; iconFallback: "media-playback-start"
                                     active: root.profileNow === "performance"
                                     onClicked: root.runProfile("Performance")
                                 }
                             }
+                        }
                         }
                     }
                 }

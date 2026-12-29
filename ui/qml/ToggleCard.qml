@@ -14,7 +14,7 @@ Rectangle {
     property bool available: true
     signal toggled(bool want)
 
-    implicitHeight: 204
+    implicitHeight: 184
     radius: 2
     color: checked ? theme.accentWash : theme.surfaceLow
     border.color: checked ? theme.accentBorder : (mouse.containsMouse && available ? theme.borderStrong : theme.borderSoft)

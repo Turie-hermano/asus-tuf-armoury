@@ -213,3 +213,21 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
   por lógica + screenshots offscreen e teste unitário do Theme); página
   Definições com página inicial escolhida; demais itens da rodada anterior
   seguem em aberto.
+
+
+## Rodada 5 (2026-12-29): ajustes de layout, abas e textos
+
+- **Início responsivo:** o cartão "Modo de operação" acompanha a altura da
+  janela e fica fixo no rodapé da tela (testado offscreen em 1440×900 e
+  1440×720); removido o indicador "Serviço conectado" da barra lateral.
+- **Definições do sistema:** as 6 abas dividem a barra em largura igual (com
+  ajuste automático de fonte em janelas estreitas), mais altura e texto com
+  espaçamento superior; cards de Configuração do sistema em linhas 3 + 2
+  equilibradas; Suspensão assistida com descrição curta e "Sobre a suspensão
+  assistida" compacto (cabe em 1440×900); aba Desempenho da GPU com
+  explicações textuais por modo (Ultimate/Standard/Eco/Otimizado) no lugar dos
+  diagramas Tela–Intel–RTX e cartão "Painel atual" textual.
+- **Textos:** removidos "ao vivo" e jargões de depuração, colunas PID e
+  menções a SIGTERM; textos de Monitor e suspensão simplificados.
+- **Validação:** screenshots offscreen sem avisos QML das 8 páginas/abas e dos
+  tamanhos 1440×900, 1440×720 e 1120×720; `asustuf-build-all` OK.

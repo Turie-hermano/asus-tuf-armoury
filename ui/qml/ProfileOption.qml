@@ -11,7 +11,7 @@ Rectangle {
     property bool active: false
     signal clicked()
 
-    implicitHeight: 72
+    implicitHeight: 66
     radius: 2
     color: active ? theme.accentSelected : (mouse.containsMouse ? theme.surfaceHover2 : "transparent")
     border.color: active ? theme.accentSelectedBorder : (mouse.containsMouse ? theme.borderHover : theme.lineSoft)

@@ -229,21 +229,24 @@ Item {
         anchors.fill: parent
         spacing: 0
 
-        // Abas internas do notebook
+        // Abas internas do notebook — 6 itens dividindo a largura igualmente
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 52
+            Layout.preferredHeight: 62
             color: theme.bg
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.lineSoft }
-            RowLayout {
+            Row {
+                id: tabsRow
                 anchors.fill: parent
                 anchors.leftMargin: 28; anchors.rightMargin: 28
+                anchors.topMargin: 6; anchors.bottomMargin: 4
                 spacing: 4
                 Repeater {
                     model: nb.tabs
                     delegate: Rectangle {
-                        Layout.fillHeight: true
-                        implicitWidth: tabText.implicitWidth + 34
+                        width: (tabsRow.width - (nb.tabs.length - 1) * tabsRow.spacing) / nb.tabs.length
+                        height: tabsRow.height
+                        radius: 2
                         color: nb.currentTab === index ? theme.accentSelected : (tabMouse.containsMouse ? theme.surfaceHover : "transparent")
                         Rectangle {
                             visible: nb.currentTab === index
@@ -253,10 +256,16 @@ Item {
                         Text {
                             id: tabText
                             anchors.centerIn: parent
+                            width: parent.width - 12
                             text: modelData
                             color: nb.currentTab === index ? theme.text : theme.text2
-                            font.pixelSize: 13
+                            font.pixelSize: 12
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 9
                             font.weight: nb.currentTab === index ? Font.DemiBold : Font.Normal
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
+                            verticalAlignment: Text.AlignVCenter
                         }
                         MouseArea {
                             id: tabMouse
@@ -267,7 +276,6 @@ Item {
                         }
                     }
                 }
-                Item { Layout.fillWidth: true }
             }
         }
 
@@ -281,7 +289,7 @@ Item {
                 id: tab0; clip: true; contentWidth: availableWidth
                 C.ScrollBar.vertical.policy: C.ScrollBar.AsNeeded
                 ColumnLayout {
-                    width: tab0.availableWidth - 56; x: 28; y: 20; spacing: 14
+                    width: tab0.availableWidth - 56; x: 28; y: 14; spacing: 10
 
                     Card {
                         Layout.fillWidth: true
@@ -328,74 +336,83 @@ Item {
                         }
                     }
 
-                    GridLayout {
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        columns: 3
-                        columnSpacing: 14
-                        rowSpacing: 14
+                        spacing: 14
 
-                        ToggleCard {
+                        Row {
+                            id: toggleRow1
                             Layout.fillWidth: true
-                            title: "Touchpad"
-                            description: "Liga ou desliga o touchpad integrado nesta sessão."
-                            iconName: "touchpad"; iconFallback: "input-touchpad"
-                            checked: nb.tpCfg.enabled === true
-                            available: nb.tpCfg.available === true
-                            busy: nb.tpBusy || app.busy
-                            onToggled: function(want) { nb.setTouchpad(want); }
-                        }
-                        ToggleCard {
-                            Layout.fillWidth: true
-                            title: "Atalho (Tecla AC)"
-                            description: nb.shortcutCfg.owner === "rog-control-center"
-                                ? "Tecla AC (Launch 3) está com o ROG Control Center. Troca exige recarregar o KWin."
-                                : "Usa a Tecla AC (Launch 3) para abrir o TUF Control."
-                            iconName: "ac_key"; iconFallback: "input-keyboard"
-                            checked: nb.shortcutCfg.owner === "tuf-control"
-                            available: true
-                            busy: app.busy
-                            onToggled: function(want) { app.runHelper("Atalho do TUF Control", ["shortcut", want ? "enable" : "disable"]); }
-                        }
-                        ToggleCard {
-                            Layout.fillWidth: true
-                            title: "Suspensão assistida"
-                            description: "Equivalente Linux ao Assistente de Suspensão Moderno: após 60 min em suspensão, hiberna para economizar bateria."
-                            iconName: "modern_standby"; iconFallback: "system-suspend"
-                            checked: nb.modernCfg.enabled === true
-                            available: nb.modernCfg.available !== false || nb.modernCfg.enabled === true
-                            busy: app.busy
-                            onToggled: function(want) {
-                                app.runHelper(want ? "Ativar suspensão assistida" : "Desativar suspensão assistida",
-                                              ["modern-standby", want ? "enable" : "disable", "--delay-min", "60"]);
+                            spacing: 14
+                            ToggleCard {
+                                width: (toggleRow1.width - 2 * toggleRow1.spacing) / 3
+                                title: "Touchpad"
+                                description: "Liga ou desliga o touchpad integrado nesta sessão."
+                                iconName: "touchpad"; iconFallback: "input-touchpad"
+                                checked: nb.tpCfg.enabled === true
+                                available: nb.tpCfg.available === true
+                                busy: nb.tpBusy || app.busy
+                                onToggled: function(want) { nb.setTouchpad(want); }
+                            }
+                            ToggleCard {
+                                width: (toggleRow1.width - 2 * toggleRow1.spacing) / 3
+                                title: "Atalho (Tecla AC)"
+                                description: nb.shortcutCfg.owner === "rog-control-center"
+                                    ? "Tecla AC (Launch 3) está com o ROG Control Center. Troca exige recarregar o KWin."
+                                    : "Usa a Tecla AC (Launch 3) para abrir o TUF Control."
+                                iconName: "ac_key"; iconFallback: "input-keyboard"
+                                checked: nb.shortcutCfg.owner === "tuf-control"
+                                available: true
+                                busy: app.busy
+                                onToggled: function(want) { app.runHelper("Atalho do TUF Control", ["shortcut", want ? "enable" : "disable"]); }
+                            }
+                            ToggleCard {
+                                width: (toggleRow1.width - 2 * toggleRow1.spacing) / 3
+                                title: "Suspensão assistida"
+                                description: "Hiberna após 60 min em suspensão para economizar bateria."
+                                iconName: "modern_standby"; iconFallback: "system-suspend"
+                                checked: nb.modernCfg.enabled === true
+                                available: nb.modernCfg.available !== false || nb.modernCfg.enabled === true
+                                busy: app.busy
+                                onToggled: function(want) {
+                                    app.runHelper(want ? "Ativar suspensão assistida" : "Desativar suspensão assistida",
+                                                  ["modern-standby", want ? "enable" : "disable", "--delay-min", "60"]);
+                                }
                             }
                         }
-                        ToggleCard {
+
+                        Row {
+                            id: toggleRow2
                             Layout.fillWidth: true
-                            title: "Sincronização do modo de energia"
-                            description: "Na tomada: Desempenho e RTX liberada. Na bateria: Silencioso e RTX bloqueada (política automática)."
-                            iconName: "power_sync"; iconFallback: "system-run"
-                            checked: app.policyAutoEnabled === true
-                            busy: app.busy
-                            onToggled: function(want) { app.setPowerSync(want); }
-                        }
-                        ToggleCard {
-                            Layout.fillWidth: true
-                            title: "60 Hz no modo Eco"
-                            description: "Usa 60 Hz no painel interno enquanto o modo Eco estiver ativo e restaura a maior taxa (165 Hz) fora dele."
-                            iconName: "refresh_rate"; iconFallback: "video-display"
-                            checked: nb.ecoRefreshCfg.enabled === true
-                            busy: app.busy
-                            onToggled: function(want) { app.setEcoRefresh(want); }
+                            spacing: 14
+                            ToggleCard {
+                                width: (toggleRow2.width - toggleRow2.spacing) / 2
+                                title: "Sincronização do modo de energia"
+                                description: "Na tomada: Desempenho e RTX liberada. Na bateria: Silencioso e RTX bloqueada (política automática)."
+                                iconName: "power_sync"; iconFallback: "system-run"
+                                checked: app.policyAutoEnabled === true
+                                busy: app.busy
+                                onToggled: function(want) { app.setPowerSync(want); }
+                            }
+                            ToggleCard {
+                                width: (toggleRow2.width - toggleRow2.spacing) / 2
+                                title: "60 Hz no modo Eco"
+                                description: "Usa 60 Hz no painel interno enquanto o modo Eco estiver ativo e restaura a maior taxa (165 Hz) fora dele."
+                                iconName: "refresh_rate"; iconFallback: "video-display"
+                                checked: nb.ecoRefreshCfg.enabled === true
+                                busy: app.busy
+                                onToggled: function(want) { app.setEcoRefresh(want); }
+                            }
                         }
                     }
 
                     Card {
                         Layout.fillWidth: true
                         title: "Sobre a suspensão assistida"
-                        subtitle: "O recurso original da ASUS não existe no Linux; este é o equivalente com systemd"
+                        subtitle: "Equivalente ao Assistente de Suspensão Moderno do Windows usando o systemd"
                         Text {
                             Layout.fillWidth: true
-                            text: "No Windows, o Assistente de Suspensão Moderno coloca o notebook em hibernação quando ele passa tempo demais em espera moderna na bateria, evitando descarga excessiva. No Linux, ativamos o suspend-then-hibernate do systemd com atraso de 60 minutos e o ajuste correspondente na tampa/tecla de suspensão.\n\nPré-requisitos: swap em disco suficiente, parâmetros resume no kernel e hibernação suportada. Não é recomendado com o painel conectado à RTX no modo Ultimate. Ao desligar, os arquivos criados são removidos."
+                            text: "No Windows, o recurso hiberna o notebook após um longo período em espera moderna na bateria. No Linux, o TUF Control usa a suspensão seguida de hibernação (systemd) após 60 minutos e ajusta a tampa/tecla de suspensão.\n\nRequer swap em disco, retomada configurada no kernel e hibernação suportada. Evite com o painel na RTX no modo Ultimate. Ao desligar, tudo é revertido."
                             color: theme.textSoft
                             font.pixelSize: 12
                             wrapMode: Text.Wrap
@@ -461,7 +478,6 @@ Item {
                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: nb.selectAll("mem", nb.selectedCount("mem") !== nb.visibleMem.length) }
                             }
                             Text { text: "Processo"; color: theme.text2; font.pixelSize: 11; Layout.fillWidth: true }
-                            Text { text: "PID"; color: theme.text2; font.pixelSize: 11; Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight }
                             Text { text: "Memória"; color: theme.text2; font.pixelSize: 11; Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
                         }
                         Rectangle { Layout.fillWidth: true; height: 1; color: theme.lineStrong }
@@ -488,10 +504,9 @@ Item {
                                     }
                                     ColumnLayout {
                                         Layout.fillWidth: true; spacing: 0
-                                        Text { text: modelData.name || ("PID " + modelData.pid); color: theme.text; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
+                                        Text { text: modelData.name || "Processo sem nome"; color: theme.text; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
                                         Text { visible: modelData.cmd && modelData.cmd.length > 0; text: modelData.cmd || ""; color: theme.textFaint; font.pixelSize: 9; elide: Text.ElideRight; Layout.fillWidth: true }
                                     }
-                                    Text { text: String(modelData.pid); color: theme.textSoft; font.pixelSize: 11; Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight }
                                     Text { text: mb(modelData.rss_mb); color: theme.text; font.pixelSize: 12; font.weight: Font.DemiBold; Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
                                 }
                                 MouseArea {
@@ -531,7 +546,7 @@ Item {
                             title: "Ultimate"
                             subtitle: "Tela ligada direto na RTX 4060"
                             icon: "gpu_ultimate"; iconOn: "gpu_ultimate_on"; iconFallback: "video-display"
-                            diagramMode: "ultimate"
+                            explanation: "A dGPU controla integralmente a tela interna, entregando o máximo de desempenho."
                             active: app.muxState === "dgpu"
                             bullets: ["Maior desempenho em jogos e criação", "Mais consumo de energia — ideal na tomada"]
                             buttonText: app.muxState === "dgpu" ? "Em uso" : "Ativar Ultimate"
@@ -545,7 +560,7 @@ Item {
                             title: "Standard"
                             subtitle: "Tela na Intel; RTX 4060 sob demanda"
                             icon: "gpu_standard"; iconOn: "gpu_standard_on"; iconFallback: "computer"
-                            diagramMode: "standard"
+                            explanation: "A tela interna é gerenciada pela iGPU; a dGPU precisa passar por ela para exibir a imagem."
                             active: app.muxState !== "dgpu" && !app.cwIntegrated && !app.dgpuEco
                             bullets: ["Equilíbrio para o uso diário", "A RTX pode ser usada por jogos e aplicativos"]
                             buttonText: app.muxState === "dgpu" ? "Voltar ao Standard" : (app.cwIntegrated ? "Liberar RTX 4060" : "Em uso")
@@ -557,7 +572,7 @@ Item {
                             title: "Eco"
                             subtitle: "RTX 4060 bloqueada para economizar"
                             icon: "gpu_eco"; iconOn: "gpu_eco_on"; iconFallback: "battery-good"
-                            diagramMode: "eco"
+                            explanation: "A dGPU fica bloqueada e desligada; a tela interna é controlada apenas pela iGPU, economizando bateria."
                             active: app.muxState !== "dgpu" && app.cwIntegrated
                             bullets: ["Menor consumo, temperatura e ruído", "Desempenho gráfico reduzido"]
                             buttonText: app.muxState === "dgpu" ? "Indisponível no Ultimate" : (app.cwIntegrated ? "Em uso" : "Ativar Eco")
@@ -570,7 +585,7 @@ Item {
                             title: "Otimizado"
                             subtitle: "Muda conforme a fonte e o uso"
                             icon: "gpu_auto"; iconOn: "gpu_auto_on"; iconFallback: "emblem-system"
-                            diagramMode: "eco"
+                            explanation: "Alterna automaticamente entre desempenho na tomada e economia na bateria."
                             active: app.policyAutoEnabled === true
                             bullets: ["Tomada: desempenho liberado", "Bateria: Silencioso e RTX bloqueada"]
                             buttonText: app.policyAutoEnabled ? "Em uso" : "Ativar Otimizado"
@@ -583,34 +598,20 @@ Item {
                         Layout.fillWidth: true; spacing: 14
                         Card {
                             Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                            title: "Troca ao vivo do painel"
-                            subtitle: "Troca entre Intel e RTX 4060 com a sessão aberta"
+                            title: "Painel atual"
+                            subtitle: "Alternância entre a iGPU e a RTX 4060 com a sessão aberta"
                             RowLayout {
                                 Layout.fillWidth: true; spacing: 10
-                                Rectangle {
-                                    Layout.fillWidth: true; Layout.preferredHeight: 68; radius: 2
-                                    color: app.muxState === "igpu" ? theme.accentSelected : theme.input
-                                    border.color: app.muxState === "igpu" ? theme.accentBorder : theme.border; border.width: 1
-                                    RowLayout { anchors.centerIn: parent; spacing: 8
-                                        AppIcon { name: "laptop"; fallback: "computer"; active: app.muxState === "igpu"; implicitWidth: 20; implicitHeight: 20; color: theme.textIcon }
-                                        ColumnLayout { spacing: 1
-                                            Text { text: "Intel UHD"; color: theme.text; font.pixelSize: 13; font.weight: Font.DemiBold }
-                                            Text { text: app.muxState === "igpu" ? "Conectada" : "Em espera"; color: theme.textSoft; font.pixelSize: 10 }
-                                        }
-                                    }
+                                Pill {
+                                    label: app.muxState === "dgpu" ? "RTX 4060 (dGPU)" : "Intel (iGPU)"
+                                    tone: theme.accent
                                 }
-                                Text { text: "⇄"; color: theme.accent; font.pixelSize: 20 }
-                                Rectangle {
-                                    Layout.fillWidth: true; Layout.preferredHeight: 68; radius: 2
-                                    color: app.muxState === "dgpu" ? theme.accentSelected : theme.input
-                                    border.color: app.muxState === "dgpu" ? theme.accentBorder : theme.border; border.width: 1
-                                    RowLayout { anchors.centerIn: parent; spacing: 8
-                                        AppIcon { name: "gpu"; fallback: "video-display"; active: app.muxState === "dgpu"; implicitWidth: 20; implicitHeight: 20; color: theme.textIcon }
-                                        ColumnLayout { spacing: 1
-                                            Text { text: "RTX 4060"; color: theme.text; font.pixelSize: 13; font.weight: Font.DemiBold }
-                                            Text { text: app.muxState === "dgpu" ? "Conectada" : "Em espera"; color: theme.textSoft; font.pixelSize: 10 }
-                                        }
-                                    }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: app.muxState === "dgpu"
+                                          ? "A RTX 4060 controla diretamente a tela interna, com máximo desempenho."
+                                          : "A tela interna é gerenciada pela iGPU; a RTX 4060 entra quando necessário ou fica bloqueada no Eco."
+                                    color: theme.textSoft; font.pixelSize: 12; wrapMode: Text.Wrap; lineHeight: 1.2
                                 }
                             }
                             Text {
@@ -618,8 +619,8 @@ Item {
                                 color: theme.textSoft; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true; lineHeight: 1.25
                             }
                             RowLayout { Layout.fillWidth: true; spacing: 8
-                                AppButton { text: "Ativar Ultimate ao vivo"; variant: "danger"; enabled: !app.busy && app.muxState !== "dgpu" && !app.cwIntegrated; onClicked: app.activateUltimate() }
-                                AppButton { text: "Voltar painel para Intel"; variant: "ghost"; enabled: !app.busy && app.muxState === "dgpu"; onClicked: app.activateStandard() }
+                                AppButton { text: "Ativar Ultimate"; variant: "danger"; enabled: !app.busy && app.muxState !== "dgpu" && !app.cwIntegrated; onClicked: app.activateUltimate() }
+                                AppButton { text: "Voltar para Standard"; variant: "ghost"; enabled: !app.busy && app.muxState === "dgpu"; onClicked: app.activateStandard() }
                             }
                         }
                         Card {
@@ -672,6 +673,13 @@ Item {
                             }
                         }
                         Rectangle { Layout.fillWidth: true; height: 1; color: theme.lineStrong }
+                        RowLayout {
+                            Layout.fillWidth: true; spacing: 10; Layout.leftMargin: 2; Layout.rightMargin: 6
+                            Item { width: 16; height: 1 }
+                            Text { text: "Processo"; color: theme.text2; font.pixelSize: 11; Layout.fillWidth: true }
+                            Text { text: "Memória GPU"; color: theme.text2; font.pixelSize: 11; Layout.preferredWidth: 84; horizontalAlignment: Text.AlignRight }
+                            Text { text: "RAM"; color: theme.text2; font.pixelSize: 11; Layout.preferredWidth: 80; horizontalAlignment: Text.AlignRight }
+                        }
                         Text { visible: nb.visibleGpu.length === 0; Layout.fillWidth: true; text: "Nenhum processo para mostrar."; color: theme.muted; font.pixelSize: 11 }
                         Repeater {
                             model: nb.visibleGpu
@@ -686,9 +694,8 @@ Item {
                                         border.color: nb.gpuSelected[modelData.pid] ? theme.accent : theme.textDisabled; border.width: 1
                                         Text { anchors.centerIn: parent; visible: nb.gpuSelected[modelData.pid] === true; text: "✓"; color: theme.onAccent; font.pixelSize: 11; font.weight: Font.Bold }
                                     }
-                                    Text { text: modelData.name || ("PID " + modelData.pid); color: theme.text; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight }
-                                    Text { text: String(modelData.pid); color: theme.textSoft; font.pixelSize: 11; Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight }
-                                    Text { text: modelData.gpu_memory_mb !== null && modelData.gpu_memory_mb !== undefined ? (Number(modelData.gpu_memory_mb).toFixed(0) + " MB GPU") : "—"; color: theme.text2; font.pixelSize: 11; Layout.preferredWidth: 84; horizontalAlignment: Text.AlignRight }
+                                    Text { text: modelData.name || "Processo sem nome"; color: theme.text; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight }
+                                    Text { text: modelData.gpu_memory_mb !== null && modelData.gpu_memory_mb !== undefined ? (Number(modelData.gpu_memory_mb).toFixed(0) + " MB") : "—"; color: theme.text2; font.pixelSize: 11; Layout.preferredWidth: 84; horizontalAlignment: Text.AlignRight }
                                     Text { text: mb(modelData.rss_mb); color: theme.text; font.pixelSize: 12; Layout.preferredWidth: 80; horizontalAlignment: Text.AlignRight }
                                 }
                                 MouseArea { id: gpuMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: nb.toggleSel("gpu", modelData.pid) }
@@ -900,7 +907,7 @@ Item {
                         Layout.fillWidth: true
                         ColumnLayout { Layout.fillWidth: true; spacing: 2
                             Text { text: "Atividade do sistema"; color: theme.text; font.pixelSize: 19; font.weight: Font.DemiBold }
-                            Text { text: "Histórico coletado enquanto o TUF Control está aberto (últimas ~60 amostras)."; color: theme.textSoft; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                            Text { text: "Uso recente do notebook enquanto o TUF Control está aberto."; color: theme.textSoft; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
                         }
                         AppButton { text: "Atualizar"; iconName: "refresh"; iconFallback: "view-refresh"; variant: "ghost"; enabled: !app.busy; onClicked: app.refresh() }
                     }
@@ -962,8 +969,8 @@ Item {
         title: nb.pendingKind === "mem" ? "Liberar memória?" : "Parar processos da GPU?"
         contentItem: Text {
             text: nb.pendingKind === "mem"
-                  ? ("Os " + nb.pendingPids.length + " processo(s) selecionado(s) serão encerrados com SIGTERM para liberar aproximadamente " + nb.mb(nb.pendingMb) + " de RAM. Dados não salvos nesses aplicativos podem ser perdidos. Continuar?")
-                  : ("Os " + nb.pendingPids.length + " processo(s) selecionado(s) usando a GPU serão encerrados com SIGTERM. Dados não salvos podem ser perdidos. Continuar?")
+                  ? ("Os " + nb.pendingPids.length + " processo(s) selecionado(s) serão encerrados para liberar aproximadamente " + nb.mb(nb.pendingMb) + " de RAM. Dados não salvos nesses aplicativos podem ser perdidos. Continuar?")
+                  : ("Os " + nb.pendingPids.length + " processo(s) selecionado(s) usando a GPU serão encerrados. Dados não salvos podem ser perdidos. Continuar?")
             color: theme.textStrong; font.pixelSize: 13; wrapMode: Text.Wrap; lineHeight: 1.35
         }
         footer: RowLayout {

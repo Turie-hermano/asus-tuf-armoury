@@ -193,11 +193,11 @@ como desfazer estão em [docs/software.md](docs/software.md).
 
 ## Recursos do notebook (Notebook FX507VV)
 
-A página **Definições do sistema** (acessível pelo notebook na Visão geral ou pela barra lateral) reúne abas:
+A página **Definições do sistema** (acessível pelo notebook na Visão geral ou pela barra lateral) reúne 6 abas de largura igual (novos recursos entram na barra lateral, não aqui):
 
 - **Configuração do sistema:** núcleos P-Core/E-Core online, touchpad (KWin D-Bus), atalho da Tecla AC (em integração), suspensão assistida opt-in (`suspend-then-hibernate` do systemd), sincronização do modo de energia (política automática AC↔bateria) e 60 Hz somente no modo Eco.
 - **Memória:** processos do usuário que não são do sistema, com seleção e botão **Liberar** (SIGTERM com confirmação e proteção de processos críticos).
-- **Desempenho da GPU:** modos Ultimate, Standard, Eco e Otimizado + processos usando a RTX 4060.
+- **Desempenho da GPU:** modos Ultimate, Standard, Eco e Otimizado, cada um com uma explicação simples em texto de como a tela interna é controlada, além dos processos usando a RTX 4060.
 - **Iluminação:** efeitos do RGB do teclado (Estático, Intermitente, Estroboscópio e Ciclo de cor), cor escolhida em círculo de cores + brilho da cor, tempo e brilho do teclado 0–3 via interface sysfs do `asus-nb-wmi`; o brilho da tela continua separado em Exibição → Tela e brilho.
 - **Áudio:** Easy Effects (presets de alto-falantes e microfone, bypass) migrado para dentro do notebook.
 - **Monitor de recursos:** histórico local de CPU/RAM, temperaturas, ventoinhas, estado da GPU, memória/armazenamento e atalhos de diagnóstico.

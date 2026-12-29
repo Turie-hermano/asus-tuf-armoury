@@ -311,8 +311,12 @@ suspensão assistida opt-in (`suspend-then-hibernate` via drop-ins systemd),
 sincronização do modo de energia (política automática AC↔bateria) e 60 Hz no
 modo Eco (`asustuf-display-mode`). A aba Memória lista processos do usuário e
 permite encerrar selecionados (SIGTERM com confirmação e proteção de críticos).
-A aba Desempenho da GPU traz Ultimate/Standard/Eco/Otimizado, troca ao vivo,
-Eco no boot e processos usando a GPU. A aba Iluminação controla RGB do teclado
+A aba Desempenho da GPU traz Ultimate/Standard/Eco/Otimizado com uma
+explicação simples em texto de como cada modo controla a tela interna (sem
+diagramas de ícones), alternância do painel com a sessão aberta, Eco no boot e
+processos usando a GPU. As 6 abas dividem a barra em partes iguais; a tela
+Início fixa o seletor de modos no rodapé acompanhando a altura da janela e a
+barra lateral não exibe mais o indicador "Serviço conectado". A aba Iluminação controla RGB do teclado
 via `kbd_rgb_mode`/`kbd_rgb_state` (Estático/Intermitente/Estroboscópio/Ciclo
 de cor, cor, tempo, brilho 0–3). A aba Áudio integra o Easy Effects e a aba
 Monitor de recursos mostra histórico local de CPU/RAM, temperaturas,

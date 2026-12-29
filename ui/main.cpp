@@ -35,6 +35,15 @@ int main(int argc, char *argv[])
     const bool openManual = args.contains(QStringLiteral("--manual-dialog"));
     const int mtabIdx = args.indexOf(QStringLiteral("--manual-tab"));
     const int mtab = (mtabIdx >= 0 && mtabIdx + 1 < args.size()) ? args.at(mtabIdx + 1).toInt() : -1;
+    int sizeW = 0, sizeH = 0;
+    const int sizeIdx = args.indexOf(QStringLiteral("--size"));
+    if (sizeIdx >= 0 && sizeIdx + 1 < args.size()) {
+        const QStringList wh = args.at(sizeIdx + 1).toLower().split(QChar('x'));
+        if (wh.size() == 2) {
+            sizeW = wh.at(0).toInt();
+            sizeH = wh.at(1).toInt();
+        }
+    }
 
     Backend backend;
     Theme theme;
@@ -63,8 +72,10 @@ int main(int argc, char *argv[])
 
     if (!shotPath.isEmpty()) {
         QQuickWindow *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
-        QTimer::singleShot(1200, &app, [window, page, tab, openManual, mtab, shotPath, &app]() {
+        QTimer::singleShot(1200, &app, [window, page, tab, openManual, mtab, shotPath, sizeW, sizeH, &app]() {
             if (window) {
+                if (sizeW > 0 && sizeH > 0)
+                    window->resize(sizeW, sizeH);
                 if (page > 0) {
                     window->setProperty("currentPage", page);
                 }

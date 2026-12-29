@@ -19,10 +19,10 @@ Rectangle {
     property bool buttonEnabled: true
     property string badgeText: ""
     property string disabledReason: ""
-    property string diagramMode: ""   // "" | ultimate | standard | eco
+    property string explanation: ""   // texto simples sobre o modo (sem diagramas)
     signal clicked()
 
-    implicitHeight: diagramMode.length > 0 ? 338 : 262
+    implicitHeight: explanation.length > 0 ? 332 : 250
     color: "transparent"
 
     Canvas {
@@ -105,59 +105,24 @@ Rectangle {
             Layout.fillWidth: true
         }
 
-        // Diagrama simples de roteamento (Tela → Intel → RTX) para modos de GPU
+        // Explicação simples do modo, em texto (sem diagramas/ícones de rota)
         Rectangle {
-            visible: tile.diagramMode.length > 0
+            visible: tile.explanation.length > 0
             Layout.fillWidth: true
-            Layout.preferredHeight: 58
+            Layout.preferredHeight: visible ? 68 : 0
             radius: 2
             color: theme.well
             border.color: theme.borderSoft
             border.width: 1
-            RowLayout {
+            Text {
                 anchors.fill: parent
-                anchors.margins: 8
-                spacing: 6
-                Rectangle {
-                    Layout.preferredWidth: 58; Layout.fillHeight: true; radius: 2
-                    color: theme.node; border.color: theme.border; border.width: 1
-                    ColumnLayout {
-                        anchors.centerIn: parent; spacing: 1
-                        AppIcon { name: "laptop"; fallback: "computer"; implicitWidth: 15; implicitHeight: 15; color: theme.textIcon; Layout.alignment: Qt.AlignHCenter }
-                        Text { text: "Tela"; color: theme.textSoft; font.pixelSize: 9; Layout.alignment: Qt.AlignHCenter }
-                    }
-                }
-                Rectangle {
-                    Layout.fillWidth: true; height: 2
-                    color: tile.diagramMode !== "ultimate" ? theme.accent : theme.borderHover
-                }
-                Rectangle {
-                    Layout.preferredWidth: 68; Layout.fillHeight: true; radius: 2
-                    color: tile.diagramMode !== "ultimate" ? theme.accentSelected : theme.node
-                    border.color: tile.diagramMode !== "ultimate" ? theme.accentBorder : theme.border
-                    border.width: 1
-                    ColumnLayout {
-                        anchors.centerIn: parent; spacing: 1
-                        Text { text: "Intel"; color: tile.diagramMode !== "ultimate" ? theme.text : theme.muted; font.pixelSize: 11; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter }
-                        Text { text: "painel"; color: theme.muted; font.pixelSize: 8; Layout.alignment: Qt.AlignHCenter }
-                    }
-                }
-                Rectangle { width: 1; height: 30; color: theme.border }
-                Rectangle {
-                    Layout.preferredWidth: 76; Layout.fillHeight: true; radius: 2
-                    color: tile.diagramMode === "ultimate" ? theme.accentSelected : theme.node
-                    border.color: tile.diagramMode === "ultimate" ? theme.accentBorder : theme.border
-                    border.width: 1
-                    ColumnLayout {
-                        anchors.centerIn: parent; spacing: 1
-                        Text { text: "RTX 4060"; color: tile.diagramMode === "eco" ? theme.muted : theme.text; font.pixelSize: 10; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter }
-                        Text {
-                            text: tile.diagramMode === "eco" ? "bloqueada" : (tile.diagramMode === "ultimate" ? "painel" : "sob demanda")
-                            color: tile.diagramMode === "eco" ? theme.muted : theme.textSoft
-                            font.pixelSize: 8; Layout.alignment: Qt.AlignHCenter
-                        }
-                    }
-                }
+                anchors.margins: 10
+                text: tile.explanation
+                color: theme.textSoft
+                font.pixelSize: 11
+                wrapMode: Text.Wrap
+                lineHeight: 1.15
+                verticalAlignment: Text.AlignVCenter
             }
         }
 

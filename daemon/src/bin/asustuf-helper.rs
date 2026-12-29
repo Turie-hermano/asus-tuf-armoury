@@ -2433,7 +2433,7 @@ fn policy_plan(simulate_ac: &str, _root: &Path) -> (Value, bool, &'static str) {
         "panel_mux": panel,
         "steps": steps,
         "d3cold_guard": true,
-        "note": "Politica nao altera dgpu_disable/gpu_mux_mode do firmware; bloqueio e por cardwire (runtime) e MUX ao vivo pelo RM quando necessario. Em D3cold a troca de platform_profile e adiada (evita acordar a dGPU ~22s).",
+        "note": "Politica nao altera dgpu_disable/gpu_mux_mode do firmware; bloqueio e por cardwire e a troca do MUX e feita pelo driver quando necessario. Em D3cold a troca de platform_profile e adiada (evita acordar a dGPU ~22s).",
     });
     (plan, actual_ac, if ac { "Performance" } else { "Quiet" })
 }
