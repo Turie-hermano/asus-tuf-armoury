@@ -134,3 +134,29 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
   instalados. Testar também a UI em uso real (clicar modos GPU, áudio, perfis e
   confirmar que o estado externo alterado via cardwire/asusctl/easyeffects
   aparece sincronizado em até ~12 s).
+
+## Rodada 2 de UI/recursos (2026-12-29, pós-`86fd69a`)
+
+- **Navegação:** sidebar passou a Início / Dispositivos → Notebook FX507VV /
+  Exibição / Energia / Utilidades; a página do notebook tem abas Configuração
+  do sistema, Memória, Desempenho da GPU, Iluminação, Áudio e Monitor de
+  recursos (baseadas nos prints originais 02–08).
+- **Recursos novos:** núcleos P/E, touchpad (KWin D-Bus), suspensão assistida
+  (systemd), sincronização de energia (policy auto), 60 Hz no Eco, memória
+  (processos/SIGTERM), processos da GPU, RGB do teclado (sysfs), monitor de
+  recursos e Modo manual no Início (atributos de energia/temperatura via
+  asusctl).
+- **Validações reais reversíveis executadas:** CPU cores 6/4 → 4/2 → 6/4;
+  touchpad off/on; display 165 → 60 → 165 Hz; modern-standby enable/disable
+  (drop-ins + reload logind, limpos); power-sync enable/disable (unit
+  removida); eco-refresh enable/disable; Modo manual 45/75/20/82 → restaurado
+  40/70/25/80; RGB estático âmbar brilho 2 → brilho 0.
+- **Testes:** `asustuf-build-all` OK; `cargo test` 17/17; `asustuf-final-test
+  --static` 21 PASS; 10 capturas offscreen sem avisos QML (com ícones
+  genéricos em `docs/img/` e com ícones originais locais ignorados em
+  `docs/img-original-preview/`).
+- **Pendências desta rodada:** teste real de hibernação/retomada; transição
+  Eco completa com MUX/cardwire + 60 Hz; troca do atalho da Tecla AC (KWin/
+  KGlobalAccel); curvas de ventoinha/aba SYS no Modo manual; `apply-saved` do
+  RGB no boot; logs/exportação no Monitor; testes de UI com daemon parado e
+  cliques reais; coleta Windows fase 2 (`PEDIDO-COLETA-WINDOWS-DADOS.md`).

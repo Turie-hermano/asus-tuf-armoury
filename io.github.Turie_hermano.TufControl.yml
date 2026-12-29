@@ -22,6 +22,7 @@ modules:
       - install -Dm755 build/asustuf-control /app/bin/asustuf-control
       - install -d /app/share/asustuf-armoury
       - cp -a ui /app/share/asustuf-armoury/ui
+      - rm -rf /app/share/asustuf-armoury/ui/qml/icons-original
       - cp -a gamevisual /app/share/asustuf-armoury/gamevisual
       - install -Dm644 flatpak/io.github.Turie_hermano.TufControl.desktop /app/share/applications/io.github.Turie_hermano.TufControl.desktop
       - install -Dm644 flatpak/io.github.Turie_hermano.TufControl.metainfo.xml /app/share/metainfo/io.github.Turie_hermano.TufControl.metainfo.xml

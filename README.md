@@ -15,17 +15,27 @@ incluído aqui como submódulo em `driver/`.
 
 ## Capturas da interface
 
-| Visão geral | GPU e MUX |
-|---|---|
-| ![Visão geral](docs/img/tuf-control-visao-geral.png) | ![GPU e MUX](docs/img/tuf-control-gpu-mux.png) |
+Capturas com ícones genéricos (sem assets proprietários; a pasta local `ui/qml/icons-original/` é ignorada pelo git).
 
-| Desempenho | GameVisual |
+| Visão geral | Definições do sistema (Notebook) |
 |---|---|
-| ![Desempenho](docs/img/tuf-control-desempenho.png) | ![GameVisual](docs/img/tuf-control-gamevisual.png) |
+| ![Visão geral](docs/img/tuf-control-visao-geral.png) | ![Definições do sistema](docs/img/tuf-control-notebook-config.png) |
 
-| Áudio | Tela e brilho (tela secundária) |
+| Desempenho da GPU | Iluminação do teclado |
 |---|---|
-| ![Áudio](docs/img/tuf-control-audio.png) | ![Tela e brilho](docs/img/tuf-control-tela-brilho.png) |
+| ![Desempenho da GPU](docs/img/tuf-control-notebook-gpu.png) | ![Iluminação](docs/img/tuf-control-notebook-iluminacao.png) |
+
+| Memória | Áudio |
+|---|---|
+| ![Memória](docs/img/tuf-control-notebook-memoria.png) | ![Áudio](docs/img/tuf-control-notebook-audio.png) |
+
+| Monitor de recursos | GameVisual |
+|---|---|
+| ![Monitor de recursos](docs/img/tuf-control-notebook-monitor.png) | ![GameVisual](docs/img/tuf-control-gamevisual.png) |
+
+| Tela e brilho (tela secundária) | Bateria |
+|---|---|
+| ![Tela e brilho](docs/img/tuf-control-tela-brilho.png) | ![Bateria](docs/img/tuf-control-bateria.png) |
 
 ## Dependência obrigatória: driver `asus-tuf-control`
 
@@ -84,6 +94,9 @@ O driver precisa estar compilado/instalado para as funções de MUX
 - `tools/`: `mk-icc.c`, `drm-lut.c`, extrator de LUTs.
 - `docs/`: [software.md](docs/software.md),
   [design-armoury-gpt-6-luna.md](docs/design-armoury-gpt-6-luna.md),
+  [checklist-implementacao.md](docs/checklist-implementacao.md),
+  [pesquisa-recursos-asus.md](docs/pesquisa-recursos-asus.md),
+  [PEDIDO-COLETA-WINDOWS-DADOS.md](PEDIDO-COLETA-WINDOWS-DADOS.md),
   [laboratorio-noturno.md](docs/laboratorio-noturno.md),
   [eco-boot.md](docs/eco-boot.md), [battery-test.md](docs/battery-test.md),
   [quiet-wake-test.md](docs/quiet-wake-test.md),
@@ -148,6 +161,19 @@ como desfazer estão em [docs/software.md](docs/software.md).
   a fonte → tudo na bateria, incluindo driver/MUX/brilho/GameVisual/suspensão/
   cardwire) está em `bin/asustuf-final-hardware-test` e
   [docs/final-hardware-test.md](docs/final-hardware-test.md).
+
+## Recursos do notebook (Notebook FX507VV)
+
+A página **Definições do sistema** (acessível pelo notebook na Visão geral ou pela barra lateral) reúne abas:
+
+- **Configuração do sistema:** núcleos P-Core/E-Core online, touchpad (KWin D-Bus), atalho da Tecla AC (em integração), suspensão assistida opt-in (`suspend-then-hibernate` do systemd), sincronização do modo de energia (política automática AC↔bateria) e 60 Hz somente no modo Eco.
+- **Memória:** processos do usuário que não são do sistema, com seleção e botão **Liberar** (SIGTERM com confirmação e proteção de processos críticos).
+- **Desempenho da GPU:** modos Ultimate, Standard, Eco e Otimizado + processos usando a RTX 4060.
+- **Iluminação:** efeitos do RGB do teclado (Estático, Intermitente, Estroboscópio e Ciclo de cor), cor, tempo, brilho 0–3 via interface sysfs do `asus-nb-wmi`; o brilho da tela continua separado em Exibição → Tela e brilho.
+- **Áudio:** Easy Effects (presets de alto-falantes e microfone, bypass) migrado para dentro do notebook.
+- **Monitor de recursos:** histórico local de CPU/RAM, temperaturas, ventoinhas, estado da GPU, memória/armazenamento e atalhos de diagnóstico.
+
+O **Modo manual** fica na tela Início (sobre o perfil ativo, via atributos do `asusctl`). O que ainda está pendente/parcial está em [docs/checklist-implementacao.md](docs/checklist-implementacao.md) e a coleta de dados do Windows em [PEDIDO-COLETA-WINDOWS-DADOS.md](PEDIDO-COLETA-WINDOWS-DADOS.md).
 
 ## Integrações sincronizadas (cardwire, asusctl, Easy Effects)
 

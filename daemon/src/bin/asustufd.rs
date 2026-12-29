@@ -71,6 +71,50 @@ impl Control {
     fn check_updates(&self) -> String {
         check_updates().to_string()
     }
+
+    #[zbus(name = "SetDisplayRefresh")]
+    fn set_display_refresh(&self, target: String) -> String {
+        display_set_refresh(&self.root, &target).to_string()
+    }
+
+    #[zbus(name = "ApplyEcoRefresh")]
+    fn apply_eco_refresh(&self) -> String {
+        eco_refresh_apply(&self.root).to_string()
+    }
+
+    #[zbus(name = "GetMemoryProcesses")]
+    fn get_memory_processes(&self) -> String {
+        processes::memory_processes().to_string()
+    }
+
+    #[zbus(name = "GetGpuProcesses")]
+    fn get_gpu_processes(&self) -> String {
+        let power = nvidia_power();
+        let state = power.get("power_state").and_then(|v| v.as_str()).unwrap_or("");
+        if state.eq_ignore_ascii_case("d3cold") {
+            return serde_json::json!({
+                "ok": true,
+                "available": false,
+                "processes": [],
+                "error": "A RTX 4060 está em economia máxima; processos da GPU não são consultados."
+            }).to_string();
+        }
+        processes::gpu_processes().to_string()
+    }
+
+    #[zbus(name = "ReleaseProcesses")]
+    fn release_processes(&self, pids_csv: String) -> String {
+        let pids: Vec<i64> = pids_csv
+            .split(',')
+            .filter_map(|s| s.trim().parse::<i64>().ok())
+            .collect();
+        processes::kill_processes(&pids).to_string()
+    }
+
+    #[zbus(name = "SetTouchpad")]
+    fn set_touchpad(&self, enabled: bool) -> String {
+        touchpad_set(enabled).to_string()
+    }
 }
 
 #[tokio::main]

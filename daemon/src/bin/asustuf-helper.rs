@@ -5,6 +5,14 @@
 //!   asustuf-helper [--root DIR] selftest
 //!   asustuf-helper [--root DIR] wake-check
 //!   asustuf-helper [--root DIR] mux preflight|status|switch <dgpu|igpu>
+//!   asustuf-helper [--root DIR] brightness status|record|set|apply
+//!   asustuf-helper [--root DIR] keyboard-rgb status|set ...|apply-saved|brightness
+//!   asustuf-helper [--root DIR] cpu-cores status|set --p N --e M
+//!   asustuf-helper [--root DIR] eco-refresh status|enable|disable
+//!   asustuf-helper [--root DIR] modern-standby status|enable [--delay-min N]|disable
+//!   asustuf-helper [--root DIR] power-sync status|enable|disable
+//!   asustuf-helper [--root DIR] manual status|apply ...|reset
+//!   asustuf-helper [--root DIR] shortcut status|enable|disable
 //!   asustuf-helper [--root DIR] cardwire start|stop|status|set <integrated|hybrid>
 //!   asustuf-helper [--root DIR] eco status|enable [--dry-run]|disable [--dry-run]
 //!   asustuf-helper [--root DIR] policy auto status|enable [--dry-run]|disable [--dry-run]
@@ -201,6 +209,353 @@ fn brightness_cmd(root: &Path, rest: &[&str]) -> Value {
             brightness_tool(root, &args)
         }
         _ => json!({"ok": false, "error": "uso: brightness status|record <igpu|dgpu>|set <igpu|dgpu> <pct> [--apply]|apply <pct>"}),
+    }
+}
+
+fn power_sync_cmd(root: &Path, rest: &[&str]) -> Value {
+    let sub = rest.first().copied().unwrap_or("status");
+    match sub {
+        "status" => policy_auto_status(root),
+        "enable" => {
+            let r = policy_auto_cmd(root, &["enable"]);
+            if r["ok"] != true {
+                return json!({"ok": false, "stage": "policy_auto_enable", "auto": r});
+            }
+            let applied = policy_execute(root, "auto");
+            let ok = applied["ok"].as_bool().unwrap_or(false);
+            json!({
+                "ok": ok,
+                "enabled": true,
+                "auto": r,
+                "applied": applied,
+                "note": "Sincronização do modo de energia ativada e aplicada agora.",
+            })
+        }
+        "disable" => {
+            let r = policy_auto_cmd(root, &["disable"]);
+            json!({"ok": r["ok"].as_bool().unwrap_or(false), "enabled": false, "auto": r})
+        }
+        other => json!({"ok": false, "error": format!("subcomando inválido: {other}"), "usage": "power-sync status|enable|disable"}),
+    }
+}
+
+fn shortcut_cmd(rest: &[&str]) -> Value {
+    let sub = rest.first().copied().unwrap_or("status");
+    match sub {
+        "status" => shortcut_state(),
+        "enable" | "disable" => json!({
+            "ok": false,
+            "error": "A troca automática do atalho da Tecla AC (Launch 3) exige recarregar o KWin/relogar e ainda não foi validada neste ambiente. Use Configurações do Sistema → Atalhos Globais para atribuir a abertura do TUF Control; o atalho atual pertence ao ROG Control Center.",
+            "state": shortcut_state(),
+        }),
+        other => json!({"ok": false, "error": format!("subcomando inválido: {other}"), "usage": "shortcut status|enable|disable"}),
+    }
+}
+
+fn manual_read_attr(attr: &str) -> Option<String> {
+    read_trim(format!("/sys/class/firmware-attributes/asus-armoury/attributes/{attr}/current_value"))
+}
+
+fn manual_snapshot_path() -> PathBuf {
+    PathBuf::from("/var/lib/asustuf/manual-mode.json")
+}
+
+fn manual_restore_values(vals: &Value) -> Vec<Value> {
+    let mut res = Vec::new();
+    for (k, v) in [
+        ("ppt_pl1_spl", "pl1"),
+        ("ppt_pl2_sppt", "pl2"),
+        ("nv_dynamic_boost", "boost"),
+        ("nv_temp_target", "temp"),
+    ] {
+        if let Some(n) = vals.get(v).and_then(|x| x.as_i64()) {
+            let (rc, out, err) = cmd_output("asusctl", &["armoury", "set", k, &n.to_string()]);
+            res.push(json!({"attr": k, "value": n, "ok": rc == 0, "stderr": err.trim(), "stdout": out.trim()}));
+        }
+    }
+    res
+}
+
+fn manual_mode_cmd(rest: &[&str]) -> Value {
+    let path = manual_snapshot_path();
+    let sub = rest.first().copied().unwrap_or("status");
+    match sub {
+        "status" => manual_mode_state(),
+        "apply" => {
+            if let Err(e) = need_root("manual apply") {
+                return e;
+            }
+            let mut pl1 = manual_read_attr("ppt_pl1_spl").and_then(|s| s.parse::<i64>().ok()).unwrap_or(40);
+            let mut pl2 = manual_read_attr("ppt_pl2_sppt").and_then(|s| s.parse::<i64>().ok()).unwrap_or(70);
+            let mut boost = manual_read_attr("nv_dynamic_boost").and_then(|s| s.parse::<i64>().ok()).unwrap_or(25);
+            let mut temp = manual_read_attr("nv_temp_target").and_then(|s| s.parse::<i64>().ok()).unwrap_or(80);
+            let mut i = 1;
+            while i < rest.len() {
+                if i + 1 >= rest.len() { break; }
+                let val = rest[i + 1].parse::<i64>().ok();
+                match rest[i] {
+                    "--pl1" => if let Some(v) = val { pl1 = v; },
+                    "--pl2" => if let Some(v) = val { pl2 = v; },
+                    "--boost" => if let Some(v) = val { boost = v; },
+                    "--temp" => if let Some(v) = val { temp = v; },
+                    _ => {}
+                }
+                i += 2;
+            }
+            if !(28..=135).contains(&pl1) || !(28..=135).contains(&pl2) {
+                return json!({"ok": false, "error": "PL1/PL2 devem ficar entre 28 e 135 W"});
+            }
+            if !(5..=25).contains(&boost) {
+                return json!({"ok": false, "error": "Dynamic Boost deve ficar entre 5 e 25 W"});
+            }
+            if !(75..=87).contains(&temp) {
+                return json!({"ok": false, "error": "Temperatura alvo deve ficar entre 75 e 87 °C"});
+            }
+            let prev = if path.is_file() {
+                fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                    .and_then(|v| v.get("previous").cloned())
+            } else {
+                None
+            };
+            let previous = prev.unwrap_or_else(|| json!({
+                "pl1": manual_read_attr("ppt_pl1_spl").and_then(|s| s.parse::<i64>().ok()).unwrap_or(pl1),
+                "pl2": manual_read_attr("ppt_pl2_sppt").and_then(|s| s.parse::<i64>().ok()).unwrap_or(pl2),
+                "boost": manual_read_attr("nv_dynamic_boost").and_then(|s| s.parse::<i64>().ok()).unwrap_or(boost),
+                "temp": manual_read_attr("nv_temp_target").and_then(|s| s.parse::<i64>().ok()).unwrap_or(temp),
+            }));
+            let values = json!({"pl1": pl1, "pl2": pl2, "boost": boost, "temp": temp});
+            let mut results = Vec::new();
+            let mut all_ok = true;
+            for (attr, val) in [("ppt_pl1_spl", pl1), ("ppt_pl2_sppt", pl2), ("nv_dynamic_boost", boost), ("nv_temp_target", temp)] {
+                let (rc, out, err) = cmd_output("asusctl", &["armoury", "set", attr, &val.to_string()]);
+                let ok = rc == 0;
+                if !ok { all_ok = false; }
+                results.push(json!({"attr": attr, "value": val, "ok": ok, "stdout": out.trim(), "stderr": err.trim()}));
+            }
+            if !all_ok {
+                let rollback = manual_restore_values(&previous);
+                return json!({"ok": false, "error": "falha ao aplicar alguns ajustes; valores anteriores restaurados", "results": results, "rollback": rollback, "previous": previous});
+            }
+            let state = json!({"active": true, "values": values, "previous": previous, "updated_epoch": now_epoch()});
+            if let Some(dir) = path.parent() {
+                let _ = fs::create_dir_all(dir);
+            }
+            if let Err(e) = write_atomic(&path, &(serde_json::to_string_pretty(&state).unwrap_or_default() + "\n"), 0o644) {
+                let rollback = manual_restore_values(&previous);
+                return json!({"ok": false, "error": format!("falha ao salvar estado: {e}"), "rollback": rollback});
+            }
+            json!({"ok": true, "active": true, "values": values, "previous": previous, "results": results, "state": state})
+        }
+        "reset" => {
+            if let Err(e) = need_root("manual reset") {
+                return e;
+            }
+            let state = fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok());
+            let mut restored = Vec::new();
+            if let Some(st) = state {
+                if let Some(prev) = st.get("previous") {
+                    restored = manual_restore_values(prev);
+                }
+            }
+            let _ = fs::remove_file(&path);
+            let ok = restored.iter().all(|r| r["ok"] == true);
+            json!({"ok": ok, "active": false, "restored": restored})
+        }
+        other => json!({"ok": false, "error": format!("subcomando inválido: {other}"), "usage": "manual status|apply --pl1 N --pl2 N --boost N --temp N|reset"}),
+    }
+}
+
+fn modern_standby_cmd(rest: &[&str]) -> Value {
+    let sleep_path = PathBuf::from("/etc/systemd/sleep.conf.d/10-asustuf-modern-standby.conf");
+    let logind_path = PathBuf::from("/etc/systemd/logind.conf.d/10-asustuf-modern-standby.conf");
+    let marker = "# managed by asustuf-helper modern-standby";
+    let sub = rest.first().copied().unwrap_or("status");
+    match sub {
+        "status" => modern_standby_state(),
+        "enable" => {
+            if let Err(e) = need_root("modern-standby enable") {
+                return e;
+            }
+            let mut delay: u64 = 60;
+            let mut i = 1;
+            while i < rest.len() {
+                if rest[i] == "--delay-min" && i + 1 < rest.len() {
+                    delay = rest[i + 1].parse::<u64>().unwrap_or(0);
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            if !(5..=720).contains(&delay) {
+                return json!({"ok": false, "error": "atraso inválido: use --delay-min entre 5 e 720 minutos"});
+            }
+            let pre = modern_standby_preflight();
+            if pre["ok"] != true {
+                return json!({"ok": false, "error": "pré-requisitos de hibernação não atendidos", "preflight": pre});
+            }
+            if let Some(dir) = sleep_path.parent() {
+                if let Err(e) = fs::create_dir_all(dir) {
+                    return json!({"ok": false, "error": format!("falha ao criar {}: {e}", dir.display())});
+                }
+            }
+            if let Some(dir) = logind_path.parent() {
+                if let Err(e) = fs::create_dir_all(dir) {
+                    return json!({"ok": false, "error": format!("falha ao criar {}: {e}", dir.display())});
+                }
+            }
+            let sleep_text = format!("{marker}\n[Sleep]\nAllowSuspendThenHibernate=yes\nHibernateDelaySec={delay}min\n");
+            let logind_text = format!("{marker}\n[Login]\nHandleLidSwitch=suspend-then-hibernate\nHandleLidSwitchDocked=ignore\nHandleSuspendKey=suspend-then-hibernate\n");
+            if let Err(e) = fs::write(&sleep_path, sleep_text) {
+                return json!({"ok": false, "error": format!("falha ao gravar {}: {e}", sleep_path.display())});
+            }
+            let _ = fs::set_permissions(&sleep_path, fs::Permissions::from_mode(0o644));
+            if let Err(e) = fs::write(&logind_path, logind_text) {
+                let _ = fs::remove_file(&sleep_path);
+                return json!({"ok": false, "error": format!("falha ao gravar {}: {e}", logind_path.display())});
+            }
+            let _ = fs::set_permissions(&logind_path, fs::Permissions::from_mode(0o644));
+            let (rrc, rout, rerr) = cmd_output("systemctl", &["reload", "systemd-logind.service"]);
+            json!({
+                "ok": true,
+                "enabled": true,
+                "delay_min": delay,
+                "sleep_conf": sleep_path.to_string_lossy(),
+                "logind_conf": logind_path.to_string_lossy(),
+                "logind_reload": {"ok": rrc == 0, "rc": rrc, "stdout": rout.trim(), "stderr": rerr.trim()},
+                "note": "Suspensão assistida ativada: ao suspender via logind/tampa, o sistema hiberna após o atraso configurado. O PowerDevil pode precisar usar suspender-e-hibernar; desative para voltar ao comportamento anterior.",
+                "preflight": pre,
+            })
+        }
+        "disable" => {
+            if let Err(e) = need_root("modern-standby disable") {
+                return e;
+            }
+            let mut removed = Vec::new();
+            for p in [&sleep_path, &logind_path] {
+                if p.is_file() {
+                    let txt = fs::read_to_string(p).unwrap_or_default();
+                    if txt.contains(marker) {
+                        if fs::remove_file(p).is_ok() {
+                            removed.push(p.to_string_lossy().to_string());
+                        }
+                    }
+                }
+            }
+            let (rrc, _, _) = cmd_output("systemctl", &["reload", "systemd-logind.service"]);
+            json!({"ok": true, "enabled": false, "removed": removed, "logind_reload_rc": rrc})
+        }
+        other => json!({"ok": false, "error": format!("subcomando inválido: {other}"), "usage": "modern-standby status|enable [--delay-min N]|disable"}),
+    }
+}
+
+fn eco_refresh_cmd(rest: &[&str]) -> Value {
+    let path = PathBuf::from("/var/lib/asustuf/settings.json");
+    let mut cur = fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .unwrap_or_else(|| json!({}));
+    let sub = rest.first().copied().unwrap_or("status");
+    match sub {
+        "status" => {
+            return json!({
+                "ok": true,
+                "enabled": cur.get("eco_refresh").and_then(|v| v.as_bool()).unwrap_or(false),
+                "path": path.to_string_lossy(),
+            });
+        }
+        "enable" | "on" | "disable" | "off" => {
+            if let Err(e) = need_root("eco-refresh") {
+                return e;
+            }
+            let enabled = sub == "enable" || sub == "on";
+            if let Some(obj) = cur.as_object_mut() {
+                obj.insert("eco_refresh".into(), Value::Bool(enabled));
+            } else {
+                cur = json!({"eco_refresh": enabled});
+            }
+            if let Some(dir) = path.parent() {
+                if let Err(e) = fs::create_dir_all(dir) {
+                    return json!({"ok": false, "error": format!("falha ao criar {}: {e}", dir.display())});
+                }
+            }
+            let tmp = path.with_file_name(format!("settings.json.tmp-{}", std::process::id()));
+            let text = serde_json::to_string_pretty(&cur).unwrap_or_else(|_| "{}".into()) + "\n";
+            if let Err(e) = fs::write(&tmp, text) {
+                return json!({"ok": false, "error": format!("falha ao gravar {}: {e}", tmp.display())});
+            }
+            let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o644));
+            if let Err(e) = fs::rename(&tmp, &path) {
+                let _ = fs::remove_file(&tmp);
+                return json!({"ok": false, "error": format!("falha ao renomear {}: {e}", path.display())});
+            }
+            return json!({
+                "ok": true,
+                "enabled": enabled,
+                "path": path.to_string_lossy(),
+                "note": "Aplique em ApplyEcoRefresh (daemon) para mudar a taxa agora.",
+            });
+        }
+        other => json!({"ok": false, "error": format!("subcomando inválido: {other}"), "usage": "eco-refresh status|enable|disable"}),
+    }
+}
+
+fn cpu_cores_cmd(root: &Path, rest: &[&str]) -> Value {
+    let tool = root.join("bin/asustuf-cpu-cores");
+    if !tool.is_file() {
+        return json!({"ok": false, "error": format!("script ausente: {}", tool.display())});
+    }
+    let sub = rest.first().copied().unwrap_or("status");
+    match sub {
+        "status" => {}
+        "set" => {
+            if let Err(e) = need_root("cpu-cores set") {
+                return e;
+            }
+        }
+        other => return json!({"ok": false, "error": format!("subcomando inválido: {other}"), "usage": "cpu-cores status|set --p N --e M"}),
+    }
+    let (rc, out, err) = cmd_output(tool.to_str().unwrap_or(""), rest);
+    match serde_json::from_str::<Value>(&out) {
+        Ok(mut v) => {
+            if rc != 0 {
+                v["ok"] = Value::Bool(false);
+                if !err.trim().is_empty() {
+                    v["stderr"] = Value::String(err.trim().to_string());
+                }
+            }
+            v
+        }
+        Err(e) => json!({"ok": false, "rc": rc, "error": format!("saida invalida: {e}"), "stdout": out.trim(), "stderr": err.trim()}),
+    }
+}
+
+fn keyboard_rgb_cmd(root: &Path, rest: &[&str]) -> Value {
+    let tool = root.join("bin/asustuf-keyboard-rgb");
+    if !tool.is_file() {
+        return json!({"ok": false, "error": format!("script ausente: {}", tool.display())});
+    }
+    let sub = rest.first().copied().unwrap_or("status");
+    match sub {
+        "status" => {}
+        "set" | "apply-saved" | "brightness" => {
+            if let Err(e) = need_root("keyboard-rgb") {
+                return e;
+            }
+        }
+        other => return json!({"ok": false, "error": format!("subcomando inválido: {other}"), "usage": "keyboard-rgb status|set ...|apply-saved|brightness <0..3>"}),
+    }
+    let (rc, out, err) = cmd_output(tool.to_str().unwrap_or(""), rest);
+    match serde_json::from_str::<Value>(&out) {
+        Ok(mut v) => {
+            if rc != 0 {
+                v["ok"] = Value::Bool(false);
+                if !err.trim().is_empty() {
+                    v["stderr"] = Value::String(err.trim().to_string());
+                }
+            }
+            v
+        }
+        Err(e) => json!({"ok": false, "rc": rc, "error": format!("saida invalida: {e}"), "stdout": out.trim(), "stderr": err.trim()}),
     }
 }
 
@@ -1869,6 +2224,13 @@ fn main() {
             _ => json!({"ok": false, "error": "uso: mux preflight|status|switch <dgpu|igpu>"}),
         },
         "brightness" => brightness_cmd(&root, &rest),
+        "keyboard-rgb" => keyboard_rgb_cmd(&root, &rest),
+        "cpu-cores" => cpu_cores_cmd(&root, &rest),
+        "eco-refresh" => eco_refresh_cmd(&rest),
+        "modern-standby" => modern_standby_cmd(&rest),
+        "power-sync" => power_sync_cmd(&root, &rest),
+        "manual" => manual_mode_cmd(&rest),
+        "shortcut" => shortcut_cmd(&rest),
         "cardwire" => match rest.first().copied() {
             Some("status") => json!({"ok": true, "state": cardwire_state(), "panel_mux": panel_mux_state()}),
             Some("start") => {
@@ -1935,7 +2297,7 @@ fn main() {
         _ => json!({
             "ok": false,
             "error": "comando desconhecido",
-            "usage": "asustuf-helper [--root DIR] status|selftest|wake-check|mux ...|brightness ...|cardwire ...|eco ...|policy auto ...|policy ...",
+            "usage": "asustuf-helper [--root DIR] status|selftest|wake-check|mux ...|brightness ...|keyboard-rgb ...|cpu-cores ...|cardwire ...|eco ...|policy auto ...|policy ...",
         }),
     };
     println!("{}", serde_json::to_string_pretty(&out).unwrap_or_else(|_| "{}".into()));

@@ -29,6 +29,8 @@ int main(int argc, char *argv[])
     const QString shotPath = (shotIdx >= 0 && shotIdx + 1 < args.size()) ? args.at(shotIdx + 1) : QString();
     const int pageIdx = args.indexOf(QStringLiteral("--page"));
     const int page = (pageIdx >= 0 && pageIdx + 1 < args.size()) ? args.at(pageIdx + 1).toInt() : 0;
+    const int tabIdx = args.indexOf(QStringLiteral("--tab"));
+    const int tab = (tabIdx >= 0 && tabIdx + 1 < args.size()) ? args.at(tabIdx + 1).toInt() : 0;
 
     Backend backend;
     QQmlApplicationEngine engine;
@@ -55,13 +57,18 @@ int main(int argc, char *argv[])
 
     if (!shotPath.isEmpty()) {
         QQuickWindow *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
-        QTimer::singleShot(1200, &app, [window, page, shotPath, &app]() {
+        QTimer::singleShot(1200, &app, [window, page, tab, shotPath, &app]() {
             if (window) {
                 if (page > 0) {
                     window->setProperty("currentPage", page);
+                }
+                if (tab > 0) {
+                    window->setProperty("notebookTab", tab);
+                }
+                if (page > 0 || tab > 0) {
                     QCoreApplication::processEvents();
                 }
-                QTimer::singleShot(page > 0 ? 1400 : 200, &app, [window, shotPath, &app]() {
+                QTimer::singleShot((page > 0 || tab > 0) ? 1400 : 200, &app, [window, shotPath, &app]() {
                     if (window) {
                         const QImage img = window->grabWindow();
                         const bool ok = !img.isNull() && img.save(shotPath);

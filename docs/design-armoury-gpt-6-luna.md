@@ -619,24 +619,21 @@ Inventários/texto da referência:
 
 ### TUF Control — comparação atual lida
 
-Prints:
+Prints atuais (com ícones genéricos):
 
 - `docs/img/tuf-control-visao-geral.png`
-- `docs/img/tuf-control-gpu-mux.png`
-- `docs/img/tuf-control-desempenho.png`
+- `docs/img/tuf-control-notebook-config.png`
+- `docs/img/tuf-control-notebook-memoria.png`
+- `docs/img/tuf-control-notebook-gpu.png`
+- `docs/img/tuf-control-notebook-iluminacao.png`
+- `docs/img/tuf-control-notebook-audio.png`
+- `docs/img/tuf-control-notebook-monitor.png`
 - `docs/img/tuf-control-gamevisual.png`
-- `docs/img/tuf-control-audio.png`
 - `docs/img/tuf-control-tela-brilho.png`
+- `docs/img/tuf-control-bateria.png`
 
 QML:
 
-- `ui/qml/Main.qml`
-- `ui/qml/AppButton.qml`
-- `ui/qml/Card.qml`
-- `ui/qml/ModeTile.qml`
-- `ui/qml/Pill.qml`
-- `ui/qml/MetricRow.qml`
-- `ui/qml/Curve.qml`
-- `ui/qml/ColorPreview.qml`
+- `ui/qml/Main.qml`, `ui/qml/NotebookPage.qml` e demais componentes em `ui/qml/`
 
 As capturas de TUF são estado atual da UI para auditoria visual. O documento é especificação de direção e gaps; não afirma que as telas propostas já foram implementadas nem que os prints TUF atuais representam um novo estado após esta revisão.

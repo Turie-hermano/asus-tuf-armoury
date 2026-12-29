@@ -1,0 +1,632 @@
+#!/usr/bin/env python3
+"""RGB, brilho e estado de energia do teclado — ASUS TUF FX507VV (Linux).
+
+Controla a interface sysfs do asus-nb-wmi:
+  /sys/class/leds/asus::kbd_backlight/brightness          (0..max_brightness)
+  /sys/class/leds/asus::kbd_backlight/max_brightness
+  .../asus::kbd_backlight/kbd_rgb_mode                    (root)
+  .../asus::kbd_backlight/kbd_rgb_state                   (root)
+
+Formatos:
+  kbd_rgb_mode:  "cmd mode red green blue speed"
+                 cmd 0 = aplica agora, cmd 1 = salva na flash/BIOS (cuidado!)
+                 mode 0=static, 1=breathe, 2=cycle, 3=strobe
+                 red/green/blue 0..255; speed 0=slow, 1=normal, 2=fast
+  kbd_rgb_state: "cmd boot awake sleep shutdown"
+                 cmd 0 = aplica agora, cmd 1 = salva na flash
+                 flags 0|1
+
+O estado fica em /var/lib/asustuf/keyboard-rgb.json (ou no diretório de
+ASUSTUF_STATE_DIR). A leitura (status) funciona sem root; qualquer escrita
+requer root (geteuid() == 0).
+
+Variáveis de ambiente:
+  ASUSTUF_STATE_DIR             diretório do keyboard-rgb.json
+  ASUSTUF_KBD_RGB_SYSFS         diretório alternativo contendo kbd_rgb_mode e
+                                kbd_rgb_state (padrão: sysfs real)
+  ASUSTUF_KBD_BRIGHTNESS_SYSFS  arquivo brightness alternativo; o
+                                max_brightness é lido na mesma pasta
+
+MODO TESTE: definir ASUSTUF_KBD_RGB_SYSFS (não vazio) aponta o sysfs para
+arquivos simulados e também dispensa a exigência de root, permitindo testar
+set/apply-saved/brightness sem privilégios. Nunca defina essa variável em uso
+normal.
+
+Uso:
+  asustuf-keyboard-rgb status
+  asustuf-keyboard-rgb set [--mode static|breathe|cycle|strobe]
+                           [--color RRGGBB] [--speed slow|normal|fast]
+                           [--brightness 0..3] [--persist]
+                           [--power-boot 0|1] [--power-awake 0|1]
+                           [--power-sleep 0|1] [--power-shutdown 0|1]
+  asustuf-keyboard-rgb apply-saved
+  asustuf-keyboard-rgb brightness 0..3
+  asustuf-keyboard-rgb --help
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+DEFAULT_RGB_SYSFS = "/sys/devices/platform/asus-nb-wmi/leds/asus::kbd_backlight"
+DEFAULT_BRIGHTNESS_SYSFS = "/sys/class/leds/asus::kbd_backlight/brightness"
+DEFAULT_STATE_DIR = "/var/lib/asustuf"
+STATE_FILENAME = "keyboard-rgb.json"
+
+MODE_TO_INT = {"static": 0, "breathe": 1, "cycle": 2, "strobe": 3}
+SPEED_TO_INT = {"slow": 0, "normal": 1, "fast": 2}
+POWER_KEYS = ("boot", "awake", "sleep", "shutdown")
+POWER_DEFAULTS = {"boot": 1, "awake": 1, "sleep": 1, "shutdown": 1}
+DEFAULT_COLOR = "#FFFFFF"
+DEFAULT_MODE = "static"
+DEFAULT_SPEED = "normal"
+
+_COLOR_RE = re.compile(r"^#?([0-9a-fA-F]{6})$")
+
+# Qualquer valor não vazio em ASUSTUF_KBD_RGB_SYSFS ativa o modo teste
+# (sysfs simulado + dispensa de root para escrita).
+TEST_MODE = bool(os.environ.get("ASUSTUF_KBD_RGB_SYSFS", ""))
+
+RGB_DIR = Path(os.environ.get("ASUSTUF_KBD_RGB_SYSFS") or DEFAULT_RGB_SYSFS)
+MODE_PATH = RGB_DIR / "kbd_rgb_mode"
+STATE_PATH = RGB_DIR / "kbd_rgb_state"
+
+BRIGHTNESS_PATH = Path(
+    os.environ.get("ASUSTUF_KBD_BRIGHTNESS_SYSFS") or DEFAULT_BRIGHTNESS_SYSFS
+)
+MAX_BRIGHTNESS_PATH = BRIGHTNESS_PATH.parent / "max_brightness"
+
+STATE_DIR = Path(os.environ.get("ASUSTUF_STATE_DIR") or DEFAULT_STATE_DIR)
+STATE_FILE = STATE_DIR / STATE_FILENAME
+
+
+class AsustufError(Exception):
+    """Erro tratado, convertido em JSON {"ok": false, "error": ...}."""
+
+
+def emit(obj: dict, code: int = 0) -> None:
+    print(json.dumps(obj, ensure_ascii=False, indent=2))
+    raise SystemExit(code)
+
+
+def fail(message: str, code: int = 1, **extra) -> None:
+    obj = {"ok": False, "error": message}
+    obj.update(extra)
+    emit(obj, code)
+
+
+def require_root(action: str) -> None:
+    if os.geteuid() == 0 or TEST_MODE:
+        return
+    raise AsustufError(
+        f"'{action}' requer root (geteuid()==0); execute com sudo. "
+        "Para testes sem root, defina ASUSTUF_KBD_RGB_SYSFS."
+    )
+
+
+def parse_color(value: object) -> str:
+    if not isinstance(value, str):
+        raise AsustufError(f"cor inválida: {value!r} (use RRGGBB, ex.: FF8800)")
+    match = _COLOR_RE.match(value.strip())
+    if not match:
+        raise AsustufError(f"cor inválida: {value!r} (use RRGGBB ou #RRGGBB)")
+    return "#" + match.group(1).upper()
+
+
+def color_to_rgb(color: str) -> tuple[int, int, int]:
+    normalized = parse_color(color)
+    return (
+        int(normalized[1:3], 16),
+        int(normalized[3:5], 16),
+        int(normalized[5:7], 16),
+    )
+
+
+def parse_flag(value: object, name: str) -> int:
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, int) and value in (0, 1):
+        return value
+    if isinstance(value, str) and value.strip() in ("0", "1"):
+        return int(value.strip())
+    raise AsustufError(f"valor inválido para {name}: {value!r} (use 0 ou 1)")
+
+
+def parse_brightness(value: object, max_brightness: int) -> int:
+    if isinstance(value, bool):
+        raise AsustufError(f"brilho inválido: {value!r} (use 0..{max_brightness})")
+    try:
+        number = int(str(value).strip(), 10)
+    except (ValueError, TypeError):
+        raise AsustufError(
+            f"brilho inválido: {value!r} (use 0..{max_brightness})"
+        ) from None
+    if not 0 <= number <= max_brightness:
+        raise AsustufError(
+            f"brilho fora da faixa: {number} (permitido 0..{max_brightness})"
+        )
+    return number
+
+
+def read_sysfs_int(path: Path, label: str) -> int:
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            raw = handle.read().strip()
+    except FileNotFoundError:
+        raise AsustufError(f"arquivo sysfs ausente ({label}): {path}") from None
+    except PermissionError:
+        raise AsustufError(
+            f"permissão negada ao ler {label}: {path}"
+        ) from None
+    except OSError as exc:
+        raise AsustufError(
+            f"erro ao ler {label} em {path}: {exc.strerror or exc}"
+        ) from None
+    try:
+        return int(raw, 10)
+    except ValueError:
+        raise AsustufError(
+            f"valor inválido em {label} ({path}): {raw!r}"
+        ) from None
+
+
+def read_max_brightness() -> int:
+    maximum = read_sysfs_int(MAX_BRIGHTNESS_PATH, "max_brightness")
+    if maximum < 1:
+        raise AsustufError(
+            f"max_brightness inválido em {MAX_BRIGHTNESS_PATH}: {maximum}"
+        )
+    return maximum
+
+
+def read_brightness(maximum: int | None = None) -> int:
+    value = read_sysfs_int(BRIGHTNESS_PATH, "brightness")
+    if maximum is None:
+        try:
+            maximum = read_max_brightness()
+        except AsustufError:
+            maximum = None
+    if value < 0 or (maximum is not None and value > maximum):
+        raise AsustufError(
+            f"brilho inválido em {BRIGHTNESS_PATH}: {value}"
+            + (f" (esperado 0..{maximum})" if maximum is not None else "")
+        )
+    return value
+
+
+def write_sysfs(path: Path, value: str, label: str) -> None:
+    try:
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(value + "\n")
+    except FileNotFoundError:
+        raise AsustufError(f"arquivo sysfs ausente ({label}): {path}") from None
+    except PermissionError:
+        raise AsustufError(
+            f"permissão negada ao escrever {label}: {path} "
+            "(execute como root ou verifique o driver asus-nb-wmi)"
+        ) from None
+    except OSError as exc:
+        raise AsustufError(
+            f"erro ao escrever {label} em {path}: {exc.strerror or exc}"
+        ) from None
+
+
+def normalize_power(raw_power: object) -> dict:
+    if raw_power is None:
+        return dict(POWER_DEFAULTS)
+    if not isinstance(raw_power, dict):
+        raise AsustufError("estado salvo inválido: 'power' deve ser um objeto")
+    power = dict(POWER_DEFAULTS)
+    for key in POWER_KEYS:
+        if key in raw_power:
+            power[key] = parse_flag(raw_power[key], f"power.{key}")
+    return power
+
+
+def read_state_raw() -> dict:
+    try:
+        with open(STATE_FILE, "r", encoding="utf-8") as handle:
+            text = handle.read()
+    except FileNotFoundError:
+        return {}
+    except PermissionError:
+        raise AsustufError(
+            f"permissão negada ao ler o estado salvo: {STATE_FILE}"
+        ) from None
+    except OSError as exc:
+        raise AsustufError(
+            f"erro ao ler o estado salvo {STATE_FILE}: {exc.strerror or exc}"
+        ) from None
+    if not text.strip():
+        raise AsustufError(f"estado salvo vazio ou inválido: {STATE_FILE}")
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise AsustufError(
+            f"estado salvo inválido (JSON) em {STATE_FILE}: {exc.msg}"
+        ) from None
+    if not isinstance(data, dict):
+        raise AsustufError(f"estado salvo inválido em {STATE_FILE}: esperado objeto")
+    return data
+
+
+def normalize_state(raw: dict) -> dict:
+    mode = raw.get("mode", DEFAULT_MODE)
+    if mode not in MODE_TO_INT:
+        raise AsustufError(f"modo inválido no estado salvo: {mode!r}")
+    color = parse_color(raw.get("color", DEFAULT_COLOR))
+    speed = raw.get("speed", DEFAULT_SPEED)
+    if speed not in SPEED_TO_INT:
+        raise AsustufError(f"velocidade inválida no estado salvo: {speed!r}")
+    brightness = raw.get("brightness")
+    if brightness is not None:
+        if isinstance(brightness, bool):
+            raise AsustufError(f"brilho inválido no estado salvo: {brightness!r}")
+        try:
+            brightness = int(str(brightness).strip(), 10)
+        except (ValueError, TypeError):
+            raise AsustufError(
+                f"brilho inválido no estado salvo: {brightness!r}"
+            ) from None
+        if brightness < 0:
+            raise AsustufError(f"brilho inválido no estado salvo: {brightness}")
+    return {
+        "mode": mode,
+        "color": color,
+        "speed": speed,
+        "brightness": brightness,
+        "power": normalize_power(raw.get("power")),
+    }
+
+
+def save_state_atomic(raw: dict) -> None:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp_path = None
+    try:
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=".keyboard-rgb.", suffix=".tmp", dir=str(STATE_DIR)
+        )
+        tmp_path = Path(tmp_name)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(raw, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, STATE_FILE)
+        tmp_path = None
+    except OSError as exc:
+        raise AsustufError(
+            f"erro ao gravar estado em {STATE_FILE}: {exc.strerror or exc}"
+        ) from None
+    finally:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+
+def status_payload(raw: dict, state: dict, brightness: int, maximum: int) -> dict:
+    return {
+        "ok": True,
+        "available": True,
+        "brightness": brightness,
+        "max_brightness": maximum,
+        "mode": state["mode"],
+        "color": state["color"],
+        "speed": state["speed"],
+        "power": state["power"],
+        "state_file": str(STATE_FILE),
+        "modes": list(MODE_TO_INT.keys()),
+    }
+
+
+def make_mode_line(mode: str, color: str, speed: str, persist: bool) -> str:
+    cmd = 1 if persist else 0
+    red, green, blue = color_to_rgb(color)
+    return (
+        f"{cmd} {MODE_TO_INT[mode]} {red} {green} {blue} "
+        f"{SPEED_TO_INT[speed]}"
+    )
+
+
+def make_state_line(power: dict, persist: bool) -> str:
+    cmd = 1 if persist else 0
+    flags = " ".join(str(power[key]) for key in POWER_KEYS)
+    return f"{cmd} {flags}"
+
+
+def cmd_status(_args: argparse.Namespace) -> dict:
+    maximum = read_max_brightness()
+    brightness = read_brightness(maximum)
+    raw = read_state_raw()
+    state = normalize_state(raw)
+    return status_payload(raw, state, brightness, maximum)
+
+
+def cmd_set(args: argparse.Namespace) -> dict:
+    require_root("set")
+    maximum = read_max_brightness()
+
+    new_brightness = None
+    if args.brightness is not None:
+        new_brightness = parse_brightness(args.brightness, maximum)
+
+    raw = read_state_raw()
+    current = normalize_state(raw)
+
+    mode = args.mode if args.mode is not None else current["mode"]
+    color = parse_color(args.color) if args.color is not None else current["color"]
+    speed = args.speed if args.speed is not None else current["speed"]
+
+    power = dict(current["power"])
+    power_given = False
+    for key in POWER_KEYS:
+        value = getattr(args, f"power_{key}")
+        if value is not None:
+            power[key] = parse_flag(value, f"power-{key}")
+            power_given = True
+
+    persist = bool(args.persist)
+    mode_line = make_mode_line(mode, color, speed, persist)
+    write_sysfs(MODE_PATH, mode_line, "kbd_rgb_mode")
+
+    applied = {
+        "mode": mode,
+        "mode_code": MODE_TO_INT[mode],
+        "color": color,
+        "speed": speed,
+        "speed_code": SPEED_TO_INT[speed],
+        "brightness": new_brightness,
+        "power": power if power_given else None,
+        "persist": persist,
+        "mode_line": mode_line,
+        "brightness_written": False,
+        "state_written": False,
+    }
+
+    if new_brightness is not None:
+        write_sysfs(BRIGHTNESS_PATH, str(new_brightness), "brightness")
+        applied["brightness_written"] = True
+
+    if power_given:
+        state_line = make_state_line(power, persist)
+        write_sysfs(STATE_PATH, state_line, "kbd_rgb_state")
+        applied["state_line"] = state_line
+        applied["state_written"] = True
+
+    effective_brightness = new_brightness
+    if effective_brightness is None:
+        effective_brightness = current["brightness"]
+    if effective_brightness is None:
+        try:
+            effective_brightness = read_brightness(maximum)
+        except AsustufError:
+            effective_brightness = None
+
+    updated = dict(raw)
+    updated.setdefault("schema", 1)
+    updated["mode"] = mode
+    updated["color"] = color
+    updated["speed"] = speed
+    if effective_brightness is not None:
+        updated["brightness"] = effective_brightness
+    updated["power"] = power
+    save_state_atomic(updated)
+
+    brightness_now = read_brightness(maximum)
+    state = normalize_state(updated)
+    return {
+        "ok": True,
+        "applied": applied,
+        "state": status_payload(updated, state, brightness_now, maximum),
+    }
+
+
+def cmd_apply_saved(_args: argparse.Namespace) -> dict:
+    require_root("apply-saved")
+    raw = read_state_raw()
+    if not raw:
+        raise AsustufError(
+            f"nenhum estado salvo encontrado em {STATE_FILE}; use 'set' primeiro"
+        )
+    state = normalize_state(raw)
+    maximum = read_max_brightness()
+
+    applied = {
+        "mode": state["mode"],
+        "mode_code": MODE_TO_INT[state["mode"]],
+        "color": state["color"],
+        "speed": state["speed"],
+        "speed_code": SPEED_TO_INT[state["speed"]],
+        "brightness": None,
+        "power": state["power"],
+        "persist": False,
+        "brightness_written": False,
+        "state_written": False,
+    }
+
+    if state["brightness"] is not None:
+        brightness = parse_brightness(state["brightness"], maximum)
+        write_sysfs(BRIGHTNESS_PATH, str(brightness), "brightness")
+        applied["brightness"] = brightness
+        applied["brightness_written"] = True
+
+    mode_line = make_mode_line(state["mode"], state["color"], state["speed"], False)
+    write_sysfs(MODE_PATH, mode_line, "kbd_rgb_mode")
+    applied["mode_line"] = mode_line
+
+    brightness_now = read_brightness(maximum)
+    return {
+        "ok": True,
+        "applied": applied,
+        "state": status_payload(raw, state, brightness_now, maximum),
+    }
+
+
+def cmd_brightness(args: argparse.Namespace) -> dict:
+    require_root("brightness")
+    maximum = read_max_brightness()
+    value = parse_brightness(args.value, maximum)
+    write_sysfs(BRIGHTNESS_PATH, str(value), "brightness")
+
+    raw = read_state_raw()
+    state = normalize_state(raw)
+    updated = dict(raw)
+    updated.setdefault("schema", 1)
+    updated["brightness"] = value
+    if "mode" not in updated:
+        updated["mode"] = state["mode"]
+    if "color" not in updated:
+        updated["color"] = state["color"]
+    if "speed" not in updated:
+        updated["speed"] = state["speed"]
+    if "power" not in updated:
+        updated["power"] = state["power"]
+    save_state_atomic(updated)
+
+    state = normalize_state(updated)
+    brightness_now = read_brightness(maximum)
+    return {
+        "ok": True,
+        "applied": {
+            "brightness": value,
+            "written": True,
+            "path": str(BRIGHTNESS_PATH),
+        },
+        "state": status_payload(updated, state, brightness_now, maximum),
+    }
+
+
+class JsonArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:  # type: ignore[override]
+        raise AsustufError(message)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = JsonArgumentParser(
+        prog="asustuf-keyboard-rgb",
+        description=(
+            "Controla RGB, brilho e estado de energia do teclado ASUS TUF "
+            "FX507VV via sysfs do asus-nb-wmi. Saída sempre em JSON."
+        ),
+        epilog=(
+            "Exemplos:\n"
+            "  asustuf-keyboard-rgb status\n"
+            "  sudo asustuf-keyboard-rgb set --mode static --color FF8800 "
+            "--speed normal --brightness 2\n"
+            "  sudo asustuf-keyboard-rgb set --mode breathe --color 00AAFF "
+            "--speed slow --power-boot 1 --power-awake 1\n"
+            "  sudo asustuf-keyboard-rgb set --mode static --color FF0000 "
+            "--persist   # ATENÇÃO: grava na flash/BIOS\n"
+            "  sudo asustuf-keyboard-rgb apply-saved\n"
+            "  sudo asustuf-keyboard-rgb brightness 1\n"
+            "\n"
+            "O modo 'set' sem --persist aplica apenas em runtime (cmd 0). "
+            "--persist usa cmd 1 e salva na flash do firmware.\n"
+            "Status funciona sem root; comandos de escrita exigem root "
+            "(exceto em modo teste com ASUSTUF_KBD_RGB_SYSFS definido).\n"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    sub = parser.add_subparsers(dest="command", metavar="COMANDO")
+
+    sub.add_parser(
+        "status",
+        help="mostra estado atual (sysfs + JSON salvo), sem root",
+    )
+
+    set_parser = sub.add_parser(
+        "set",
+        help="aplica modo/cor/velocidade/brilho/energia e salva o estado",
+    )
+    set_parser.add_argument(
+        "--mode",
+        choices=list(MODE_TO_INT.keys()),
+        default=None,
+        help="modo de iluminação: static, breathe, cycle ou strobe",
+    )
+    set_parser.add_argument(
+        "--color",
+        default=None,
+        metavar="RRGGBB",
+        help="cor em hexadecimal, ex.: FF8800 ou #FF8800",
+    )
+    set_parser.add_argument(
+        "--speed",
+        choices=list(SPEED_TO_INT.keys()),
+        default=None,
+        help="velocidade das animações: slow, normal ou fast",
+    )
+    set_parser.add_argument(
+        "--brightness",
+        default=None,
+        metavar="0..3",
+        help="brilho do LED (0..max_brightness)",
+    )
+    set_parser.add_argument(
+        "--persist",
+        action="store_true",
+        help="cmd=1: salva também na flash/BIOS (use com cuidado)",
+    )
+    for key in POWER_KEYS:
+        set_parser.add_argument(
+            f"--power-{key}",
+            dest=f"power_{key}",
+            choices=["0", "1"],
+            default=None,
+            metavar="0|1",
+            help=f"RGB ligado em {key} (0/1)",
+        )
+
+    sub.add_parser(
+        "apply-saved",
+        help="reaplica o JSON salvo sem gravar na flash (cmd 0)",
+    )
+
+    brightness_parser = sub.add_parser(
+        "brightness",
+        help="ajusta apenas o brilho do LED (0..max_brightness)",
+    )
+    brightness_parser.add_argument("value", metavar="0..3", help="nível de brilho")
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    try:
+        args = parser.parse_args(argv)
+        if not args.command:
+            parser.print_help()
+            return 0
+        if args.command == "status":
+            result = cmd_status(args)
+        elif args.command == "set":
+            result = cmd_set(args)
+        elif args.command == "apply-saved":
+            result = cmd_apply_saved(args)
+        elif args.command == "brightness":
+            result = cmd_brightness(args)
+        else:
+            raise AsustufError(f"comando desconhecido: {args.command}")
+    except AsustufError as exc:
+        fail(str(exc))
+    except SystemExit:
+        raise
+    except KeyboardInterrupt:
+        fail("interrompido pelo usuário")
+    except Exception as exc:  # nunca expor traceback ao chamador
+        fail(f"erro inesperado: {exc}")
+    emit(result)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

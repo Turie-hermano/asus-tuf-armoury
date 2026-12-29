@@ -1,0 +1,349 @@
+#!/usr/bin/env python3
+"""Controla quantos P-cores e E-cores ficam online — ASUS TUF FX507VV.
+
+Descobre a topologia dinamicamente em /sys/devices/system/cpu:
+  - lê cpuN/topology/thread_siblings_list para agrupar threads irmãs;
+  - grupo com 2 CPUs = P-core (SMT); grupo com 1 CPU = E-core;
+  - cpuN/online ausente significa CPU sempre online (ex.: CPU0);
+  - grupos são ordenados pelo menor número de CPU.
+
+Uso:
+  asustuf-cpu-cores status
+  asustuf-cpu-cores set --p N --e M
+  asustuf-cpu-cores --help
+
+Exemplos:
+  asustuf-cpu-cores status
+  sudo asustuf-cpu-cores set --p 4 --e 2
+  sudo asustuf-cpu-cores set --p 6 --e 4
+
+Regras de escrita:
+  - Aplica somente o mínimo necessário (não escreve se já está no estado alvo).
+  - Mantém online os primeiros N grupos P e os primeiros M grupos E (por CPU).
+  - Nunca escreve em CPUs sem arquivo online (ex.: CPU0).
+  - Ao desligar um grupo P, escreve 0 primeiro no irmão de maior número e
+    depois no de menor número.
+  - Ao religar um grupo P, escreve 1 primeiro no de menor número e depois no
+    de maior número.
+
+Variável de ambiente:
+  ASUSTUF_CPU_SYSFS  diretório sysfs alternativo (modo teste; permite rodar
+                     sem root). Padrão: /sys/devices/system/cpu.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from typing import Any
+
+DEFAULT_SYSFS_ROOT = "/sys/devices/system/cpu"
+
+
+def sysfs_root() -> tuple[str, bool]:
+    """Retorna (raiz, modo_teste)."""
+    env = os.environ.get("ASUSTUF_CPU_SYSFS")
+    if env is not None and env != "":
+        return env.rstrip("/") or "/", True
+    return DEFAULT_SYSFS_ROOT, False
+
+
+def list_cpu_ids(root: str) -> list[int]:
+    cpus: list[int] = []
+    try:
+        entries = os.listdir(root)
+    except OSError:
+        return cpus
+    for name in entries:
+        if name.startswith("cpu") and name[3:].isdigit():
+            if os.path.isdir(os.path.join(root, name)):
+                cpus.append(int(name[3:]))
+    return sorted(set(cpus))
+
+
+def parse_cpu_list(text: str) -> list[int]:
+    cpus: list[int] = []
+    for part in text.strip().split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            lo_s, hi_s = part.split("-", 1)
+            lo, hi = int(lo_s), int(hi_s)
+            if lo > hi:
+                lo, hi = hi, lo
+            cpus.extend(range(lo, hi + 1))
+        else:
+            cpus.append(int(part))
+    return cpus
+
+
+def online_path(root: str, cpu: int) -> str:
+    return os.path.join(root, f"cpu{cpu}", "online")
+
+
+def cpu_is_online(root: str, cpu: int) -> bool:
+    path = online_path(root, cpu)
+    try:
+        with open(path, "r", encoding="ascii") as fh:
+            return fh.read().strip() != "0"
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return True
+
+
+def topology_cache_path(test_mode: bool) -> str | None:
+    env = os.environ.get("ASUSTUF_CPU_TOPOLOGY_CACHE")
+    if env:
+        return env
+    if test_mode:
+        return None
+    return "/var/lib/asustuf/cpu-topology.json"
+
+
+def read_topology_cache(cpus: list[int], test_mode: bool) -> tuple[list[list[int]], list[list[int]]] | None:
+    path = topology_cache_path(test_mode)
+    if not path:
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if sorted(data.get("cpus", [])) != sorted(cpus):
+            return None
+        p = [list(map(int, g)) for g in data.get("p", [])]
+        e = [list(map(int, g)) for g in data.get("e", [])]
+        flat = sorted(c for g in (p + e) for c in g)
+        if flat != sorted(cpus) or not p:
+            return None
+        return p, e
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def save_topology_cache(cpus: list[int], p: list[list[int]], e: list[list[int]], test_mode: bool) -> None:
+    path = topology_cache_path(test_mode)
+    if not path:
+        return
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + f".tmp-{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"cpus": cpus, "p": p, "e": e}, fh)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def fallback_known_topology(cpus: list[int]) -> tuple[list[list[int]], list[list[int]]] | None:
+    # Fallback específico do i7-13620H (6 P-cores com HT em 0-11; 4 E-cores em 12-15)
+    if sorted(cpus) == list(range(16)):
+        return ([[0, 1], [2, 3], [4, 5], [6, 7], [8, 9], [10, 11]],
+                [[12], [13], [14], [15]])
+    return None
+
+
+def discover(root: str, test_mode: bool = False) -> tuple[list[list[int]], list[list[int]], list[int]]:
+    cpus = list_cpu_ids(root)
+    cpu_set = set(cpus)
+    groups_by_key: dict[tuple[int, ...], list[int]] = {}
+    missing_topology = False
+    for cpu in cpus:
+        tpath = os.path.join(root, f"cpu{cpu}", "topology", "thread_siblings_list")
+        try:
+            with open(tpath, "r", encoding="ascii") as fh:
+                raw = fh.read()
+            sibs = sorted(set(parse_cpu_list(raw)))
+        except (OSError, ValueError):
+            missing_topology = True
+            sibs = [cpu]
+        # Mantém apenas CPUs existentes no sysfs.
+        sibs = [c for c in sibs if c in cpu_set]
+        if cpu not in sibs:
+            sibs = sorted(set(sibs + [cpu]))
+        key = tuple(sibs)
+        groups_by_key[key] = list(key)
+    if missing_topology:
+        cached = read_topology_cache(cpus, test_mode)
+        if cached:
+            return cached[0], cached[1], cpus
+        fb = fallback_known_topology(cpus)
+        if fb:
+            save_topology_cache(cpus, fb[0], fb[1], test_mode)
+            return fb[0], fb[1], cpus
+
+    p_groups: list[list[int]] = []
+    e_groups: list[list[int]] = []
+    for key, members in groups_by_key.items():
+        if len(key) == 2:
+            p_groups.append(members)
+        elif len(key) == 1:
+            e_groups.append(members)
+        else:
+            raise ValueError(
+                f"topologia inesperada para o grupo {list(key)} (tamanho {len(key)})"
+            )
+    p_groups.sort(key=lambda g: g[0])
+    e_groups.sort(key=lambda g: g[0])
+    save_topology_cache(cpus, p_groups, e_groups, test_mode)
+    return p_groups, e_groups, cpus
+
+
+def build_status(
+    root: str,
+    p_groups: list[list[int]],
+    e_groups: list[list[int]],
+    cpus: list[int],
+) -> dict[str, Any]:
+    p_online = sum(1 for g in p_groups if any(cpu_is_online(root, c) for c in g))
+    e_online = sum(1 for g in e_groups if any(cpu_is_online(root, c) for c in g))
+    online = [c for c in cpus if cpu_is_online(root, c)]
+    return {
+        "ok": True,
+        "p_total": len(p_groups),
+        "e_total": len(e_groups),
+        "p_online": p_online,
+        "e_online": e_online,
+        "groups": {"p": p_groups, "e": e_groups},
+        "online": online,
+        "sysfs_root": root,
+    }
+
+
+def write_online(path: str, value: int) -> None:
+    with open(path, "w", encoding="ascii") as fh:
+        fh.write(f"{value}\n")
+        fh.flush()
+
+
+def apply_group(
+    root: str,
+    group: list[int],
+    want_online: bool,
+    changed: list[int],
+    errors: list[str],
+) -> None:
+    # Desligar: maior CPU primeiro; religar: menor CPU primeiro.
+    order = sorted(group, reverse=not want_online)
+    target = 1 if want_online else 0
+    for cpu in order:
+        path = online_path(root, cpu)
+        if not os.path.exists(path):
+            # Sem arquivo online: CPU sempre online (ex.: CPU0). Nunca escrever.
+            continue
+        if cpu_is_online(root, cpu) == want_online:
+            continue
+        try:
+            write_online(path, target)
+            changed.append(cpu)
+        except OSError as exc:
+            detail = exc.strerror or str(exc)
+            errors.append(f"cpu{cpu}: {detail}")
+
+
+def emit(obj: dict[str, Any]) -> None:
+    print(json.dumps(obj, ensure_ascii=False))
+
+
+def fail(message: str, status: dict[str, Any] | None = None) -> int:
+    obj: dict[str, Any] = {"ok": False, "error": message}
+    if status is not None:
+        obj["status"] = status
+    emit(obj)
+    return 1
+
+
+class JsonArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:  # type: ignore[override]
+        self.print_usage(sys.stderr)
+        raise SystemExit(fail(f"argumentos inválidos: {message}"))
+
+
+def main(argv: list[str]) -> int:
+    parser = JsonArgumentParser(
+        prog="asustuf-cpu-cores",
+        description="Controla P-cores e E-cores online via sysfs (topologia dinâmica).",
+        epilog=(
+            "Status não exige root. set exige root (geteuid()==0), exceto quando "
+            "ASUSTUF_CPU_SYSFS está definido (modo teste)."
+        ),
+    )
+    sub = parser.add_subparsers(dest="command", metavar="COMANDO")
+
+    sub.add_parser("status", help="mostra topologia e CPUs online em JSON")
+
+    p_set = sub.add_parser("set", help="define quantos P-cores e E-cores ficam online")
+    p_set.add_argument("--p", type=int, required=True, metavar="N", help="número de P-cores online (>=1)")
+    p_set.add_argument("--e", type=int, required=True, metavar="M", help="número de E-cores online (>=0)")
+
+    if not argv or argv[0] in ("-h", "--help"):
+        parser.print_help()
+        return 0
+
+    args = parser.parse_args(argv)
+    root, test_mode = sysfs_root()
+
+    try:
+        p_groups, e_groups, cpus = discover(root, test_mode)
+    except ValueError as exc:
+        return fail(str(exc))
+
+    if not p_groups and not e_groups:
+        return fail(f"nenhuma CPU encontrada em {root}")
+
+    status = build_status(root, p_groups, e_groups, cpus)
+
+    if args.command == "status":
+        emit(status)
+        return 0
+
+    if args.command != "set":
+        return fail(f"comando desconhecido: {args.command}", status)
+
+    p_want = args.p
+    e_want = args.e
+    p_total = len(p_groups)
+    e_total = len(e_groups)
+
+    if not (1 <= p_want <= p_total):
+        return fail(
+            f"--p deve estar entre 1 e {p_total} (P-core não pode ser 0: CPU0 é sempre online)",
+            status,
+        )
+    if not (0 <= e_want <= e_total):
+        return fail(f"--e deve estar entre 0 e {e_total}", status)
+
+    if not test_mode and os.geteuid() != 0:
+        return fail("é necessário root para alterar CPUs online (use sudo)", status)
+
+    changed: list[int] = []
+    errors: list[str] = []
+
+    for idx, group in enumerate(p_groups):
+        apply_group(root, group, idx < p_want, changed, errors)
+    for idx, group in enumerate(e_groups):
+        apply_group(root, group, idx < e_want, changed, errors)
+
+    if errors:
+        return fail("; ".join(errors), build_status(root, p_groups, e_groups, cpus))
+
+    new_status = build_status(root, p_groups, e_groups, cpus)
+    emit(
+        {
+            "ok": True,
+            "p": p_want,
+            "e": e_want,
+            "changed": changed,
+            "errors": [],
+            "status": new_status,
+        }
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        sys.exit(1)

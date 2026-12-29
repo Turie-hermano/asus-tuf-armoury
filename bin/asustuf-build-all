@@ -25,7 +25,7 @@ sh bin/asustuf-build-ui
 test -x build/asustuf-control
 
 echo "== verificações estáticas =="
-python3 -m py_compile bin/asustuf-gamevisual bin/asustuf-brightness bin/asustuf-eco-boot bin/asustuf-battery-test bin/asustuf-final-test bin/asustuf-night-lab bin/asustuf-policy-daemon tools/extract-gamevisual-luts.py
+python3 -m py_compile bin/asustuf-gamevisual bin/asustuf-brightness bin/asustuf-eco-boot bin/asustuf-battery-test bin/asustuf-final-test bin/asustuf-night-lab bin/asustuf-policy-daemon bin/asustuf-keyboard-rgb bin/asustuf-cpu-cores bin/asustuf-display-mode tools/extract-gamevisual-luts.py
 sh -n bin/asustuf-build-tools
 sh -n bin/asustuf-build-ui
 sh -n bin/asustuf-build-all

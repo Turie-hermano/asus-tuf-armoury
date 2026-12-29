@@ -122,6 +122,36 @@ QString Backend::status()
     return callDaemon(QStringLiteral("GetStatus"), {});
 }
 
+QString Backend::setDisplayRefresh(const QString &target)
+{
+    return callDaemon(QStringLiteral("SetDisplayRefresh"), {target});
+}
+
+QString Backend::applyEcoRefresh()
+{
+    return callDaemon(QStringLiteral("ApplyEcoRefresh"), {});
+}
+
+QString Backend::memoryProcesses()
+{
+    return callDaemon(QStringLiteral("GetMemoryProcesses"), {});
+}
+
+QString Backend::gpuProcesses()
+{
+    return callDaemon(QStringLiteral("GetGpuProcesses"), {});
+}
+
+QString Backend::releaseProcesses(const QString &pidsCsv)
+{
+    return callDaemon(QStringLiteral("ReleaseProcesses"), {pidsCsv});
+}
+
+QString Backend::setTouchpad(bool enabled)
+{
+    return callDaemon(QStringLiteral("SetTouchpad"), {enabled});
+}
+
 QString Backend::monitoring()
 {
     return callDaemon(QStringLiteral("GetMonitoring"), {});

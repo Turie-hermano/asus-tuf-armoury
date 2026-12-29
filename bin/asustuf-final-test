@@ -78,6 +78,9 @@ PYTHON_SCRIPTS = (
     "bin/asustuf-gamevisual",
     "bin/asustuf-final-test",
     "bin/asustuf-final-hardware-test",
+    "bin/asustuf-keyboard-rgb",
+    "bin/asustuf-cpu-cores",
+    "bin/asustuf-display-mode",
     "tools/extract-gamevisual-luts.py",
 )
 

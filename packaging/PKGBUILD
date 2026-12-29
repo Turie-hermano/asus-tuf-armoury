@@ -42,6 +42,7 @@ package() {
   install -m755 daemon/target/release/asustufd daemon/target/release/asustuf-helper \
     "$libdir/daemon/target/release/"
   cp -a ui/qml "$libdir/ui/"
+  rm -rf "$libdir/ui/qml/icons-original" "$libdir/ui/qml/__pycache__"
   install -m644 packaging/asustuf-control.desktop "$pkgdir/usr/share/applications/"
   install -m644 systemd/asustufd.service "$pkgdir/usr/lib/systemd/user/"
   # Unit de sistema opt-in (política automática AC↔bateria): instalada, NÃO habilitada.
@@ -50,7 +51,7 @@ package() {
   install -m644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 
   # Scripts Python resolvem __file__ com Path.resolve(): symlink direto preserva a raiz.
-  for name in asustuf-gamevisual asustuf-brightness asustuf-battery-test asustuf-eco-boot asustuf-night-lab asustuf-final-test asustuf-policy-daemon; do
+  for name in asustuf-gamevisual asustuf-brightness asustuf-battery-test asustuf-eco-boot asustuf-night-lab asustuf-final-test asustuf-policy-daemon asustuf-keyboard-rgb asustuf-cpu-cores asustuf-display-mode; do
     ln -sf "/usr/local/lib/asustuf-armoury/bin/$name" "$pkgdir/usr/local/bin/$name"
   done
   ln -sf /usr/local/lib/asustuf-armoury/daemon/target/release/asustuf-helper "$pkgdir/usr/local/bin/asustuf-helper"

@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Taxa de atualização do painel interno — TUF Control (Linux/KDE Wayland).
+
+Consulta e altera o modo do painel interno via kscreen-doctor (JSON), usado
+para aplicar 60 Hz no modo Eco e restaurar a maior taxa disponível fora dele.
+
+Uso:
+  asustuf-display-mode status
+  asustuf-display-mode set --refresh 60|max
+  asustuf-display-mode --help
+
+Saída sempre em JSON: {"ok": true|false, ...}.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+ENV = dict(os.environ)
+ENV.setdefault("LC_ALL", "C")
+
+
+def fail(msg, **extra):
+    out = {"ok": False, "error": msg}
+    out.update(extra)
+    print(json.dumps(out, ensure_ascii=False))
+    sys.exit(1)
+
+
+def kscreen_json():
+    exe = shutil.which("kscreen-doctor")
+    if not exe:
+        fail("kscreen-doctor não encontrado")
+    try:
+        p = subprocess.run([exe, "-j"], capture_output=True, text=True, timeout=10, env=ENV)
+    except Exception as e:
+        fail(f"falha ao executar kscreen-doctor: {e}")
+    if p.returncode != 0:
+        fail(f"kscreen-doctor retornou {p.returncode}: {p.stderr.strip()}")
+    try:
+        return exe, json.loads(p.stdout)
+    except Exception as e:
+        fail(f"resposta inválida do kscreen-doctor: {e}")
+
+
+def pick_panel(data):
+    outs = data.get("outputs") or []
+    connected = [o for o in outs if o.get("connected") and o.get("enabled")]
+    for o in connected:
+        if str(o.get("name", "")).lower().startswith("edp"):
+            return o
+    return connected[0] if connected else None
+
+
+def summarize(o):
+    modes = o.get("modes") or []
+    cur = next((m for m in modes if str(m.get("id")) == str(o.get("currentModeId"))), None)
+    if cur is None:
+        cur = {
+            "id": str(o.get("currentModeId")),
+            "name": "desconhecido",
+            "refreshRate": None,
+            "size": o.get("size") or {},
+        }
+    size = cur.get("size") or o.get("size") or {}
+    w, h = size.get("width"), size.get("height")
+    same_res = [m for m in modes if (m.get("size") or {}).get("width") == w and (m.get("size") or {}).get("height") == h]
+    rate = cur.get("refreshRate")
+    modes_out = []
+    for m in sorted(modes, key=lambda m: (-float(m.get("refreshRate") or 0), str(m.get("name")))):
+        modes_out.append({
+            "id": str(m.get("id")),
+            "name": m.get("name"),
+            "refresh": m.get("refreshRate"),
+            "width": (m.get("size") or {}).get("width"),
+            "height": (m.get("size") or {}).get("height"),
+        })
+    mode60 = next((m for m in same_res if 55.0 <= float(m.get("refreshRate") or 0) <= 65.0), None)
+    mode_max = max(same_res, key=lambda m: float(m.get("refreshRate") or 0)) if same_res else cur
+    return {
+        "ok": True,
+        "output": o.get("name"),
+        "current_mode_id": str(cur.get("id")),
+        "current_mode": cur.get("name"),
+        "current_width": w,
+        "current_height": h,
+        "current_refresh": round(float(rate), 2) if rate is not None else None,
+        "is_60hz": bool(rate is not None and 55.0 <= float(rate) <= 65.0),
+        "supports_60hz": mode60 is not None,
+        "mode_60": ({"id": str(mode60.get("id")), "name": mode60.get("name"), "refresh": mode60.get("refreshRate")} if mode60 else None),
+        "mode_max": {"id": str(mode_max.get("id")), "name": mode_max.get("name"), "refresh": mode_max.get("refreshRate")},
+        "modes": modes_out,
+    }
+
+
+def cmd_status():
+    exe, data = kscreen_json()
+    o = pick_panel(data)
+    if not o:
+        fail("nenhum painel interno conectado/ativo encontrado")
+    print(json.dumps(summarize(o), ensure_ascii=False))
+
+
+def cmd_set(rest):
+    target = None
+    i = 0
+    while i < len(rest):
+        if rest[i] == "--refresh" and i + 1 < len(rest):
+            target = rest[i + 1]
+            i += 2
+        elif rest[i].startswith("--refresh="):
+            target = rest[i].split("=", 1)[1]
+            i += 1
+        else:
+            i += 1
+    if target not in ("60", "max"):
+        fail("uso: set --refresh 60|max")
+    exe, data = kscreen_json()
+    o = pick_panel(data)
+    if not o:
+        fail("nenhum painel interno conectado/ativo encontrado")
+    info = summarize(o)
+    modes = o.get("modes") or []
+    if target == "60":
+        chosen = next((m for m in modes if str(m.get("id")) == (info.get("mode_60") or {}).get("id")), None)
+        if chosen is None:
+            fail("o painel não oferece modo de 60 Hz na resolução atual", status=info)
+    else:
+        chosen = next((m for m in modes if str(m.get("id")) == info["mode_max"]["id"]), None)
+        if chosen is None:
+            fail("não foi possível escolher o modo máximo da resolução atual", status=info)
+    if str(chosen.get("id")) == str(o.get("currentModeId")):
+        out = {"ok": True, "changed": False, "target": target, "applied": {"id": str(chosen.get("id")), "name": chosen.get("name")}, "status": info}
+        print(json.dumps(out, ensure_ascii=False))
+        return
+    arg = f"output.{o.get('name')}.mode.{chosen.get('id')}"
+    try:
+        p = subprocess.run([exe, arg], capture_output=True, text=True, timeout=15, env=ENV)
+    except Exception as e:
+        fail(f"falha ao aplicar modo: {e}", status=info)
+    if p.returncode != 0:
+        fail(f"kscreen-doctor retornou {p.returncode}: {p.stderr.strip()}", status=info)
+    exe2, data2 = kscreen_json()
+    o2 = pick_panel(data2)
+    info2 = summarize(o2) if o2 else info
+    print(json.dumps({
+        "ok": True,
+        "changed": True,
+        "target": target,
+        "applied": {"id": str(chosen.get("id")), "name": chosen.get("name")},
+        "stdout": p.stdout.strip(),
+        "status": info2,
+    }, ensure_ascii=False))
+
+
+def main(argv):
+    if len(argv) < 2 or argv[1] in ("--help", "-h", "help"):
+        print(__doc__.strip())
+        return
+    cmd = argv[1]
+    if cmd == "status":
+        cmd_status()
+    elif cmd == "set":
+        cmd_set(argv[2:])
+    else:
+        fail(f"comando desconhecido: {cmd}")
+
+
+if __name__ == "__main__":
+    main(sys.argv)

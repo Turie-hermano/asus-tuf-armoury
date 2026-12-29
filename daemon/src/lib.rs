@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub mod processes;
+
 pub const EXPECTED_DSDT_SHA256: &str =
     "8989e1958c844c6442df9404b2b826c9c6698fee0069c007719cdf55c8bf5c1f";
 pub const DSDT_OVERRIDE_PATH: &str = "/etc/initcpio/acpi_override/dsdt.aml";
@@ -1266,6 +1268,298 @@ pub fn asusctl_state() -> Value {
     })
 }
 
+pub fn cpu_cores_state(root: &Path) -> Value {
+    let script = root.join("bin/asustuf-cpu-cores");
+    if !script.is_file() {
+        return json!({"ok": false, "error": format!("script ausente: {}", script.display())});
+    }
+    let (rc, out, err) = cmd_output(script.to_str().unwrap_or(""), &["status"]);
+    match serde_json::from_str::<Value>(&out) {
+        Ok(mut v) => {
+            if rc != 0 {
+                v["ok"] = Value::Bool(false);
+                v["stderr"] = Value::String(err.trim().to_string());
+            }
+            v
+        }
+        Err(e) => json!({"ok": false, "rc": rc, "error": format!("saida invalida: {e}"), "stdout": out.trim(), "stderr": err.trim()}),
+    }
+}
+
+pub fn display_mode_state(root: &Path) -> Value {
+    let script = root.join("bin/asustuf-display-mode");
+    if !script.is_file() {
+        return json!({"ok": false, "error": format!("script ausente: {}", script.display())});
+    }
+    let (rc, out, err) = cmd_output(script.to_str().unwrap_or(""), &["status"]);
+    match serde_json::from_str::<Value>(&out) {
+        Ok(mut v) => {
+            if rc != 0 {
+                v["ok"] = Value::Bool(false);
+                v["stderr"] = Value::String(err.trim().to_string());
+            }
+            v
+        }
+        Err(e) => json!({"ok": false, "rc": rc, "error": format!("saida invalida: {e}"), "stdout": out.trim(), "stderr": err.trim()}),
+    }
+}
+
+pub fn display_set_refresh(root: &Path, target: &str) -> Value {
+    if target != "60" && target != "max" {
+        return json!({"ok": false, "error": format!("alvo de taxa de atualizacao invalido: {target}")});
+    }
+    let script = root.join("bin/asustuf-display-mode");
+    if !script.is_file() {
+        return json!({"ok": false, "error": format!("script ausente: {}", script.display())});
+    }
+    let (rc, out, err) = cmd_output(script.to_str().unwrap_or(""), &["set", "--refresh", target]);
+    match serde_json::from_str::<Value>(&out) {
+        Ok(mut v) => {
+            if rc != 0 {
+                v["ok"] = Value::Bool(false);
+                v["stderr"] = Value::String(err.trim().to_string());
+            }
+            v
+        }
+        Err(e) => json!({"ok": false, "rc": rc, "error": format!("saida invalida: {e}"), "stdout": out.trim(), "stderr": err.trim()}),
+    }
+}
+
+pub fn control_settings_path() -> PathBuf {
+    PathBuf::from("/var/lib/asustuf/settings.json")
+}
+
+pub fn read_control_settings() -> Value {
+    fs::read_to_string(control_settings_path())
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .unwrap_or_else(|| json!({}))
+}
+
+pub fn eco_refresh_state() -> Value {
+    let s = read_control_settings();
+    json!({
+        "ok": true,
+        "enabled": s.get("eco_refresh").and_then(|v| v.as_bool()).unwrap_or(false),
+        "path": control_settings_path().to_string_lossy(),
+    })
+}
+
+pub fn eco_active_now() -> bool {
+    let mode = cardwire_get_mode().unwrap_or_default().to_ascii_lowercase();
+    if mode == "integrated" {
+        return true;
+    }
+    nvidia_power()
+        .get("power_state")
+        .and_then(|v| v.as_str())
+        .map(|s| s.eq_ignore_ascii_case("d3cold"))
+        .unwrap_or(false)
+}
+
+pub fn eco_refresh_apply(root: &Path) -> Value {
+    let st = eco_refresh_state();
+    if st["enabled"] != true {
+        return json!({"ok": true, "enabled": false, "skipped": "desativado"});
+    }
+    let eco = eco_active_now();
+    let target = if eco { "60" } else { "max" };
+    let disp = display_set_refresh(root, target);
+    json!({
+        "ok": disp.get("ok").and_then(|v| v.as_bool()).unwrap_or(false),
+        "enabled": true,
+        "eco_active": eco,
+        "target": target,
+        "display": disp,
+    })
+}
+
+pub fn touchpad_event_name() -> Option<String> {
+    let rd = fs::read_dir("/sys/class/input").ok()?;
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if !name.starts_with("event") {
+            continue;
+        }
+        if let Some(dev) = read_trim(e.path().join("device/name")) {
+            if dev.to_ascii_lowercase().contains("touchpad") {
+                return Some(name);
+            }
+        }
+    }
+    None
+}
+
+pub fn touchpad_state() -> Value {
+    let ev = match touchpad_event_name() {
+        Some(v) => v,
+        None => return json!({"ok": false, "available": false, "enabled": false, "error": "touchpad não encontrado"}),
+    };
+    let obj = format!("/org/kde/KWin/InputDevice/{ev}");
+    let (rc, out, err) = cmd_output(
+        "qdbus6",
+        &["org.kde.KWin", &obj, "org.freedesktop.DBus.Properties.Get", "org.kde.KWin.InputDevice", "enabled"],
+    );
+    let enabled = out.trim().ends_with("true");
+    json!({
+        "ok": rc == 0,
+        "available": rc == 0,
+        "enabled": enabled,
+        "event": ev,
+        "error": if rc == 0 { Value::Null } else { json!(err.trim()) },
+    })
+}
+
+pub fn touchpad_set(enabled: bool) -> Value {
+    if touchpad_event_name().is_none() {
+        return json!({"ok": false, "available": false, "error": "touchpad não encontrado neste sistema"});
+    }
+    let method = if enabled { "org.kde.touchpad.enable" } else { "org.kde.touchpad.disable" };
+    let (rc, out, err) = cmd_output("qdbus6", &["org.kde.KWin", "/modules/kded_touchpad", method]);
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    let st = touchpad_state();
+    json!({
+        "ok": rc == 0 && st["available"] == true && st["enabled"] == enabled,
+        "rc": rc,
+        "enabled": st["enabled"],
+        "state": st,
+        "stdout": out.trim(),
+        "stderr": err.trim(),
+    })
+}
+
+pub fn modern_standby_preflight() -> Value {
+    let power_state = read_trim("/sys/power/state").unwrap_or_default();
+    let disk = read_trim("/sys/power/disk").unwrap_or_default();
+    let resume = read_trim("/sys/power/resume").unwrap_or_default();
+    let cmdline = read_trim("/proc/cmdline").unwrap_or_default();
+    let mem_kb = fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("MemTotal:"))
+                .and_then(|l| l.split_whitespace().nth(1))
+                .and_then(|v| v.parse::<i64>().ok())
+        })
+        .unwrap_or(0);
+    let mut swap_non_zram_kb = 0i64;
+    if let Ok(s) = fs::read_to_string("/proc/swaps") {
+        for line in s.lines().skip(1) {
+            let f: Vec<&str> = line.split_whitespace().collect();
+            if f.len() >= 3 && !f[0].contains("zram") {
+                swap_non_zram_kb += f[2].parse::<i64>().unwrap_or(0);
+            }
+        }
+    }
+    let checks = vec![
+        json!({"id": "disk", "label": "Hibernação suportada pelo kernel", "ok": power_state.split_whitespace().any(|x| x == "disk") && !disk.is_empty(), "detail": power_state}),
+        json!({"id": "resume", "label": "Dispositivo de retomada configurado", "ok": !resume.is_empty() && resume != "0:0", "detail": resume}),
+        json!({"id": "cmdline", "label": "Parâmetros resume no kernel", "ok": cmdline.contains("resume="), "detail": if cmdline.contains("resume=") { "resume= presente" } else { "resume= ausente" }}),
+        json!({"id": "swap", "label": "Swap em disco suficiente para hibernar", "ok": mem_kb > 0 && swap_non_zram_kb >= mem_kb, "detail": format!("swap em disco {} GiB / RAM {} GiB", (swap_non_zram_kb as f64 / 1048576.0 * 10.0).round() / 10.0, (mem_kb as f64 / 1048576.0 * 10.0).round() / 10.0)}),
+    ];
+    let ok = checks.iter().all(|c| c["ok"] == true);
+    json!({"ok": ok, "checks": checks, "mem_kb": mem_kb, "swap_non_zram_kb": swap_non_zram_kb})
+}
+
+pub fn modern_standby_state() -> Value {
+    let path = "/etc/systemd/sleep.conf.d/10-asustuf-modern-standby.conf";
+    let text = fs::read_to_string(path).unwrap_or_default();
+    let enabled = text.contains("managed by asustuf-helper modern-standby") && text.contains("AllowSuspendThenHibernate=yes");
+    let delay_min = text.lines().find_map(|l| {
+        let t = l.trim();
+        t.strip_prefix("HibernateDelaySec=").and_then(|v| v.trim().strip_suffix("min")).and_then(|v| v.parse::<u64>().ok())
+    }).unwrap_or(60);
+    let pre = modern_standby_preflight();
+    json!({
+        "ok": true,
+        "available": pre["ok"] == true,
+        "enabled": enabled,
+        "delay_min": delay_min,
+        "path": path,
+        "preflight": pre,
+    })
+}
+
+pub fn shortcut_state() -> Value {
+    let home = env::var("HOME").unwrap_or_else(|_| "/home/turie".to_string());
+    let path = PathBuf::from(home).join(".config/kglobalshortcutsrc");
+    let text = fs::read_to_string(&path).unwrap_or_default();
+    let mut section = String::new();
+    let mut rog_shortcut = String::new();
+    let mut tuf_shortcut = String::new();
+    for line in text.lines() {
+        let t = line.trim();
+        if t.starts_with('[') && t.ends_with(']') {
+            section = t.trim_matches(|c| c == '[' || c == ']').to_string();
+            continue;
+        }
+        if section.contains("rog-control-center") && t.starts_with("toggle_rog=") {
+            rog_shortcut = t.trim_start_matches("toggle_rog=").split(',').next().unwrap_or("").trim().to_string();
+        }
+        if (section.contains("asustuf") || section.contains("tuf-control") || section.contains("TufControl"))
+            && (t.contains("Launch (3)") || t.contains("Launch (3)"))
+        {
+            tuf_shortcut = "Launch (3)".to_string();
+        }
+    }
+    let enabled = !tuf_shortcut.is_empty();
+    let owner = if enabled { "tuf-control" } else if rog_shortcut.contains("Launch") { "rog-control-center" } else { "nenhum" };
+    json!({
+        "ok": true,
+        "available": true,
+        "enabled": enabled,
+        "owner": owner,
+        "shortcut": "Launch (3)",
+        "rog_shortcut": rog_shortcut,
+        "tuf_shortcut": tuf_shortcut,
+        "path": path.to_string_lossy(),
+    })
+}
+
+pub fn manual_mode_state() -> Value {
+    let path = PathBuf::from("/var/lib/asustuf/manual-mode.json");
+    let st = fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok());
+    let active = st.as_ref().and_then(|v| v.get("active")).and_then(|v| v.as_bool()).unwrap_or(false);
+    json!({
+        "ok": true,
+        "active": active,
+        "values": st.as_ref().and_then(|v| v.get("values")).cloned().unwrap_or(Value::Null),
+        "previous": st.as_ref().and_then(|v| v.get("previous")).cloned().unwrap_or(Value::Null),
+        "path": path.to_string_lossy(),
+    })
+}
+
+pub fn system_config_state() -> Value {
+    let tp = touchpad_state();
+    let ms = modern_standby_state();
+    let sc = shortcut_state();
+    json!({
+        "ok": true,
+        "touchpad": tp,
+        "modern_standby": ms,
+        "shortcut": sc,
+    })
+}
+
+pub fn keyboard_rgb_state(root: &Path) -> Value {
+    let script = root.join("bin/asustuf-keyboard-rgb");
+    if !script.is_file() {
+        return json!({"ok": false, "available": false, "error": format!("script ausente: {}", script.display())});
+    }
+    let (rc, out, err) = cmd_output(script.to_str().unwrap_or(""), &["status"]);
+    match serde_json::from_str::<Value>(&out) {
+        Ok(mut v) => {
+            if rc != 0 {
+                v["ok"] = Value::Bool(false);
+                v["stderr"] = Value::String(err.trim().to_string());
+            }
+            v
+        }
+        Err(e) => json!({"ok": false, "available": false, "rc": rc,
+                         "error": format!("saida invalida: {e}"), "stdout": out.trim(), "stderr": err.trim()}),
+    }
+}
+
 pub fn brightness_state(root: &Path) -> Value {
     let script = root.join("bin/asustuf-brightness");
     if !script.is_file() {
@@ -1706,6 +2000,12 @@ pub fn status_snapshot(root: &Path, read_running_dsdt: bool) -> Value {
         "brightness": brightness_state(root),
         "gamevisual": gamevisual_status(root),
         "audio": audio,
+        "keyboard_rgb": keyboard_rgb_state(root),
+        "cpu_cores": cpu_cores_state(root),
+        "display": display_mode_state(root),
+        "eco_refresh": eco_refresh_state(),
+        "system_config": system_config_state(),
+        "manual_mode": manual_mode_state(),
         "wake": wake_checks(read_running_dsdt),
         "monitoring": monitoring(),
         "services": {

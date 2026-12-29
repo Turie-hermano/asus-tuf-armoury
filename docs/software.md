@@ -288,32 +288,31 @@ função de redução de ruído.
 ## UI (`TUF Control`)
 
 Original, escrita em Qt6/QML com componentes Kirigami, sem assets ou código do
-Armoury Crate. A interface atual foi refeita com base na descrição de
-`docs/design-armoury-gpt-6-luna.md` e organiza a navegação em **Visão geral**,
-**GPU e MUX**, **Desempenho**, **GameVisual**, **Áudio**, **Bateria**,
-**Sistema**, **Atualizações** e a tela secundária **Tela e brilho** (seção
-Exibição), inspirada na estética escura com acento vermelho do Armoury Crate.
-A Visão geral traz um hero com o modelo do notebook, resumo de GPU/perfil,
-bateria e atalhos, mais os cartões de estado e temperatura. A página **GPU e
-MUX** usa três cartões grandes (**Ultimate**, **Standard**, **Eco**) com
-diagrama de roteamento do painel (Intel ⇄ RTX 4060), explicações de
-benefício/compromisso, troca ao vivo e Eco no boot; perfis de desempenho e
-GameVisual seguem o mesmo padrão de cartões. O **brilho por modo do MUX** saiu
-da página Bateria e da Visão geral: fica em **Tela e brilho**, com controle
-(slider, botões ±10% e teclado) e valor lembrado por modo de GPU, mantendo o
-estado em `/var/lib/asustuf-mux/brightness.json` e a restauração pelo
-`asustuf-mux-switch`. A página Bateria mantém o card **Eco no boot
-(persistente) — opt-in** (botões Ativar/Desativar com confirmação) e a
-**Política automática AC↔bateria** (ativar/desativar + "Aplicar agora"), além
-de carga e estado da RTX. A página Sistema resume dispositivo e
-suspensão/retorno, com verificação completa e logs; dados técnicos crus
-(serviços, atributos, ABI, painel, PPD, JSON) ficam na seção **Avançado**
-recolhida por padrão. A página Atualizações consulta pacotes do sistema/AUR e
-Flatpak (`checkupdates`, `paru -Qua`, `flatpak remote-ls --updates`), sem
-instalar atualizações nem BIOS/EC (apenas orientação manual). O MVP ainda não
-expõe edição de curvas de ventoinha nem escrita de PL1/PL2/temp target; leitura
-completa e comandos seguem documentados no helper. Um aviso amigável indica
-quando o driver NVIDIA/ABI do `asustufmux` está ausente ou incompatível.
+Armoury Crate. A interface segue `docs/design-armoury-gpt-6-luna.md` (tema
+escuro + âmbar) e organiza a navegação em **Início**, **Dispositivos → Notebook
+FX507VV → Definições do sistema** (abas Configuração do sistema, Memória,
+Desempenho da GPU, Iluminação, Áudio e Monitor de recursos), **Exibição**
+(GameVisual e Tela e brilho), **Energia → Bateria** e **Utilidades** (Sistema,
+Atualizações). A Visão geral tem ilustração vetorial própria clicável, monitores
+2×2 (CPU, GPU, Ventoinhas, Memória), faixa de perfis e botão **Modo manual**
+(sobre o perfil ativo: PL1/PL2, Dynamic Boost e Temp. alvo via
+`asusctl armoury set`, com snapshot/restauração). O **brilho da tela** fica
+apenas em **Tela e brilho** (lembrado por modo do MUX). A aba Configuração do
+sistema cobre núcleos P/E online (`asustuf-cpu-cores`), touchpad (KWin D-Bus),
+suspensão assistida opt-in (`suspend-then-hibernate` via drop-ins systemd),
+sincronização do modo de energia (política automática AC↔bateria) e 60 Hz no
+modo Eco (`asustuf-display-mode`). A aba Memória lista processos do usuário e
+permite encerrar selecionados (SIGTERM com confirmação e proteção de críticos).
+A aba Desempenho da GPU traz Ultimate/Standard/Eco/Otimizado, troca ao vivo,
+Eco no boot e processos usando a GPU. A aba Iluminação controla RGB do teclado
+via `kbd_rgb_mode`/`kbd_rgb_state` (Estático/Intermitente/Estroboscópio/Ciclo
+de cor, cor, tempo, brilho 0–3). A aba Áudio integra o Easy Effects e a aba
+Monitor de recursos mostra histórico local de CPU/RAM, temperaturas,
+ventoinhas, GPU e memória/armazenamento. Página Sistema mantém resumo,
+suspensão/retorno, verificação, logs e seção **Avançado** recolhida; Atualizações
+consulta pacotes/AUR/Flatpak sem instalar BIOS/EC. Pendências e itens parciais
+ficam em `docs/checklist-implementacao.md`; os dados que ainda faltam extrair do
+Windows estão em `PEDIDO-COLETA-WINDOWS-DADOS.md`.
 
 ## Atualizações e empacotamento
 

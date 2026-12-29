@@ -55,6 +55,14 @@ Kirigami.ApplicationWindow {
     property string toastText: ""
     property bool toastOk: true
     property real brightnessDraft: 50
+    property int notebookTab: 0
+    property var histCpuLoad: []
+    property var histCpuTemp: []
+    property var histMem: []
+    property int manualPl1: 40
+    property int manualPl2: 70
+    property int manualBoost: 25
+    property int manualTemp: 80
 
     readonly property var gpu: status.gpu || ({})
     readonly property var mon: status.monitoring || ({})
@@ -70,6 +78,12 @@ Kirigami.ApplicationWindow {
     readonly property var services: status.services || ({})
     readonly property var systemInfo: status.system || ({})
     readonly property var asusctl: status.asusctl || ({})
+    readonly property var keyboardRgb: status.keyboard_rgb || ({})
+    readonly property var cpuCores: status.cpu_cores || ({})
+    readonly property var displayState: status.display || ({})
+    readonly property var ecoRefresh: status.eco_refresh || ({})
+    readonly property var systemConfig: status.system_config || ({})
+    readonly property var manualMode: status.manual_mode || ({})
     readonly property var edp: gpu.edp_connectors || []
     readonly property var bat: (power.battery && power.battery.batteries && power.battery.batteries.length > 0) ? power.battery.batteries[0] : ({})
     readonly property string muxState: gpu.panel_mux || "unknown"
@@ -86,38 +100,37 @@ Kirigami.ApplicationWindow {
     readonly property bool dgpuEco: String(gpu.nvidia ? gpu.nvidia.power_state : "").toLowerCase() === "d3cold"
     readonly property string profileNow: String(power.platform_profile || "").toLowerCase()
 
-    // Ordem interna preservada (0..8) para ações e screenshots.
+    // Páginas internas (0..6), inspiradas na navegação do Armoury Crate:
+    // Início, Dispositivos > Notebook FX507VV (com abas), Exibição, Bateria e Utilidades.
     readonly property var pages: [
         { title: "Visão geral", sub: "Como está seu notebook e o que fazer agora", eyebrow: "INÍCIO" },
-        { title: "GPU e MUX", sub: "Escolha entre desempenho gráfico e economia de energia", eyebrow: "FX507VV  /  DESEMPENHO DA GPU" },
-        { title: "Desempenho", sub: "Perfis de energia, temperatura e ventoinhas", eyebrow: "FX507VV  /  MODO DE OPERAÇÃO" },
+        { title: "Definições do sistema", sub: "Configuração, memória, GPU, iluminação, áudio e monitor", eyebrow: "DISPOSITIVOS  /  FX507VV" },
         { title: "GameVisual", sub: "Perfis de cor próprios do TUF Control (LUTs reais)", eyebrow: "EXIBIÇÃO  /  GAMEVISUAL" },
-        { title: "Áudio", sub: "Efeitos de som para alto-falantes e microfone", eyebrow: "FX507VV  /  EFEITOS DE ÁUDIO" },
-        { title: "Bateria", sub: "Energia, política de bateria e economia da RTX", eyebrow: "FX507VV  /  BATERIA" },
-        { title: "Sistema", sub: "Informações do notebook e manutenção", eyebrow: "FX507VV  /  DEFINIÇÕES DO SISTEMA" },
-        { title: "Atualizações", sub: "Pacotes do sistema e aplicativos", eyebrow: "UTILIDADES  /  ATUALIZAÇÕES" },
-        { title: "Tela e brilho", sub: "Brilho da tela e atalho para perfis de cor", eyebrow: "EXIBIÇÃO  /  TELA E BRILHO" }
+        { title: "Tela e brilho", sub: "Brilho da tela e atalho para perfis de cor", eyebrow: "EXIBIÇÃO  /  TELA E BRILHO" },
+        { title: "Bateria", sub: "Energia, política de bateria e economia da RTX", eyebrow: "ENERGIA  /  BATERIA" },
+        { title: "Sistema", sub: "Informações do notebook e manutenção", eyebrow: "UTILIDADES  /  SISTEMA" },
+        { title: "Atualizações", sub: "Pacotes do sistema e aplicativos", eyebrow: "UTILIDADES  /  ATUALIZAÇÕES" }
     ]
 
-    // Navegação agrupada no espírito da sidebar original (Início, Notebook,
+    // Navegação agrupada no espírito da sidebar original (Início, Dispositivos,
     // Exibição, Utilidades), sem itens de recursos inexistentes.
     readonly property var navGroups: [
         { label: "", items: [
-            { page: 0, title: "Visão geral", iconName: "", iconOn: "", fallback: "go-home" }
+            { page: 0, title: "Início", iconName: "", iconOn: "", fallback: "go-home" }
         ] },
-        { label: "NOTEBOOK", items: [
-            { page: 1, title: "GPU e MUX", iconName: "gpu", iconOn: "gpu_on", fallback: "video-display" },
-            { page: 2, title: "Desempenho", iconName: "perf", iconOn: "perf_on", fallback: "speedometer" },
-            { page: 4, title: "Áudio", iconName: "speaker", iconOn: "speaker_on", fallback: "audio-volume-high" },
-            { page: 5, title: "Bateria", iconName: "battery", iconOn: "battery_on", fallback: "battery-good" },
-            { page: 6, title: "Sistema", iconName: "laptop", iconOn: "laptop_on", fallback: "computer" }
+        { label: "DISPOSITIVOS", items: [
+            { page: 1, title: "Notebook FX507VV", iconName: "laptop", iconOn: "laptop_on", fallback: "computer" }
         ] },
         { label: "EXIBIÇÃO", items: [
-            { page: 3, title: "GameVisual", iconName: "gamevisual", iconOn: "gamevisual_on", fallback: "preferences-desktop-display" },
-            { page: 8, title: "Tela e brilho", iconName: "brightness", iconOn: "brightness_on", fallback: "brightness-high" }
+            { page: 2, title: "GameVisual", iconName: "gamevisual", iconOn: "gamevisual_on", fallback: "preferences-desktop-display" },
+            { page: 3, title: "Tela e brilho", iconName: "brightness", iconOn: "brightness_on", fallback: "brightness-high" }
+        ] },
+        { label: "ENERGIA", items: [
+            { page: 4, title: "Bateria", iconName: "battery", iconOn: "battery_on", fallback: "battery-good" }
         ] },
         { label: "UTILIDADES", items: [
-            { page: 7, title: "Atualizações", iconName: "update", iconOn: "update_on", fallback: "system-software-update" }
+            { page: 5, title: "Sistema", iconName: "settings", iconOn: "settings_on", fallback: "preferences-system" },
+            { page: 6, title: "Atualizações", iconName: "update", iconOn: "update_on", fallback: "system-software-update" }
         ] }
     ]
 
@@ -199,6 +212,23 @@ Kirigami.ApplicationWindow {
         if (root.bCurrent() !== null) root.brightnessDraft = root.bCurrent();
         backendError = (s && s.ok === true) ? "" : (g(s, "error", "O serviço do TUF Control não está respondendo. Inicie o aplicativo pelo atalho ou reinstale o backend no sistema."));
         lastRefresh = new Date().toTimeString().slice(0, 5);
+        if (s && s.ok === true) {
+            var sm = s.monitoring || {};
+            var ld = Number(g(sm, "cpu_load_pct", 0));
+            var tp = null;
+            var hs = g(sm, "hwmon", []);
+            for (var i = 0; i < hs.length && tp === null; i++) {
+                if (String(hs[i].name || "").toLowerCase() === "coretemp") {
+                    var ts = hs[i].temps || [];
+                    for (var j = 0; j < ts.length; j++) {
+                        if (String(ts[j].label || "").toLowerCase() === "package id 0") { tp = Number(ts[j].celsius); break; }
+                    }
+                }
+            }
+            root.histCpuLoad = root.histCpuLoad.concat([Math.max(0, Math.min(100, ld))]).slice(-60);
+            root.histCpuTemp = root.histCpuTemp.concat([tp === null ? 0 : tp]).slice(-60);
+            root.histMem = root.histMem.concat([Number(g(sm, "mem_used_pct", 0))]).slice(-60);
+        }
         refreshing = false;
     }
     function loadModes() {
@@ -401,6 +431,53 @@ Kirigami.ApplicationWindow {
         var r = parse(backend.runHelper(args));
         setLast(label, r);
         busy = false; refresh();
+        var a0 = String(args && args.length > 0 ? args[0] : "");
+        if (a0 === "cardwire" || a0 === "eco" || a0 === "policy" || a0 === "power-sync" || a0 === "mux") {
+            applyEcoRefreshAfterChange();
+        }
+    }
+    function applyEcoRefreshAfterChange() {
+        if (root.ecoRefresh.enabled !== true || root.busy) return;
+        var a = parse(backend.applyEcoRefresh());
+        if (a.ok === true) refresh();
+    }
+    function setEcoRefresh(want) {
+        if (busy) return;
+        busy = true; busyText = want ? "Ativando 60 Hz no modo Eco…" : "Desativando 60 Hz no modo Eco…";
+        var r = parse(backend.runHelper(["eco-refresh", want ? "enable" : "disable"]));
+        if (r.ok === true) {
+            var a = parse(backend.applyEcoRefresh());
+            if (a.ok !== true && a.error) r.warning = String(a.error);
+            else r.warning = want ? "Regra ativada: 60 Hz apenas no modo Eco." : "Regra desativada.";
+        }
+        setLast("60 Hz no modo Eco", r);
+        busy = false; refresh();
+    }
+    function setPowerSync(want) {
+        runHelper("Sincronização do modo de energia", ["power-sync", want ? "enable" : "disable"]);
+    }
+    function activateOptimized() {
+        if (busy) return;
+        if (root.policyAutoEnabled) { showToast("Modo Otimizado", true, "O modo Otimizado já está ativo."); return; }
+        runHelper("Ativar modo Otimizado", ["power-sync", "enable"]);
+    }
+    function openNotebook(tab) {
+        root.notebookTab = tab;
+        root.currentPage = 1;
+    }
+    function manualApply(pl1, pl2, boost, temp) {
+        runHelper("Aplicar modo manual", ["manual", "apply", "--pl1", String(pl1), "--pl2", String(pl2), "--boost", String(boost), "--temp", String(temp)]);
+    }
+    function manualReset() {
+        runHelper("Restaurar modo manual", ["manual", "reset"]);
+    }
+    function prepareManualDialog() {
+        var vals = root.manualMode && root.manualMode.values ? root.manualMode.values : ({});
+        root.manualPl1 = Math.round(Number(root.manualMode.active === true && vals.pl1 !== undefined ? vals.pl1 : g(root.attrs, "ppt_pl1_spl", 40)));
+        root.manualPl2 = Math.round(Number(root.manualMode.active === true && vals.pl2 !== undefined ? vals.pl2 : g(root.attrs, "ppt_pl2_sppt", 70)));
+        root.manualBoost = Math.round(Number(root.manualMode.active === true && vals.boost !== undefined ? vals.boost : g(root.attrs, "nv_dynamic_boost", 25)));
+        root.manualTemp = Math.round(Number(root.manualMode.active === true && vals.temp !== undefined ? vals.temp : g(root.attrs, "nv_temp_target", 80)));
+        manualDialog.open();
     }
     function runProfile(p) {
         runHelper("Perfil " + profileLabel(p), ["profile", "set", p]);
@@ -500,10 +577,11 @@ Kirigami.ApplicationWindow {
         showToast("Informações do notebook", true, txt);
     }
 
-    Component.onCompleted: { loadModes(); refresh(); }
-    onCurrentPageChanged: { if (root.bCurrent() !== null) brightnessDraft = root.bCurrent(); if (currentPage === 4) refreshAudio(); }
+    Component.onCompleted: { loadModes(); refresh(); applyEcoRefreshAfterChange(); }
+    onCurrentPageChanged: { if (root.bCurrent() !== null) brightnessDraft = root.bCurrent(); }
 
     Timer { id: refreshTimer; interval: 12000; running: true; repeat: true; onTriggered: if (!root.busy) root.refresh() }
+    Timer { interval: 900; running: true; repeat: false; onTriggered: if (!root.busy) root.refresh() }
     Timer { id: toastTimer; interval: 6500; running: false; repeat: false; onTriggered: root.toastVisible = false }
 
     // ---------- janela ----------
@@ -819,6 +897,15 @@ Kirigami.ApplicationWindow {
                                         ctx.lineTo(w * 0.72, h * 0.87);
                                         ctx.stroke();
                                     }
+                                    MouseArea {
+                                        id: heroMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.openNotebook(0)
+                                        C.ToolTip.visible: heroMouse.containsMouse
+                                        C.ToolTip.text: "Abrir definições do notebook"
+                                    }
                                 }
 
                                 Text {
@@ -865,9 +952,9 @@ Kirigami.ApplicationWindow {
                                     Layout.alignment: Qt.AlignHCenter
                                     Layout.topMargin: 4
                                     spacing: 8
-                                    AppButton { text: "GPU e MUX"; iconName: "gpu"; iconFallback: "video-display"; variant: "ghost"; onClicked: root.currentPage = 1 }
-                                    AppButton { text: "Desempenho"; iconName: "perf"; iconFallback: "speedometer"; variant: "ghost"; onClicked: root.currentPage = 2 }
-                                    AppButton { text: "Bateria"; iconName: "battery"; iconFallback: "battery-good"; variant: "ghost"; onClicked: root.currentPage = 5 }
+                                    AppButton { text: "Definições"; iconName: "laptop"; iconFallback: "computer"; variant: "ghost"; onClicked: root.openNotebook(0) }
+                                    AppButton { text: "GPU e MUX"; iconName: "gpu"; iconFallback: "video-display"; variant: "ghost"; onClicked: root.openNotebook(2) }
+                                    AppButton { text: "Bateria"; iconName: "battery"; iconFallback: "battery-good"; variant: "ghost"; onClicked: root.currentPage = 4 }
                                 }
                             }
 
@@ -954,11 +1041,19 @@ Kirigami.ApplicationWindow {
                                 Layout.fillWidth: true
                                 spacing: 8
                                 SectionTitle { title: "Modo de operação" }
+                                Pill { visible: root.manualMode.active === true; label: "MODO MANUAL ATIVO"; tone: root.cAmber }
                                 Item { Layout.fillWidth: true }
                                 Text {
                                     text: "Política automática: " + (root.policyAutoEnabled ? "ativada" : "desligada")
                                     color: root.cMuted
                                     font.pixelSize: 11
+                                }
+                                AppButton {
+                                    text: "Modo manual"
+                                    iconName: "settings"; iconFallback: "preferences-system"
+                                    variant: root.manualMode.active === true ? "primary" : "ghost"
+                                    enabled: !root.busy
+                                    onClicked: root.prepareManualDialog()
                                 }
                             }
                             RowLayout {
@@ -991,276 +1086,11 @@ Kirigami.ApplicationWindow {
                     }
                 }
 
-                // ================= 1: GPU E MUX =================
-                C.ScrollView {
-                    id: page1; clip: true; contentWidth: availableWidth
-                    C.ScrollBar.vertical.policy: C.ScrollBar.AsNeeded
-                    ColumnLayout {
-                        width: page1.availableWidth - 56; x: 28; y: 20; spacing: 16
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 12
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 2
-                                Text { text: "Modo atual: " + root.modeDisplay(); color: root.cText; font.pixelSize: 20; font.weight: Font.DemiBold }
-                                Text { text: root.modeSummary(); color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
-                            }
-                            Pill { label: "PAINEL: " + (root.muxState === "dgpu" ? "RTX 4060" : "INTEL"); tone: root.cAmber }
-                        }
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 14
-                            ModeTile {
-                                Layout.fillWidth: true
-                                title: "Ultimate"
-                                subtitle: "Tela ligada direto na RTX 4060"
-                                icon: "gpu_ultimate"; iconOn: "gpu_ultimate_on"; iconFallback: "video-display"
-                                diagramMode: "ultimate"
-                                active: root.muxState === "dgpu"
-                                bullets: ["Maior desempenho em jogos e criação", "Mais consumo de energia — ideal na tomada"]
-                                buttonText: root.muxState === "dgpu" ? "Em uso" : "Ativar Ultimate"
-                                buttonVariant: "danger"
-                                buttonEnabled: !root.busy && root.muxState !== "dgpu" && !root.cwIntegrated
-                                disabledReason: root.cwIntegrated ? "Volte ao Standard e libere a RTX 4060 antes de ativar o Ultimate." : ""
-                                onClicked: root.activateUltimate()
-                            }
-                            ModeTile {
-                                Layout.fillWidth: true
-                                title: "Standard"
-                                subtitle: "Tela na Intel; RTX 4060 sob demanda"
-                                icon: "gpu_standard"; iconOn: "gpu_standard_on"; iconFallback: "computer"
-                                diagramMode: "standard"
-                                active: root.muxState !== "dgpu" && !root.cwIntegrated && !root.dgpuEco
-                                bullets: ["Equilíbrio para o uso diário", "A RTX pode ser usada por jogos e aplicativos"]
-                                buttonText: root.muxState === "dgpu" ? "Voltar ao Standard" : (root.cwIntegrated ? "Liberar RTX 4060" : "Em uso")
-                                buttonEnabled: !root.busy && (root.muxState === "dgpu" || root.cwIntegrated || root.dgpuEco)
-                                onClicked: root.activateStandard()
-                            }
-                            ModeTile {
-                                Layout.fillWidth: true
-                                title: "Eco"
-                                subtitle: "RTX 4060 bloqueada para economizar"
-                                icon: "gpu_eco"; iconOn: "gpu_eco_on"; iconFallback: "battery-good"
-                                diagramMode: "eco"
-                                active: root.muxState !== "dgpu" && root.cwIntegrated
-                                bullets: ["Menor consumo, temperatura e ruído", "Desempenho gráfico reduzido"]
-                                buttonText: root.muxState === "dgpu" ? "Indisponível no Ultimate" : (root.cwIntegrated ? "Em uso" : "Ativar Eco")
-                                buttonEnabled: !root.busy && root.muxState !== "dgpu" && !root.cwIntegrated
-                                disabledReason: root.muxState === "dgpu" ? "Volte ao Standard para escolher Eco." : ""
-                                onClicked: root.activateEco()
-                            }
-                        }
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 16
-                            Card {
-                                Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "O que acontece ao trocar o painel"
-                                subtitle: "Troca ao vivo entre Intel e RTX 4060"
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 12
-                                    Rectangle {
-                                        Layout.fillWidth: true; Layout.preferredHeight: 76; radius: 2
-                                        color: root.muxState === "igpu" ? root.cSelected : "#111111"
-                                        border.color: root.muxState === "igpu" ? root.cAmberBorder : root.cBorder
-                                        border.width: 1
-                                        RowLayout {
-                                            anchors.centerIn: parent; spacing: 8
-                                            AppIcon { name: "laptop"; fallback: "computer"; active: root.muxState === "igpu"; implicitWidth: 22; implicitHeight: 22; color: "#C8C8C8" }
-                                            ColumnLayout { spacing: 1
-                                                Text { text: "Intel UHD"; color: root.cText; font.pixelSize: 14; font.weight: Font.DemiBold }
-                                                Text { text: root.muxState === "igpu" ? "Conectada" : "Em espera"; color: root.cText2; font.pixelSize: 10 }
-                                            }
-                                        }
-                                    }
-                                    Text { text: "⇄"; color: root.cAmber; font.pixelSize: 22 }
-                                    Rectangle {
-                                        Layout.fillWidth: true; Layout.preferredHeight: 76; radius: 2
-                                        color: root.muxState === "dgpu" ? root.cSelected : "#111111"
-                                        border.color: root.muxState === "dgpu" ? root.cAmberBorder : root.cBorder
-                                        border.width: 1
-                                        RowLayout {
-                                            anchors.centerIn: parent; spacing: 8
-                                            AppIcon { name: "gpu"; fallback: "video-display"; active: root.muxState === "dgpu"; implicitWidth: 22; implicitHeight: 22; color: "#C8C8C8" }
-                                            ColumnLayout { spacing: 1
-                                                Text { text: "RTX 4060"; color: root.cText; font.pixelSize: 14; font.weight: Font.DemiBold }
-                                                Text { text: root.muxState === "dgpu" ? "Conectada" : "Em espera"; color: root.cText2; font.pixelSize: 10 }
-                                            }
-                                        }
-                                    }
-                                }
-                                Text {
-                                    text: "A tela pode piscar por alguns segundos. Salve seu trabalho antes. Não suspenda o notebook enquanto o painel estiver na RTX 4060; volte ao Standard ou reinicie antes de fechar a tampa."
-                                    color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true; lineHeight: 1.25
-                                }
-                                RowLayout {
-                                    Layout.fillWidth: true; spacing: 8
-                                    AppButton {
-                                        text: "Ativar Ultimate ao vivo"
-                                        variant: "danger"
-                                        enabled: !root.busy && root.muxState !== "dgpu" && !root.cwIntegrated
-                                        onClicked: root.activateUltimate()
-                                    }
-                                    AppButton {
-                                        text: "Voltar painel para Intel"
-                                        variant: "ghost"
-                                        enabled: !root.busy && root.muxState === "dgpu"
-                                        onClicked: root.activateStandard()
-                                    }
-                                }
-                                Text {
-                                    visible: root.cwIntegrated && root.muxState !== "dgpu"
-                                    text: "A RTX 4060 está no modo Eco; libere-a no cartão Standard antes de mover o painel para ela."
-                                    color: root.cMuted; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true
-                                }
-                            }
-                            Card {
-                                Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "Economia da RTX 4060"
-                                subtitle: "Estado da placa e Eco ao iniciar"
-                                Text { text: root.gpuEconomyLabel(); color: root.cText; font.pixelSize: 20; font.weight: Font.DemiBold }
-                                Text {
-                                    text: root.ecoEnabled
-                                          ? (root.ecoEffective ? "O Eco ao iniciar está ativo e a RTX 4060 entra em economia máxima desde a inicialização." : "O Eco ao iniciar está ativado; é necessário reiniciar para entrar em vigor.")
-                                          : "Para a RTX 4060 economizar ao máximo desde a inicialização, ative o Eco ao iniciar. É necessário reiniciar para aplicar."
-                                    color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
-                                }
-                                RowLayout {
-                                    Layout.fillWidth: true; spacing: 8
-                                    Pill { visible: root.ecoEnabled; label: root.ecoEffective ? "ECONOMIA MÁXIMA ATIVA" : "REQUER REINICIALIZAÇÃO"; tone: root.cAmber }
-                                }
-                                RowLayout {
-                                    Layout.fillWidth: true; spacing: 8
-                                    AppButton {
-                                        text: root.ecoEnabled ? "Desativar Eco ao iniciar" : "Ativar Eco ao iniciar"
-                                        variant: root.ecoEnabled ? "ghost" : "primary"
-                                        enabled: !root.busy
-                                        onClicked: root.openEcoConfirm(!root.ecoEnabled)
-                                    }
-                                    AppButton { text: "Ver política de energia"; variant: "quiet"; enabled: !root.busy; onClicked: root.currentPage = 5 }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // ================= 2: DESEMPENHO =================
-                C.ScrollView {
-                    id: page2; clip: true; contentWidth: availableWidth
-                    C.ScrollBar.vertical.policy: C.ScrollBar.AsNeeded
-                    ColumnLayout {
-                        width: page2.availableWidth - 56; x: 28; y: 20; spacing: 16
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 2
-                                Text { text: "Perfil ativo: " + root.profileLabel(root.profileNow); color: root.cText; font.pixelSize: 20; font.weight: Font.DemiBold }
-                                Text { text: root.profileExplanation(); color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
-                            }
-                            Pill { label: root.power.on_ac === true ? "NA TOMADA" : "NA BATERIA"; tone: root.cAmber }
-                        }
-
-                        RowLayout {
-                            Layout.fillWidth: true; spacing: 14
-                            ModeTile {
-                                Layout.fillWidth: true
-                                title: "Silencioso"; subtitle: "Menos ruído e consumo"
-                                icon: "silence"; iconOn: "silence_on"; iconFallback: "audio-volume-low"
-                                active: root.profileNow === "quiet"
-                                buttonVariant: "ghost"
-                                bullets: ["Ventoinhas mais suaves", "Ideal para bateria, leitura e escritório", "Compromisso: menos desempenho máximo"]
-                                buttonText: root.profileNow === "quiet" ? "Em uso" : "Usar Silencioso"
-                                buttonEnabled: !root.busy && root.profileNow !== "quiet"
-                                onClicked: root.runProfile("Quiet")
-                            }
-                            ModeTile {
-                                Layout.fillWidth: true
-                                title: "Equilibrado"; subtitle: "Recomendado para o dia a dia"
-                                icon: "balanced"; iconOn: "balanced_on"; iconFallback: "speedometer"
-                                active: root.profileNow === "balanced"
-                                badgeText: "RECOMENDADO"
-                                bullets: ["Equilíbrio entre ruído e desempenho", "Bom para navegar, trabalhar e estudar", "Compromisso: desempenho moderado"]
-                                buttonText: root.profileNow === "balanced" ? "Em uso" : "Usar Equilibrado"
-                                buttonEnabled: !root.busy && root.profileNow !== "balanced"
-                                onClicked: root.runProfile("Balanced")
-                            }
-                            ModeTile {
-                                Layout.fillWidth: true
-                                title: "Desempenho"; subtitle: "Para jogos e criação"
-                                icon: "perf"; iconOn: "perf_on"; iconFallback: "media-playback-start"
-                                active: root.profileNow === "performance"
-                                buttonVariant: "ghost"
-                                bullets: ["Ventoinhas mais fortes", "Mais desempenho em jogos e criação", "Compromisso: maior consumo de bateria"]
-                                buttonText: root.profileNow === "performance" ? "Em uso" : "Usar Desempenho"
-                                buttonEnabled: !root.busy && root.profileNow !== "performance"
-                                onClicked: root.runProfile("Performance")
-                            }
-                        }
-
-                        RowLayout {
-                            Layout.fillWidth: true; spacing: 16
-                            Card {
-                                Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "Temperatura"; subtitle: "Processador e placa de vídeo"
-                                RowLayout {
-                                    Layout.fillWidth: true; spacing: 24
-                                    MetricRow {
-                                        Layout.fillWidth: true
-                                        label: "CPU"
-                                        value: root.tempValue("cpu")
-                                        fraction: root.tempFractionValue("cpu")
-                                    }
-                                    MetricRow {
-                                        Layout.fillWidth: true
-                                        label: "GPU"
-                                        value: root.tempValue("gpu")
-                                        fraction: root.tempFractionValue("gpu")
-                                    }
-                                }
-                                Text { text: "Leituras atualizadas automaticamente" + (root.lastRefresh.length > 0 ? " • " + root.lastRefresh : ""); color: root.cMuted; font.pixelSize: 11 }
-                            }
-                            Card {
-                                Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "Ventoinhas"; subtitle: "Rotação atual quando disponível"
-                                MetricRow { Layout.fillWidth: true; label: "Ventoinha CPU"; value: root.fanText("cpu") }
-                                MetricRow { Layout.fillWidth: true; label: "Ventoinha GPU"; value: root.fanText("gpu") }
-                                Text { visible: root.fanRpm("cpu") === null && root.fanRpm("gpu") === null; text: "Leituras de ventoinha indisponíveis neste momento."; color: root.cMuted; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
-                            }
-                        }
-
-                        Card {
-                            Layout.fillWidth: true
-                            title: "Automação da energia"; subtitle: "Perfil conforme a fonte de energia"
-                            RowLayout {
-                                Layout.fillWidth: true; spacing: 12
-                                ColumnLayout {
-                                    Layout.fillWidth: true; spacing: 4
-                                    Text {
-                                        text: "Na tomada: Desempenho. Na bateria: Silencioso e economia da RTX 4060."
-                                        color: root.cText; font.pixelSize: 14; font.weight: Font.DemiBold; wrapMode: Text.Wrap; Layout.fillWidth: true
-                                    }
-                                    Text {
-                                        text: "A automação observa o carregador e aplica o modo otimizado alguns segundos depois de conectar ou desconectar. Você também pode aplicar o modo uma vez manualmente na página Bateria."
-                                        color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
-                                    }
-                                }
-                                Pill { label: root.policyAutoEnabled ? "AUTOMÁTICO ATIVADO" : "AUTOMÁTICO DESLIGADO"; tone: root.policyAutoEnabled ? root.cAmber : root.cMuted }
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true; spacing: 8
-                                AppButton { text: "Ativar automático"; variant: "primary"; enabled: !root.busy && !root.policyAutoEnabled; onClicked: root.runHelper("Ativar modo automático", ["policy", "auto", "enable"]) }
-                                AppButton { text: "Desativar automático"; variant: "ghost"; enabled: !root.busy && root.policyAutoEnabled; onClicked: root.runHelper("Desativar modo automático", ["policy", "auto", "disable"]) }
-                                AppButton { text: "Abrir Bateria"; variant: "quiet"; onClicked: root.currentPage = 5 }
-                            }
-                        }
-                    }
+                // ================= 1: NOTEBOOK (ABAS INTERNAS) =================
+                NotebookPage {
+                    app: root
+                    currentTab: root.notebookTab
+                    onTabRequested: function(i) { root.notebookTab = i; }
                 }
 
                 // ================= 3: GAMEVISUAL =================
@@ -1327,100 +1157,94 @@ Kirigami.ApplicationWindow {
                     }
                 }
 
-                // ================= 4: ÁUDIO =================
+                // ================= 8: TELA E BRILHO (SECUNDÁRIO) =================
                 C.ScrollView {
-                    id: page4; clip: true; contentWidth: availableWidth
+                    id: page8; clip: true; contentWidth: availableWidth
                     C.ScrollBar.vertical.policy: C.ScrollBar.AsNeeded
                     ColumnLayout {
-                        width: page4.availableWidth - 56; x: 28; y: 20; spacing: 16
+                        width: page8.availableWidth - 56; x: 28; y: 20; spacing: 16
 
                         Card {
                             Layout.fillWidth: true
-                            title: "Efeitos de áudio (Easy Effects)"; subtitle: "Som dos alto-falantes e do microfone"
-                            icon: "speaker"; iconFallback: "audio-volume-high"
+                            title: "Brilho da tela"; subtitle: "Ajuste de exibição independente do GameVisual"
+                            icon: "brightness"; iconFallback: "brightness-high"
                             RowLayout {
-                                Layout.fillWidth: true; spacing: 12
-                                Text {
-                                    text: !root.audioRunning ? "O serviço de efeitos de áudio não está disponível" :
-                                          (root.effectsEnabled ? "Efeitos ativos" : "Efeitos desativados temporariamente")
-                                    color: (!root.audioRunning || !root.effectsEnabled) ? root.cAmber : root.cText
-                                    font.pixelSize: 19; font.weight: Font.DemiBold; Layout.fillWidth: true; wrapMode: Text.Wrap
+                                Layout.fillWidth: true; spacing: 14
+                                AppButton { text: "−"; variant: "ghost"; visible: root.bCurrent() !== null; enabled: !root.busy; onClicked: root.brightnessStep(-10) }
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 8
+                                    Item {
+                                        id: brightnessSlider
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: 30
+                                        visible: root.bCurrent() !== null
+                                        enabled: !root.busy
+                                        activeFocusOnTab: true
+                                        Accessible.name: "Brilho da tela"
+                                        readonly property real ratio: Math.max(0, Math.min(1, (root.brightnessDraft - 1) / 99))
+                                        function pctAt(x) {
+                                            return Math.max(1, Math.min(100, Math.round(1 + Math.max(0, Math.min(1, x / width)) * 99)));
+                                        }
+                                        Rectangle {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: parent.width; height: 5
+                                            color: "#0A0A0A"; border.color: "#2A2A2A"; border.width: 1
+                                        }
+                                        Rectangle {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: parent.width * brightnessSlider.ratio; height: 5
+                                            color: brightnessSlider.enabled ? root.cAmber : "#4A463E"
+                                        }
+                                        Rectangle {
+                                            x: Math.max(0, Math.min(brightnessSlider.width - width, brightnessSlider.width * brightnessSlider.ratio - width / 2))
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 16; height: 16; radius: 2
+                                            color: brightnessSlider.enabled ? "#F2F2F2" : "#6A6A6A"
+                                            border.color: brightnessSlider.activeFocus ? root.cFocus : root.cAmber
+                                            border.width: brightnessSlider.activeFocus ? 3 : 2
+                                        }
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            enabled: brightnessSlider.enabled
+                                            cursorShape: Qt.PointingHandCursor
+                                            onPressed: (mouse) => { brightnessSlider.forceActiveFocus(); root.brightnessDraft = brightnessSlider.pctAt(mouse.x); }
+                                            onPositionChanged: (mouse) => { if (pressed) root.brightnessDraft = brightnessSlider.pctAt(mouse.x); }
+                                            onReleased: (mouse) => { if (brightnessSlider.enabled) root.setBrightness(root.brightnessDraft); }
+                                        }
+                                        Keys.onLeftPressed: root.brightnessStep(-5)
+                                        Keys.onRightPressed: root.brightnessStep(5)
+                                    }
+                                    Text {
+                                        visible: root.bCurrent() !== null
+                                        text: "Ajustado para o modo de GPU: " + root.modeDisplay() + "  •  " + Math.round(root.brightnessDraft) + "%"
+                                        color: root.cText2; font.pixelSize: 12
+                                    }
+                                    Text {
+                                        visible: root.bCurrent() === null
+                                        text: "O sistema não disponibilizou o controle de brilho interno."
+                                        color: root.cAmber; font.pixelSize: 12; wrapMode: Text.Wrap
+                                    }
                                 }
-                                AppButton {
-                                    text: root.effectsEnabled ? "Desativar efeitos temporariamente" : "Reativar efeitos"
-                                    variant: root.effectsEnabled ? "ghost" : "primary"
-                                    enabled: !root.busy && root.audioRunning
-                                    onClicked: root.toggleBypass()
-                                }
-                                AppButton { text: "Atualizar"; iconName: "refresh"; iconFallback: "view-refresh"; variant: "ghost"; enabled: !root.busy; onClicked: root.refreshAudio() }
+                                AppButton { text: "+"; variant: "ghost"; visible: root.bCurrent() !== null; enabled: !root.busy; onClicked: root.brightnessStep(10) }
                             }
                             Text {
-                                visible: root.audioRunning
-                                text: "Saída: " + (root.activeOut() ? root.friendlyPreset(root.activeOut()) : "sem preset selecionado") +
-                                      "  •  Microfone: " + (root.activeIn() ? root.friendlyPreset(root.activeIn()) : "sem preset selecionado")
+                                text: "O brilho é lembrado separadamente para cada modo de GPU. Ao mudar o modo do painel, o ajuste correspondente é aplicado automaticamente."
                                 color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
                             }
                             Text {
-                                visible: !root.audioRunning
-                                text: "Abra o Easy Effects ou reinstale-o para usar os efeitos de áudio. Os controles ficam indisponíveis enquanto o serviço está parado."
-                                color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
-                            }
-                            Text {
-                                visible: root.audioRunning && !root.effectsEnabled
-                                text: "Os efeitos estão desativados temporariamente. Reative-os para escolher um preset de som."
-                                color: root.cAmber; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true
+                                text: "Ajustes de cor (GameVisual) são separados do brilho e ficam no hub de perfis de cor abaixo."
+                                color: root.cMuted; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true
                             }
                         }
 
-                        RowLayout {
-                            Layout.fillWidth: true; spacing: 16
-                            Card {
-                                Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "Alto-falantes"; subtitle: "Escolha o som para músicas, filmes e jogos"
-                                icon: "speaker"; iconFallback: "audio-volume-high"
-                                ColumnLayout {
-                                    Layout.fillWidth: true; spacing: 6
-                                    Repeater {
-                                        model: g(root.activeAudio(), "output_presets", [])
-                                        delegate: PresetRow {
-                                            Layout.fillWidth: true
-                                            title: root.friendlyPreset(modelData)
-                                            blurb: root.presetBlurb(modelData)
-                                            selected: root.activeOut() === modelData
-                                            available: !root.busy && root.audioRunning && root.effectsEnabled
-                                            onActivated: root.loadAudioPreset(modelData)
-                                        }
-                                    }
-                                }
-                                Text {
-                                    visible: !root.activeOut()
-                                    text: "Nenhum preset de saída selecionado."
-                                    color: root.cMuted; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true
-                                }
-                            }
-                            Card {
-                                Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "Microfone"; subtitle: "Redução de ruído para chamadas e gravações"
-                                icon: "mic"; iconFallback: "audio-input-microphone"
-                                ColumnLayout {
-                                    Layout.fillWidth: true; spacing: 6
-                                    Repeater {
-                                        model: g(root.activeAudio(), "input_presets", [])
-                                        delegate: PresetRow {
-                                            Layout.fillWidth: true
-                                            title: root.friendlyPreset(modelData)
-                                            blurb: root.presetBlurb(modelData)
-                                            selected: root.activeIn() === modelData
-                                            available: !root.busy && root.audioRunning && root.effectsEnabled
-                                            onActivated: root.loadAudioPreset(modelData)
-                                        }
-                                    }
-                                }
-                                Text {
-                                    visible: !root.activeIn()
-                                    text: "Nenhum preset de microfone selecionado."
-                                    color: root.cMuted; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true
-                                }
+                        Card {
+                            Layout.fillWidth: true
+                            title: "Perfis de cor"; subtitle: "Aparência da tela para jogos, filmes e leitura"
+                            icon: "gamevisual"; iconFallback: "preferences-desktop-display"
+                            RowLayout {
+                                Layout.fillWidth: true; spacing: 10
+                                Text { text: "Aparência atual: " + root.modeLabel(root.gvMode); color: root.cText; font.pixelSize: 16; font.weight: Font.DemiBold; Layout.fillWidth: true }
+                                AppButton { text: "Abrir GameVisual"; variant: "ghost"; enabled: !root.busy; onClicked: root.currentPage = 2 }
                             }
                         }
                     }
@@ -1681,100 +1505,49 @@ Kirigami.ApplicationWindow {
                     }
                 }
 
-                // ================= 8: TELA E BRILHO (SECUNDÁRIO) =================
-                C.ScrollView {
-                    id: page8; clip: true; contentWidth: availableWidth
-                    C.ScrollBar.vertical.policy: C.ScrollBar.AsNeeded
-                    ColumnLayout {
-                        width: page8.availableWidth - 56; x: 28; y: 20; spacing: 16
-
-                        Card {
-                            Layout.fillWidth: true
-                            title: "Brilho da tela"; subtitle: "Ajuste de exibição independente do GameVisual"
-                            icon: "brightness"; iconFallback: "brightness-high"
-                            RowLayout {
-                                Layout.fillWidth: true; spacing: 14
-                                AppButton { text: "−"; variant: "ghost"; visible: root.bCurrent() !== null; enabled: !root.busy; onClicked: root.brightnessStep(-10) }
-                                ColumnLayout {
-                                    Layout.fillWidth: true; spacing: 8
-                                    Item {
-                                        id: brightnessSlider
-                                        Layout.fillWidth: true
-                                        Layout.preferredHeight: 30
-                                        visible: root.bCurrent() !== null
-                                        enabled: !root.busy
-                                        activeFocusOnTab: true
-                                        Accessible.name: "Brilho da tela"
-                                        readonly property real ratio: Math.max(0, Math.min(1, (root.brightnessDraft - 1) / 99))
-                                        function pctAt(x) {
-                                            return Math.max(1, Math.min(100, Math.round(1 + Math.max(0, Math.min(1, x / width)) * 99)));
-                                        }
-                                        Rectangle {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            width: parent.width; height: 5
-                                            color: "#0A0A0A"; border.color: "#2A2A2A"; border.width: 1
-                                        }
-                                        Rectangle {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            width: parent.width * brightnessSlider.ratio; height: 5
-                                            color: brightnessSlider.enabled ? root.cAmber : "#4A463E"
-                                        }
-                                        Rectangle {
-                                            x: Math.max(0, Math.min(brightnessSlider.width - width, brightnessSlider.width * brightnessSlider.ratio - width / 2))
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            width: 16; height: 16; radius: 2
-                                            color: brightnessSlider.enabled ? "#F2F2F2" : "#6A6A6A"
-                                            border.color: brightnessSlider.activeFocus ? root.cFocus : root.cAmber
-                                            border.width: brightnessSlider.activeFocus ? 3 : 2
-                                        }
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            enabled: brightnessSlider.enabled
-                                            cursorShape: Qt.PointingHandCursor
-                                            onPressed: (mouse) => { brightnessSlider.forceActiveFocus(); root.brightnessDraft = brightnessSlider.pctAt(mouse.x); }
-                                            onPositionChanged: (mouse) => { if (pressed) root.brightnessDraft = brightnessSlider.pctAt(mouse.x); }
-                                            onReleased: (mouse) => { if (brightnessSlider.enabled) root.setBrightness(root.brightnessDraft); }
-                                        }
-                                        Keys.onLeftPressed: root.brightnessStep(-5)
-                                        Keys.onRightPressed: root.brightnessStep(5)
-                                    }
-                                    Text {
-                                        visible: root.bCurrent() !== null
-                                        text: "Ajustado para o modo de GPU: " + root.modeDisplay() + "  •  " + Math.round(root.brightnessDraft) + "%"
-                                        color: root.cText2; font.pixelSize: 12
-                                    }
-                                    Text {
-                                        visible: root.bCurrent() === null
-                                        text: "O sistema não disponibilizou o controle de brilho interno."
-                                        color: root.cAmber; font.pixelSize: 12; wrapMode: Text.Wrap
-                                    }
-                                }
-                                AppButton { text: "+"; variant: "ghost"; visible: root.bCurrent() !== null; enabled: !root.busy; onClicked: root.brightnessStep(10) }
-                            }
-                            Text {
-                                text: "O brilho é lembrado separadamente para cada modo de GPU. Ao mudar o modo do painel, o ajuste correspondente é aplicado automaticamente."
-                                color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
-                            }
-                            Text {
-                                text: "Ajustes de cor (GameVisual) são separados do brilho e ficam no hub de perfis de cor abaixo."
-                                color: root.cMuted; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true
-                            }
-                        }
-
-                        Card {
-                            Layout.fillWidth: true
-                            title: "Perfis de cor"; subtitle: "Aparência da tela para jogos, filmes e leitura"
-                            icon: "gamevisual"; iconFallback: "preferences-desktop-display"
-                            RowLayout {
-                                Layout.fillWidth: true; spacing: 10
-                                Text { text: "Aparência atual: " + root.modeLabel(root.gvMode); color: root.cText; font.pixelSize: 16; font.weight: Font.DemiBold; Layout.fillWidth: true }
-                                AppButton { text: "Abrir GameVisual"; variant: "ghost"; enabled: !root.busy; onClicked: root.currentPage = 3 }
-                            }
-                        }
-                    }
-                }
             }
         }
+    }
+
+    // Modo manual (aplicado sobre o perfil ativo) — fica na tela Início
+    C.Dialog {
+        id: manualDialog
+        title: "Modo manual"
+        modal: true
+        anchors.centerIn: parent
+        width: 600
+        contentItem: ColumnLayout {
+            width: 540
+            spacing: 8
+            Text {
+                Layout.fillWidth: true
+                text: "Ajustes aplicados sobre o perfil ativo (" + root.profileLabel(root.profileNow) + ") usando os atributos do asusctl. Use com moderação: limites maiores esquentam mais e podem reduzir a duração da bateria."
+                color: "#B8B8B8"; font.pixelSize: 12; wrapMode: Text.Wrap; lineHeight: 1.25
+            }
+            Text {
+                visible: root.manualMode.active === true
+                Layout.fillWidth: true
+                text: "Modo manual ativo. Ao restaurar, os valores anteriores são reaplicados."
+                color: "#FFB000"; font.pixelSize: 11; wrapMode: Text.Wrap
+            }
+            Stepper { label: "PL1 (W)"; value: root.manualPl1; minimum: 28; maximum: 135; onChanged: function(v) { root.manualPl1 = v; } Layout.fillWidth: true }
+            Stepper { label: "PL2 (W)"; value: root.manualPl2; minimum: 28; maximum: 135; onChanged: function(v) { root.manualPl2 = v; } Layout.fillWidth: true }
+            Stepper { label: "Dynamic Boost"; value: root.manualBoost; minimum: 5; maximum: 25; onChanged: function(v) { root.manualBoost = v; } Layout.fillWidth: true }
+            Stepper { label: "Temp. alvo (°C)"; value: root.manualTemp; minimum: 75; maximum: 87; onChanged: function(v) { root.manualTemp = v; } Layout.fillWidth: true }
+            Text {
+                Layout.fillWidth: true
+                text: "Curvas de ventoinha personalizadas (asusctl fan-curve) serão adicionadas na próxima etapa do checklist."
+                color: "#858585"; font.pixelSize: 10; wrapMode: Text.Wrap
+            }
+        }
+        footer: RowLayout {
+            spacing: 8
+            AppButton { text: "Restaurar padrão"; variant: "ghost"; enabled: !root.busy && root.manualMode.active === true; onClicked: { root.manualReset(); manualDialog.close(); } }
+            Item { Layout.fillWidth: true }
+            AppButton { text: "Fechar"; variant: "ghost"; onClicked: manualDialog.close() }
+            AppButton { text: "Aplicar"; variant: "primary"; enabled: !root.busy; onClicked: { root.manualApply(root.manualPl1, root.manualPl2, root.manualBoost, root.manualTemp); manualDialog.close(); } }
+        }
+        background: Rectangle { color: "#181818"; radius: 2; border.color: "#C9861A"; border.width: 1 }
     }
 
     // Toast contextual

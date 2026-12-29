@@ -27,6 +27,12 @@ public:
     Q_INVOKABLE QString setAudioBypass(bool bypass);
     Q_INVOKABLE QString runHelper(const QStringList &args);
     Q_INVOKABLE QString openLogs();
+    Q_INVOKABLE QString setDisplayRefresh(const QString &target);
+    Q_INVOKABLE QString applyEcoRefresh();
+    Q_INVOKABLE QString memoryProcesses();
+    Q_INVOKABLE QString gpuProcesses();
+    Q_INVOKABLE QString releaseProcesses(const QString &pidsCsv);
+    Q_INVOKABLE QString setTouchpad(bool enabled);
 
 private:
     QString callDaemon(const QString &method, const QVariantList &args, int timeoutMs = 30000);
