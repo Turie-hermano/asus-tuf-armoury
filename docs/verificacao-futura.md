@@ -50,15 +50,16 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
    com 0 `Xid 13`, KWin preservado; evidência em
    `driver/data/linux/stress-20261229-023639-20ciclos.md`) e udev `change` único
    após `connected` (mitigação Xid 13). `/run/asustuf-mux/live-switch.state`
-   guarda apenas contador/telemetria e o guard de suspensão (suspensão bloqueada
-   após MUX ao vivo até reboot — validar bloqueio/liberação; fallback WMI;
-   `makepkg`/DKMS real).
+   guarda apenas contador/telemetria; o guard de suspensão bloqueia somente
+   painel no MUX dGPU ou Xid/UVM fatal no dmesg (validado suspender após 42
+   trocas com painel na iGPU: 0 Xid, ~34 s, RTC+1). Falta validar o bloqueio
+   real com painel no MUX dGPU e o fallback WMI / `makepkg`/DKMS real.
 6. **Testes estáticos** — manter `asustuf-final-test --static` e self-tests
    passando após as mudanças do outro agente.
 
 ## Verificado em 2026-12-29 (sem reboot, com sudo temporário)
 
-- **Stress MUX ao vivo (20 ciclos / 40 trocas no mesmo boot): PASSOU** — 0 `NVRM: Xid` (0 Xid 13/31/154), KWin PID 2060 preservado, painel sempre válido, brilho por modo mantido (~11%); `nvidia-smi display_active` ocasionalmente defasado logo após a volta. O limite de trocas foi removido do driver (`a7fd2ad`); fica só o guard de suspensão após MUX no mesmo boot (Xid 31/154). Evidência: `driver/data/linux/stress-20261229-023639-20ciclos.md`.
+- **Stress MUX ao vivo (20 ciclos / 40 trocas no mesmo boot): PASSOU** — 0 `NVRM: Xid` (0 Xid 13/31/154), KWin PID 2060 preservado, painel sempre válido, brilho por modo mantido (~11%); `nvidia-smi display_active` ocasionalmente defasado logo após a volta. O limite de trocas foi removido do driver (`a7fd2ad`). Evidência: `driver/data/linux/stress-20261229-023639-20ciclos.md`.
 
 - **Build completo:** `bin/asustuf-build-all` OK (ferramentas C, daemon/helper
   Rust release, UI Qt6/QML+Kirigami). `make -C driver/kernel` OK no kernel
@@ -74,6 +75,7 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
   (`rc=1`) com `/run/asustuf-mux/live-switch.state` e permite (`rc=0`) sem ele;
   hook instalado pelo `PKGBUILD` (instalação real ainda pendente de teste em
   hardware/pacote).
+- **Suspensão após ciclos (uso real): PASSOU** — após 42 trocas no mesmo boot, painel na iGPU, AC, cardwired Hybrid e apps abertos: `rtcwake -m no -s 30` + `systemctl suspend` (logind) retornou em ~34 s com RTC IRQ+1, **0 `NVRM: Xid`**, KWin 2060/painel/brilho preservados. O bloqueio de suspensão após qualquer MUX era escopo largo demais; guard refinado para bloquear somente painel no MUX dGPU ou Xid/UVM fatal no dmesg (`driver/data/linux/suspend-after-mux-20261229-024724.md`).
 - **Eco no boot (root, sem reboot):** `asustuf-helper eco enable` real aplicou
   patch em `/etc/asusd/asusd.ron` (reload inotify confirmado no journal:
   `asusd.ron updated externally`), criou/habilitou
@@ -90,6 +92,7 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
   com `asustuf-eco-profile.service` antes do cardwired/display manager;
   `policy --execute` em D3cold (early-return/`d3cold_preservado` sem wake e sem
   NVRM assert); troca explícita Quiet sem assert; MUX ao vivo com udev único
-  (Xid 13) — 20 ciclos/40 trocas validados; suspensão bloqueada após MUX e
-  liberada após reboot; fallback WMI; revisão visual da UI contra o Armoury
-  Crate (a estética atual ainda não está suficientemente próxima).
+  (Xid 13) — 20 ciclos/40 trocas validados; suspensão após MUX com painel na
+  iGPU validada (0 Xid, 34 s, RTC+1); bloqueio com painel no MUX dGPU/Xid ainda
+  a validar; fallback WMI; revisão visual da UI contra o Armoury Crate (a
+  estética atual ainda não está suficientemente próxima).

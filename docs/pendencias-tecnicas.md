@@ -14,6 +14,30 @@ root/hardware foi executada nesta análise.
 
 ---
 
+## Atualização pós-testes de MUX e suspensão (2026-12-29)
+
+- **MUX ao vivo sem limite + Xid 13 mitigado:** `bin/asustuf-mux-stress --cycles 20`
+  validou **20 ciclos/40 trocas** no mesmo boot com **0 `NVRM: Xid`** (KWin PID
+  2060 preservado em todas, painel sempre válido, durações ~1,3–1,8 s). A trava
+  de quantidade de trocas foi removida do driver (`a7fd2ad`); o estado
+  `/run/asustuf-mux/live-switch.state` é só telemetria.
+- **Escopo do Xid 31/154 corrigido (teste em uso real):** o bloqueio de
+  suspensão após *qualquer* MUX ao vivo era amplo demais. Depois de 42 trocas no
+  mesmo boot (20 ciclos + 1 ciclo normal via helper), painel de volta na iGPU,
+  AC, `cardwired` Hybrid, KWin 2060 e apps abertos, `rtcwake -m no -s 30` +
+  `systemctl suspend` (logind) **passou**: ~34 s, RTC IRQ +1, **0 Xid**, KWin/
+  painel/brilho preservados. Evidência em
+  `driver/data/linux/suspend-after-mux-20261229-024724.md`.
+- **Guard de suspensão refinado:** `asustuf-mux-suspend-guard` bloqueia apenas
+  (1) painel conectado na dGPU (cenário do 1º run noturno com Xid 31/154) ou
+  (2) `NVRM: Xid`/UVM fatal no dmesg do boot (cenário do 2º run, que teve Xid 13
+  antes do Xid 31/154). Não bloquear suspensão após ciclos saudáveis na iGPU.
+  Permanece pendente validar o bloqueio real com painel no MUX dGPU e a
+  instalação do hook pelo pacote.
+- **Estética do Armoury recriado:** usuário reforçou que ainda não está
+  suficientemente próxima do Armoury Crate; permanece pendência crítica de UI
+  (ver `docs/verificacao-futura.md`).
+
 ## Atualização pós-teste direcionado do wake (2026-12-28 19:37)
 
 - **Causa raiz confirmada** pelo `bin/asustuf-quiet-wake-test` (boot Eco, bateria,
