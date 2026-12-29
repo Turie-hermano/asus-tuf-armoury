@@ -3,11 +3,11 @@ import QtQuick
 Rectangle {
     id: pill
     property string label: ""
-    property color tone: "#E2231A"
-    implicitHeight: 24
+    property color tone: "#FFB000"
+    implicitHeight: 22
     implicitWidth: labelText.implicitWidth + 18
-    radius: 4
-    color: Qt.rgba(tone.r, tone.g, tone.b, 0.13)
+    radius: 2
+    color: Qt.rgba(tone.r, tone.g, tone.b, 0.12)
     border.color: Qt.rgba(tone.r, tone.g, tone.b, 0.42)
     border.width: 1
     Text {
@@ -17,6 +17,6 @@ Rectangle {
         color: pill.tone
         font.pixelSize: 10
         font.weight: Font.DemiBold
-        font.letterSpacing: 0.3
+        font.letterSpacing: 0.4
     }
 }

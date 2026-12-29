@@ -1,110 +1,155 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
 
-// Cartão de modo no estilo Armoury Crate (GPU Ultimate/Standard/Eco e perfis).
+// Cartão de modo no estilo Armoury Crate: painel quase preto com canto
+// chanfrado, ícone grande no topo, título/descrição e seleção em âmbar.
 Rectangle {
     id: tile
     property string title: ""
     property string subtitle: ""
-    property string icon: "video-display"
-    property color accent: "#E2231A"
+    property string icon: ""
+    property string iconOn: ""
+    property string iconFallback: "video-display"
+    property color accent: "#FFB000"
     property var bullets: []
     property bool active: false
     property string buttonText: ""
-    property string buttonVariant: "primary"   // primary | ghost | danger | quiet
+    property string buttonVariant: "primary"
     property bool buttonEnabled: true
     property string badgeText: ""
     property string disabledReason: ""
     property string diagramMode: ""   // "" | ultimate | standard | eco
     signal clicked()
 
-    implicitHeight: diagramMode.length > 0 ? 330 : 250
-    radius: 8
-    color: active ? "#272A31" : "#202228"
-    border.color: active ? accent : "#373A42"
-    border.width: active ? 1.5 : 1
+    implicitHeight: diagramMode.length > 0 ? 338 : 262
+    color: "transparent"
+
+    Canvas {
+        id: bg
+        anchors.fill: parent
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+        Connections {
+            target: tile
+            function onActiveChanged() { bg.requestPaint(); }
+        }
+        onPaint: {
+            var ctx = getContext("2d");
+            ctx.clearRect(0, 0, width, height);
+            var cut = Math.min(16, Math.min(width, height) * 0.2);
+            ctx.beginPath();
+            ctx.moveTo(0.5, 0.5);
+            ctx.lineTo(width - cut - 0.5, 0.5);
+            ctx.lineTo(width - 0.5, cut + 0.5);
+            ctx.lineTo(width - 0.5, height - 0.5);
+            ctx.lineTo(0.5, height - 0.5);
+            ctx.closePath();
+            ctx.fillStyle = tile.active ? "#221C15" : "#181818";
+            ctx.fill();
+            ctx.strokeStyle = tile.active ? "#C9861A" : "#2E2E2E";
+            ctx.lineWidth = tile.active ? 1.5 : 1;
+            ctx.stroke();
+            if (tile.active) {
+                ctx.fillStyle = "#FFB000";
+                ctx.fillRect(0, height - 2, width, 2);
+            }
+        }
+    }
+
+    Pill {
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.topMargin: 12
+        anchors.rightMargin: 16
+        visible: tile.active || tile.badgeText.length > 0
+        label: tile.active ? "EM USO" : tile.badgeText
+        tone: "#FFB000"
+        z: 2
+    }
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 18
-        spacing: 9
+        anchors.margins: 16
+        spacing: 7
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 11
-            Rectangle {
-                width: 44; height: 44; radius: 7
-                color: tile.active ? Qt.rgba(tile.accent.r, tile.accent.g, tile.accent.b, 0.18) : "#292C33"
-                border.color: tile.active ? Qt.rgba(tile.accent.r, tile.accent.g, tile.accent.b, 0.6) : "#3B3F49"
-                border.width: 1
-                Kirigami.Icon {
-                    anchors.centerIn: parent
-                    source: tile.icon
-                    implicitWidth: 24; implicitHeight: 24
-                    color: tile.active ? tile.accent : "#D7DBE3"
-                }
-            }
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 1
-                Text { text: tile.title; color: "#F2F3F5"; font.pixelSize: 19; font.weight: Font.Bold }
-                Text { text: tile.subtitle; color: "#B6B9C1"; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
-            }
-            Pill {
-                visible: tile.active || tile.badgeText.length > 0
-                label: tile.active ? "EM USO" : tile.badgeText
-                tone: tile.accent
-            }
+        AppIcon {
+            Layout.alignment: Qt.AlignHCenter
+            implicitWidth: 48
+            implicitHeight: 48
+            name: tile.icon
+            activeName: tile.iconOn
+            active: tile.active
+            fallback: tile.iconFallback
+            color: tile.active ? "#FFB000" : "#E0E0E0"
         }
 
-        // Diagrama simples de roteamento (Intel ⇄ RTX) para os modos de GPU
+        Text {
+            text: tile.title
+            color: "#F2F2F2"
+            font.pixelSize: 18
+            font.weight: Font.DemiBold
+            horizontalAlignment: Text.AlignHCenter
+            Layout.fillWidth: true
+        }
+        Text {
+            text: tile.subtitle
+            color: "#A8A8A8"
+            font.pixelSize: 12
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+        }
+
+        // Diagrama simples de roteamento (Tela → Intel → RTX) para modos de GPU
         Rectangle {
             visible: tile.diagramMode.length > 0
             Layout.fillWidth: true
-            Layout.preferredHeight: 64
-            radius: 6
-            color: "#181A20"
-            border.color: "#30343D"
+            Layout.preferredHeight: 58
+            radius: 2
+            color: "#0D0D0D"
+            border.color: "#262626"
             border.width: 1
             RowLayout {
                 anchors.fill: parent
-                anchors.margins: 9
-                spacing: 7
+                anchors.margins: 8
+                spacing: 6
                 Rectangle {
-                    Layout.preferredWidth: 66; Layout.fillHeight: true; radius: 4
-                    color: "#202228"; border.color: "#3B3F49"; border.width: 1
+                    Layout.preferredWidth: 58; Layout.fillHeight: true; radius: 2
+                    color: "#161616"; border.color: "#2E2E2E"; border.width: 1
                     ColumnLayout {
                         anchors.centerIn: parent; spacing: 1
-                        Kirigami.Icon { source: "computer"; implicitWidth: 17; implicitHeight: 17; color: "#D7DBE3"; Layout.alignment: Qt.AlignHCenter }
-                        Text { text: "Tela"; color: "#B6B9C1"; font.pixelSize: 9; Layout.alignment: Qt.AlignHCenter }
+                        AppIcon { name: "laptop"; fallback: "computer"; implicitWidth: 15; implicitHeight: 15; color: "#C8C8C8"; Layout.alignment: Qt.AlignHCenter }
+                        Text { text: "Tela"; color: "#A8A8A8"; font.pixelSize: 9; Layout.alignment: Qt.AlignHCenter }
                     }
                 }
-                Rectangle { Layout.fillWidth: true; height: 2; radius: 1; color: tile.diagramMode === "ultimate" ? tile.accent : "#3B3F49" }
                 Rectangle {
-                    Layout.preferredWidth: 76; Layout.fillHeight: true; radius: 4
-                    color: tile.diagramMode === "standard" || tile.diagramMode === "eco" ? "#232B2A" : "#1B1D23"
-                    border.color: tile.diagramMode === "standard" || tile.diagramMode === "eco" ? "#42C77A" : "#30343D"
+                    Layout.fillWidth: true; height: 2
+                    color: tile.diagramMode !== "ultimate" ? "#FFB000" : "#3A3A3A"
+                }
+                Rectangle {
+                    Layout.preferredWidth: 68; Layout.fillHeight: true; radius: 2
+                    color: tile.diagramMode !== "ultimate" ? "#221C15" : "#161616"
+                    border.color: tile.diagramMode !== "ultimate" ? "#C9861A" : "#2E2E2E"
                     border.width: 1
                     ColumnLayout {
                         anchors.centerIn: parent; spacing: 1
-                        Text { text: "Intel"; color: tile.diagramMode === "standard" || tile.diagramMode === "eco" ? "#EAF7EF" : "#858A94"; font.pixelSize: 11; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter }
-                        Text { text: "painel"; color: "#858A94"; font.pixelSize: 8; Layout.alignment: Qt.AlignHCenter }
+                        Text { text: "Intel"; color: tile.diagramMode !== "ultimate" ? "#F2F2F2" : "#858585"; font.pixelSize: 11; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter }
+                        Text { text: "painel"; color: "#858585"; font.pixelSize: 8; Layout.alignment: Qt.AlignHCenter }
                     }
                 }
-                Rectangle { width: 1; height: 34; color: "#30343D" }
+                Rectangle { width: 1; height: 30; color: "#2E2E2E" }
                 Rectangle {
-                    Layout.preferredWidth: 84; Layout.fillHeight: true; radius: 4
-                    color: tile.diagramMode === "ultimate" ? "#2B1B1D" : (tile.diagramMode === "standard" ? "#1E242B" : "#181A20")
-                    border.color: tile.diagramMode === "ultimate" ? tile.accent : (tile.diagramMode === "standard" ? "#36B9D6" : "#30343D")
+                    Layout.preferredWidth: 76; Layout.fillHeight: true; radius: 2
+                    color: tile.diagramMode === "ultimate" ? "#221C15" : "#161616"
+                    border.color: tile.diagramMode === "ultimate" ? "#C9861A" : "#2E2E2E"
                     border.width: 1
                     ColumnLayout {
                         anchors.centerIn: parent; spacing: 1
-                        Text { text: "RTX 4060"; color: tile.diagramMode === "eco" ? "#858A94" : "#F2F3F5"; font.pixelSize: 10; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter }
+                        Text { text: "RTX 4060"; color: tile.diagramMode === "eco" ? "#858585" : "#F2F2F2"; font.pixelSize: 10; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter }
                         Text {
                             text: tile.diagramMode === "eco" ? "bloqueada" : (tile.diagramMode === "ultimate" ? "painel" : "sob demanda")
-                            color: tile.diagramMode === "eco" ? "#858A94" : "#B6B9C1"
+                            color: tile.diagramMode === "eco" ? "#858585" : "#A8A8A8"
                             font.pixelSize: 8; Layout.alignment: Qt.AlignHCenter
                         }
                     }
@@ -114,14 +159,21 @@ Rectangle {
 
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 5
+            spacing: 4
             Repeater {
                 model: tile.bullets
                 delegate: RowLayout {
                     Layout.fillWidth: true
                     spacing: 7
-                    Rectangle { width: 4; height: 4; radius: 2; color: "#858A94"; Layout.alignment: Qt.AlignTop; Layout.topMargin: 5 }
-                    Text { text: modelData; color: "#B6B9C1"; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true; lineHeight: 1.2 }
+                    Rectangle { width: 4; height: 4; radius: 0; color: "#C9861A"; Layout.alignment: Qt.AlignTop; Layout.topMargin: 5 }
+                    Text {
+                        text: modelData
+                        color: "#A8A8A8"
+                        font.pixelSize: 12
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                        lineHeight: 1.15
+                    }
                 }
             }
         }
@@ -140,7 +192,7 @@ Rectangle {
         Text {
             visible: !tile.buttonEnabled && tile.disabledReason.length > 0
             text: tile.disabledReason
-            color: "#858A94"
+            color: "#858585"
             font.pixelSize: 10
             wrapMode: Text.Wrap
             Layout.fillWidth: true

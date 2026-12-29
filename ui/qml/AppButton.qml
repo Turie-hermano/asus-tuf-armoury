@@ -1,41 +1,65 @@
 import QtQuick
 import QtQuick.Controls as C
+import QtQuick.Layouts
 
 C.Button {
     id: btn
     property string variant: "ghost"   // primary | ghost | danger | quiet
     property string glyph: ""
+    property string iconName: ""
+    property string iconFallback: ""
     implicitHeight: 38
-    implicitWidth: Math.max(96, contentText.implicitWidth + 30)
+    implicitWidth: Math.max(92, contentRow.implicitWidth + 30)
     font.pixelSize: 13
     font.weight: Font.DemiBold
     hoverEnabled: true
-    opacity: enabled ? 1.0 : 0.42
 
-    contentItem: Text {
-        id: contentText
-        text: (btn.glyph.length > 0 ? btn.glyph + "  " : "") + btn.text
-        color: {
-            if (btn.variant === "primary") return "#FFFFFF"
-            if (btn.variant === "danger") return "#FFD5D8"
-            return "#E4E7ED"
+    contentItem: Item {
+        RowLayout {
+            id: contentRow
+            anchors.centerIn: parent
+            spacing: 7
+            AppIcon {
+                visible: btn.iconName.length > 0
+                implicitWidth: 16
+                implicitHeight: 16
+                name: btn.iconName
+                fallback: btn.iconFallback
+                color: btn.variant === "primary" ? "#141414" : "#E8E8E8"
+                Layout.alignment: Qt.AlignVCenter
+            }
+            Text {
+                id: contentText
+                text: (btn.glyph.length > 0 ? btn.glyph + "  " : "") + btn.text
+                color: {
+                    if (!btn.enabled) return "#6F6F6F"
+                    if (btn.variant === "primary") return "#141414"
+                    if (btn.variant === "danger") return "#FFD08A"
+                    return "#E8E8E8"
+                }
+                font: btn.font
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+                Layout.alignment: Qt.AlignVCenter
+            }
         }
-        font: btn.font
-        horizontalAlignment: Text.AlignHCenter
-        verticalAlignment: Text.AlignVCenter
-        elide: Text.ElideRight
     }
 
     background: Rectangle {
-        radius: 5
+        radius: 2
         color: {
-            if (!btn.enabled) return "#1B1D23"
-            if (btn.variant === "primary") return btn.down ? "#B71C13" : (btn.hovered ? "#F04438" : "#E2231A")
-            if (btn.variant === "danger") return btn.down ? "#5C1B1B" : (btn.hovered ? "#4A2020" : "#3A1B1D")
-            if (btn.variant === "quiet") return btn.hovered ? "#292C33" : "transparent"
-            return btn.down ? "#333742" : (btn.hovered ? "#30333C" : "#292C33")
+            if (!btn.enabled) return "#181818"
+            if (btn.variant === "primary") return btn.down ? "#D99400" : (btn.hovered ? "#FFC23A" : "#FFB000")
+            if (btn.variant === "danger") return btn.down ? "#14110D" : (btn.hovered ? "#2A2013" : "#1F1912")
+            if (btn.variant === "quiet") return btn.hovered ? "#222222" : "transparent"
+            return btn.down ? "#151515" : (btn.hovered ? "#232323" : "#1B1B1B")
         }
-        border.width: btn.visualFocus ? 2 : (btn.variant === "primary" ? 0 : 1)
-        border.color: btn.visualFocus ? "#FFFFFF" : (btn.variant === "danger" ? "#7E2A2D" : (btn.hovered ? "#555B69" : "#3B3F49"))
+        border.width: btn.visualFocus ? 2 : ((btn.variant === "primary" || btn.variant === "quiet") && btn.enabled ? 0 : 1)
+        border.color: btn.visualFocus ? "#00D7F2"
+            : (!btn.enabled ? "#2A2A2A"
+            : (btn.variant === "danger" ? (btn.hovered ? "#C9861A" : "#A66A16")
+            : (btn.variant === "ghost" ? (btn.hovered ? "#767676" : "#4A4A4A")
+            : "transparent")))
     }
 }

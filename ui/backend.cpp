@@ -50,6 +50,11 @@ Backend::Backend(QObject *parent)
 {
 }
 
+bool Backend::iconsOriginalAvailable() const
+{
+    return QFileInfo::exists(m_root + QStringLiteral("/ui/qml/icons-original"));
+}
+
 QString Backend::errorJson(const QString &message) const
 {
     QJsonObject o;

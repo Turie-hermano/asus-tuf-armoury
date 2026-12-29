@@ -11,24 +11,27 @@ Kirigami.ApplicationWindow {
     minimumHeight: 720
     visible: true
     title: "TUF Control"
-    color: "#111216"
+    color: "#101010"
 
-    // Doc de direção visual: docs/design-armoury-gpt-6-luna.md
-    readonly property color cBg: "#111216"
-    readonly property color cNav: "#17191E"
-    readonly property color cPanel: "#202228"
-    readonly property color cPanel2: "#292C33"
-    readonly property color cSunken: "#181A20"
-    readonly property color cBorder: "#373A42"
-    readonly property color cText: "#F2F3F5"
-    readonly property color cText2: "#B6B9C1"
-    readonly property color cMuted: "#858A94"
-    readonly property color cAccent: "#E2231A"
-    readonly property color cAccent2: "#F04438"
-    readonly property color cCold: "#36B9D6"
-    readonly property color cGreen: "#42C77A"
-    readonly property color cGold: "#E5AE42"
+    // Direção visual documentada em docs/design-armoury-gpt-6-luna.md
+    // (base: prints originais do Armoury Crate 6.7.6.0, tema escuro + âmbar).
+    readonly property color cBg: "#101010"
+    readonly property color cNav: "#181818"
+    readonly property color cPanel: "#181818"
+    readonly property color cPanel2: "#202020"
+    readonly property color cSunken: "#0A0A0A"
+    readonly property color cBorder: "#2E2E2E"
+    readonly property color cBorderStrong: "#4A4A4A"
+    readonly property color cText: "#F2F2F2"
+    readonly property color cText2: "#B8B8B8"
+    readonly property color cMuted: "#858585"
+    readonly property color cAmber: "#FFB000"
+    readonly property color cAmberOn: "#FF9E1B"
+    readonly property color cAmberBorder: "#C9861A"
+    readonly property color cSelected: "#221C15"
+    readonly property color cFocus: "#00D7F2"
     readonly property color cRed: "#F05A62"
+    readonly property color cGreen: "#42C77A"
 
     property var status: ({})
     property var modes: []
@@ -83,18 +86,39 @@ Kirigami.ApplicationWindow {
     readonly property bool dgpuEco: String(gpu.nvidia ? gpu.nvidia.power_state : "").toLowerCase() === "d3cold"
     readonly property string profileNow: String(power.platform_profile || "").toLowerCase()
 
-    // Ordem inspirada na navegação do Armoury Crate; "Tela e brilho" fica no
-    // fim, como hub secundário, fora da Home e de Bateria.
+    // Ordem interna preservada (0..8) para ações e screenshots.
     readonly property var pages: [
-        { title: "Visão geral", icon: "utilities-system-monitor", sub: "Como está seu notebook e o que fazer agora" },
-        { title: "GPU e MUX", icon: "video-display", sub: "Escolha entre desempenho gráfico e economia de energia" },
-        { title: "Desempenho", icon: "speedometer", sub: "Perfis de energia, temperatura e ventoinhas" },
-        { title: "GameVisual", icon: "preferences-desktop-display", sub: "Escolha uma aparência de cor para a tela" },
-        { title: "Áudio", icon: "audio-volume-high", sub: "Efeitos de som para alto-falantes e microfone" },
-        { title: "Bateria", icon: "battery-good", sub: "Energia, política de bateria e economia da RTX" },
-        { title: "Sistema", icon: "computer", sub: "Informações do notebook e manutenção" },
-        { title: "Atualizações", icon: "system-software-update", sub: "Pacotes do sistema e aplicativos" },
-        { title: "Tela e brilho", icon: "brightness-high", sub: "Brilho da tela e atalho para perfis de cor" }
+        { title: "Visão geral", sub: "Como está seu notebook e o que fazer agora", eyebrow: "INÍCIO" },
+        { title: "GPU e MUX", sub: "Escolha entre desempenho gráfico e economia de energia", eyebrow: "FX507VV  /  DESEMPENHO DA GPU" },
+        { title: "Desempenho", sub: "Perfis de energia, temperatura e ventoinhas", eyebrow: "FX507VV  /  MODO DE OPERAÇÃO" },
+        { title: "GameVisual", sub: "Perfis de cor próprios do TUF Control (LUTs reais)", eyebrow: "EXIBIÇÃO  /  GAMEVISUAL" },
+        { title: "Áudio", sub: "Efeitos de som para alto-falantes e microfone", eyebrow: "FX507VV  /  EFEITOS DE ÁUDIO" },
+        { title: "Bateria", sub: "Energia, política de bateria e economia da RTX", eyebrow: "FX507VV  /  BATERIA" },
+        { title: "Sistema", sub: "Informações do notebook e manutenção", eyebrow: "FX507VV  /  DEFINIÇÕES DO SISTEMA" },
+        { title: "Atualizações", sub: "Pacotes do sistema e aplicativos", eyebrow: "UTILIDADES  /  ATUALIZAÇÕES" },
+        { title: "Tela e brilho", sub: "Brilho da tela e atalho para perfis de cor", eyebrow: "EXIBIÇÃO  /  TELA E BRILHO" }
+    ]
+
+    // Navegação agrupada no espírito da sidebar original (Início, Notebook,
+    // Exibição, Utilidades), sem itens de recursos inexistentes.
+    readonly property var navGroups: [
+        { label: "", items: [
+            { page: 0, title: "Visão geral", iconName: "", iconOn: "", fallback: "go-home" }
+        ] },
+        { label: "NOTEBOOK", items: [
+            { page: 1, title: "GPU e MUX", iconName: "gpu", iconOn: "gpu_on", fallback: "video-display" },
+            { page: 2, title: "Desempenho", iconName: "perf", iconOn: "perf_on", fallback: "speedometer" },
+            { page: 4, title: "Áudio", iconName: "speaker", iconOn: "speaker_on", fallback: "audio-volume-high" },
+            { page: 5, title: "Bateria", iconName: "battery", iconOn: "battery_on", fallback: "battery-good" },
+            { page: 6, title: "Sistema", iconName: "laptop", iconOn: "laptop_on", fallback: "computer" }
+        ] },
+        { label: "EXIBIÇÃO", items: [
+            { page: 3, title: "GameVisual", iconName: "gamevisual", iconOn: "gamevisual_on", fallback: "preferences-desktop-display" },
+            { page: 8, title: "Tela e brilho", iconName: "brightness", iconOn: "brightness_on", fallback: "brightness-high" }
+        ] },
+        { label: "UTILIDADES", items: [
+            { page: 7, title: "Atualizações", iconName: "update", iconOn: "update_on", fallback: "system-software-update" }
+        ] }
     ]
 
     // ---------- utilidades ----------
@@ -109,9 +133,17 @@ Kirigami.ApplicationWindow {
         s = String(s || "");
         return s.length > 0 ? s.charAt(0).toUpperCase() + s.slice(1) : "";
     }
+    function numComma(v, digits) {
+        return Number(v || 0).toFixed(digits).replace(".", ",");
+    }
     function deviceName() {
-        var m = String(g(root.systemInfo, "model", "ASUS TUF Gaming F15"));
-        return m.replace(/_FX507VV$/i, "").replace(/_/g, " ");
+        var m = String(g(root.systemInfo, "model", "ASUS TUF Gaming F15 FX507VV"));
+        return m.replace(/_FX507VV$/i, "").replace(/_/g, " ").trim();
+    }
+    function cpuModelText() {
+        var s = String(g(root.mon, "cpu_model", "Intel Core i7-13620H"));
+        s = s.replace(/\(R\)/g, "").replace(/\(TM\)/g, "").replace(/\s+/g, " ").trim();
+        return s.length > 0 ? s : "Intel Core i7-13620H";
     }
     function profileLabel(p) {
         var k = String(p || "").toLowerCase();
@@ -131,6 +163,18 @@ Kirigami.ApplicationWindow {
             "Mic-RNNoise": "Redução de ruído natural"
         };
         return map[n] || String(n || "").replace(/[-_]/g, " ");
+    }
+    function presetBlurb(n) {
+        var map = {
+            "Dolby-Balanced": "Equilíbrio entre voz, música e efeitos",
+            "Dolby-Detailed": "Mais detalhes em vozes e sons agudos",
+            "Dolby-Warm": "Som mais suave e encorpado",
+            "Nothing": "Sem processamento de áudio",
+            "Mic-Noise-Cancellation": "Reduz ruído de fundo em chamadas e gravações",
+            "Mic-DeepFilterNet": "Redução de ruído avançada para vozes",
+            "Mic-RNNoise": "Redução de ruído natural para chamadas"
+        };
+        return map[n] || "Preset de áudio do Easy Effects";
     }
     function friendlyError(r) {
         if (!r) return "Não foi possível concluir a operação.";
@@ -211,14 +255,21 @@ Kirigami.ApplicationWindow {
     }
     function gpuEconomyLabel() {
         if (root.dgpuEco) return "Economia máxima ativa";
+        if (root.cwIntegrated) return "RTX 4060 em economia";
         return "RTX 4060 disponível";
+    }
+    function gpuStateText() {
+        if (root.dgpuEco) return "Em economia";
+        if (root.muxState === "dgpu") return "Ativa no painel";
+        if (root.cwIntegrated) return "Bloqueada";
+        return "Disponível";
     }
     function profileExplanation() {
         if (root.profileNow === "performance") return "Mais desempenho para jogos e criação; ventoinhas mais fortes e maior consumo.";
         if (root.profileNow === "quiet") return "Menos ruído e consumo, ideal para bateria, leitura e escritório.";
         return "Equilíbrio entre ruído, temperatura e desempenho para o uso diário.";
     }
-    function wakeTone(ok) { return ok === true ? cGreen : cRed; }
+    function wakeTone(ok) { return ok === true ? root.cGreen : root.cAmber; }
     function wakeSummary() {
         return root.wake.ok === true ? "Configuração verificada" : "Há algo para revisar";
     }
@@ -236,6 +287,26 @@ Kirigami.ApplicationWindow {
         }
         return out.slice(0, 4);
     }
+    function fanRpm(which) {
+        var hs = g(mon, "hwmon", []);
+        for (var i = 0; i < hs.length; i++) {
+            var name = String(hs[i].name || "").toLowerCase();
+            if (name !== "asus") continue;
+            var fs = hs[i].fans || [];
+            for (var j = 0; j < fs.length; j++) {
+                var lbl = String(fs[j].label || "").toLowerCase();
+                if (lbl.indexOf(which) >= 0) {
+                    var v = Number(fs[j].rpm || 0);
+                    return v > 0 ? v : null;
+                }
+            }
+        }
+        return null;
+    }
+    function fanText(which) {
+        var v = root.fanRpm(which);
+        return v === null ? "Indisponível" : v + " RPM";
+    }
     function tempFor(which) {
         var hs = g(mon, "hwmon", []);
         for (var i = 0; i < hs.length; i++) {
@@ -251,7 +322,16 @@ Kirigami.ApplicationWindow {
         }
         return null;
     }
-    function tempText(which) {
+    function tempValue(which) {
+        var t = root.tempFor(which);
+        if (t !== null) return t + " °C";
+        if (which === "gpu") {
+            if (root.dgpuEco || root.cwIntegrated) return "Em economia";
+            return "Indisponível";
+        }
+        return "Indisponível";
+    }
+    function tempLongText(which) {
         var t = root.tempFor(which);
         return t === null ? "Temperatura indisponível neste momento" : t + " °C";
     }
@@ -259,6 +339,41 @@ Kirigami.ApplicationWindow {
         var t = root.tempFor(which);
         if (t === null) return -1;
         return Math.max(0, Math.min(1, (t - 25) / 70));
+    }
+    function cpuFreqText() {
+        var f = Number(g(root.mon, "cpu_freq_mhz", 0));
+        return f > 0 ? f + " MHz" : "Indisponível";
+    }
+    function cpuLoadFraction() {
+        var v = g(root.mon, "cpu_load_pct", null);
+        return v === null ? -1 : Math.max(0, Math.min(1, Number(v) / 100));
+    }
+    function cpuLoadText() {
+        var v = g(root.mon, "cpu_load_pct", null);
+        return v === null ? "Indisponível" : numComma(v, 1) + "%";
+    }
+    function memUsedText() {
+        var total = Number(g(root.mon, "mem_total_kb", 0));
+        var avail = Number(g(root.mon, "mem_available_kb", 0));
+        if (total <= 0) return "Indisponível";
+        var used = Math.max(0, total - avail);
+        return numComma(used / 1048576, 1) + " / " + numComma(total / 1048576, 1) + " GB";
+    }
+    function memUsedPctText() {
+        return numComma(g(root.mon, "mem_used_pct", 0), 1) + "%";
+    }
+    function memFraction() {
+        return Math.max(0, Math.min(1, Number(g(root.mon, "mem_used_pct", 0)) / 100));
+    }
+    function storageText() {
+        var total = Number(g(root.mon, "storage_total_gb", 0));
+        if (total <= 0) return "Indisponível";
+        return numComma(g(root.mon, "storage_used_gb", 0), 1) + " / " + numComma(total, 1) + " GB";
+    }
+    function storageFraction() {
+        var total = Number(g(root.mon, "storage_total_gb", 0));
+        if (total <= 0) return -1;
+        return Math.max(0, Math.min(1, Number(g(root.mon, "storage_used_pct", 0)) / 100));
     }
     function bMode() { return root.muxState === "dgpu" ? "dgpu" : "igpu"; }
     function bCurrent() {
@@ -330,7 +445,7 @@ Kirigami.ApplicationWindow {
         if (a && a.output_presets !== undefined) audioData = a;
     }
     function loadAudioPreset(p) {
-        if (busy) return;
+        if (busy || !root.audioRunning || !root.effectsEnabled) return;
         busy = true; busyText = "Aplicando " + friendlyPreset(p) + "…";
         var r = parse(backend.loadAudioPreset(p));
         setLast("Áudio — " + friendlyPreset(p), r);
@@ -398,129 +513,107 @@ Kirigami.ApplicationWindow {
 
         // ===== Barra lateral =====
         Rectangle {
-            Layout.preferredWidth: 232
+            Layout.preferredWidth: 224
             Layout.fillHeight: true
             color: root.cNav
-            Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: "#252830" }
+            Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: "#232323" }
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 14
-                spacing: 6
+                anchors.margins: 12
+                spacing: 3
 
                 RowLayout {
                     Layout.fillWidth: true
-                    Layout.bottomMargin: 16
-                    spacing: 11
+                    Layout.bottomMargin: 12
+                    spacing: 10
                     Rectangle {
-                        width: 42; height: 42; radius: 8; color: root.cAccent
-                        Text { anchors.centerIn: parent; text: "T"; color: "#FFFFFF"; font.pixelSize: 26; font.weight: Font.Black }
+                        width: 40; height: 40; radius: 2
+                        color: root.cSelected
+                        border.color: root.cAmberBorder
+                        border.width: 1
+                        Text { anchors.centerIn: parent; text: "T"; color: root.cAmber; font.pixelSize: 24; font.weight: Font.Black }
                     }
                     ColumnLayout {
                         spacing: 0
-                        Text { text: "TUF CONTROL"; color: root.cText; font.pixelSize: 15; font.weight: Font.Bold; font.letterSpacing: 1.2 }
+                        Text { text: "TUF CONTROL"; color: root.cText; font.pixelSize: 14; font.weight: Font.Bold; font.letterSpacing: 1.1 }
                         Text { text: "ASUS TUF Gaming F15"; color: root.cMuted; font.pixelSize: 10 }
                     }
                 }
 
                 Repeater {
-                    model: root.pages.slice(0, 8)
-                    delegate: Rectangle {
+                    model: root.navGroups
+                    delegate: ColumnLayout {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 42
-                        radius: 6
-                        color: root.currentPage === index ? "#292C33" : (navMouse.containsMouse ? "#1E2128" : "transparent")
-                        Rectangle {
-                            visible: root.currentPage === index
-                            width: 3; height: 24; radius: 1.5; color: root.cAccent
-                            anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                        spacing: 3
+                        Layout.topMargin: modelData.label.length > 0 ? 9 : 0
+                        Text {
+                            visible: modelData.label.length > 0
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 10
+                            text: modelData.label
+                            color: "#757575"
+                            font.pixelSize: 9
+                            font.weight: Font.DemiBold
+                            font.letterSpacing: 1.1
                         }
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 13; anchors.rightMargin: 8
-                            spacing: 11
-                            Kirigami.Icon {
-                                source: modelData.icon
-                                implicitWidth: 19; implicitHeight: 19
-                                color: root.currentPage === index ? root.cText : "#A8ADB8"
-                            }
-                            Text {
-                                text: modelData.title
-                                color: root.currentPage === index ? root.cText : root.cText2
-                                font.pixelSize: 13
-                                font.weight: root.currentPage === index ? Font.DemiBold : Font.Normal
+                        Repeater {
+                            model: root.navGroups[index].items
+                            delegate: Rectangle {
+                                id: navItem
+                                readonly property bool activeItem: root.currentPage === modelData.page
                                 Layout.fillWidth: true
-                                elide: Text.ElideRight
+                                Layout.preferredHeight: 36
+                                radius: 2
+                                color: activeItem ? root.cSelected : (navMouse.containsMouse ? "#202020" : "transparent")
+                                border.color: activeItem ? "#3A2C17" : "transparent"
+                                border.width: activeItem ? 1 : 0
+                                Rectangle {
+                                    visible: navItem.activeItem
+                                    width: 3; height: parent.height
+                                    anchors.left: parent.left
+                                    color: root.cAmber
+                                }
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 12; anchors.rightMargin: 6
+                                    spacing: 10
+                                    AppIcon {
+                                        implicitWidth: 19; implicitHeight: 19
+                                        name: modelData.iconName
+                                        activeName: modelData.iconOn
+                                        active: navItem.activeItem
+                                        fallback: modelData.fallback
+                                        color: navItem.activeItem ? root.cAmber : "#C8C8C8"
+                                    }
+                                    Text {
+                                        text: modelData.title
+                                        color: navItem.activeItem ? root.cText : "#BEBEBE"
+                                        font.pixelSize: 13
+                                        font.weight: navItem.activeItem ? Font.DemiBold : Font.Normal
+                                        Layout.fillWidth: true
+                                        elide: Text.ElideRight
+                                    }
+                                }
+                                MouseArea {
+                                    id: navMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.currentPage = modelData.page
+                                }
                             }
-                        }
-                        MouseArea {
-                            id: navMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.currentPage = index
-                        }
-                    }
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    Layout.topMargin: 14
-                    Layout.leftMargin: 13
-                    text: "EXIBIÇÃO"
-                    color: "#6F7480"
-                    font.pixelSize: 9
-                    font.weight: Font.DemiBold
-                    font.letterSpacing: 1.2
-                }
-
-                Repeater {
-                    model: root.pages.slice(8)
-                    delegate: Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 42
-                        radius: 6
-                        color: root.currentPage === index + 8 ? "#292C33" : (navMouse2.containsMouse ? "#1E2128" : "transparent")
-                        Rectangle {
-                            visible: root.currentPage === index + 8
-                            width: 3; height: 24; radius: 1.5; color: root.cAccent
-                            anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                        }
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 13; anchors.rightMargin: 8
-                            spacing: 11
-                            Kirigami.Icon {
-                                source: modelData.icon
-                                implicitWidth: 19; implicitHeight: 19
-                                color: root.currentPage === index + 8 ? root.cText : "#A8ADB8"
-                            }
-                            Text {
-                                text: modelData.title
-                                color: root.currentPage === index + 8 ? root.cText : root.cText2
-                                font.pixelSize: 13
-                                font.weight: root.currentPage === index + 8 ? Font.DemiBold : Font.Normal
-                                Layout.fillWidth: true
-                                elide: Text.ElideRight
-                            }
-                        }
-                        MouseArea {
-                            id: navMouse2
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.currentPage = index + 8
                         }
                     }
                 }
 
                 Item { Layout.fillHeight: true }
 
-                Rectangle { Layout.fillWidth: true; height: 1; color: "#252830" }
+                Rectangle { Layout.fillWidth: true; height: 1; color: "#252525" }
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
-                    Rectangle { width: 8; height: 8; radius: 4; color: root.backendError.length === 0 ? root.cGreen : root.cRed }
+                    Rectangle { width: 7; height: 7; radius: 3.5; color: root.backendError.length === 0 ? root.cGreen : root.cRed }
                     Text {
                         text: root.backendError.length === 0 ? "Serviço conectado" : "Serviço desconectado"
                         color: root.cMuted; font.pixelSize: 10; Layout.fillWidth: true
@@ -534,29 +627,62 @@ Kirigami.ApplicationWindow {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 0
-
-            // Cabeçalho
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 74
-                color: "#15171C"
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#252830" }
+                Layout.preferredHeight: 68
+                color: root.cBg
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#1F1F1F" }
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 28; anchors.rightMargin: 28
                     spacing: 12
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 1
-                        Text { text: root.pages[root.currentPage].title; color: root.cText; font.pixelSize: 25; font.weight: Font.DemiBold }
-                        Text { text: root.pages[root.currentPage].sub; color: root.cText2; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
+                        spacing: 0
+                        Text {
+                            text: root.pages[root.currentPage].eyebrow
+                            color: root.cAmber
+                            font.pixelSize: 9
+                            font.weight: Font.DemiBold
+                            font.letterSpacing: 1.2
+                        }
+                        Text {
+                            text: root.pages[root.currentPage].title
+                            color: root.cText
+                            font.pixelSize: 24
+                            font.weight: Font.Bold
+                        }
+                        Text {
+                            text: root.pages[root.currentPage].sub
+                            color: root.cText2
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
                     }
-                    Text { visible: root.busy; text: "⏳ " + root.busyText; color: root.cText2; font.pixelSize: 12; elide: Text.ElideRight; Layout.maximumWidth: 300 }
+                    Text {
+                        visible: root.busy
+                        text: root.busyText
+                        color: root.cAmber
+                        font.pixelSize: 11
+                        elide: Text.ElideRight
+                        Layout.maximumWidth: 240
+                    }
                     RowLayout {
-                        spacing: 8
-                        Pill { label: root.power.on_ac === true ? "NA TOMADA" : "BATERIA"; tone: root.power.on_ac === true ? root.cGreen : root.cGold }
-                        Pill { label: root.profileLabel(root.profileNow); tone: root.cAccent2 }
-                        AppButton { text: "Atualizar"; glyph: "↻"; variant: "ghost"; enabled: !root.busy; onClicked: root.refresh() }
+                        spacing: 12
+                        Text {
+                            text: (root.power.on_ac === true ? "Na tomada" : "Na bateria") + "  •  " + root.profileLabel(root.profileNow)
+                            color: root.cText2
+                            font.pixelSize: 12
+                        }
+                        AppButton {
+                            text: "Atualizar"
+                            iconName: "refresh"
+                            iconFallback: "view-refresh"
+                            variant: "ghost"
+                            enabled: !root.busy
+                            onClicked: root.refresh()
+                        }
                     }
                 }
             }
@@ -565,17 +691,16 @@ Kirigami.ApplicationWindow {
             Rectangle {
                 visible: root.backendError.length > 0
                 Layout.fillWidth: true
-                Layout.preferredHeight: visible ? 36 : 0
-                color: "#3A1C20"
+                Layout.preferredHeight: visible ? 34 : 0
+                color: "#2A1616"
                 Text {
                     anchors.fill: parent; anchors.leftMargin: 28; anchors.rightMargin: 28
                     verticalAlignment: Text.AlignVCenter
                     text: root.backendError
-                    color: "#FFD5D8"; font.pixelSize: 12; elide: Text.ElideRight
+                    color: "#FFD1D1"; font.pixelSize: 12; elide: Text.ElideRight
                 }
             }
 
-            // Conteúdo
             StackLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -586,113 +711,282 @@ Kirigami.ApplicationWindow {
                     id: page0; clip: true; contentWidth: availableWidth
                     C.ScrollBar.vertical.policy: C.ScrollBar.AsNeeded
                     ColumnLayout {
-                        width: page0.availableWidth - 56; x: 28; y: 22; spacing: 16
-
-                        // Hero com arte geométrica abstrata própria
-                        Rectangle {
-                            Layout.fillWidth: true; Layout.preferredHeight: 170; radius: 12
-                            color: "#202228"; border.color: "#373A42"; border.width: 1
-                            clip: true
-                            Canvas {
-                                anchors.fill: parent
-                                opacity: 0.9
-                                onWidthChanged: requestPaint()
-                                onHeightChanged: requestPaint()
-                                onPaint: {
-                                    var ctx = getContext("2d");
-                                    ctx.clearRect(0, 0, width, height);
-                                    // faixa diagonal discreta
-                                    ctx.fillStyle = "rgba(226,35,26,0.16)";
-                                    ctx.beginPath(); ctx.moveTo(width * 0.62, 0); ctx.lineTo(width * 0.78, 0); ctx.lineTo(width * 0.50, height); ctx.lineTo(width * 0.34, height); ctx.closePath(); ctx.fill();
-                                    ctx.fillStyle = "rgba(255,255,255,0.035)";
-                                    ctx.beginPath(); ctx.moveTo(width * 0.84, 0); ctx.lineTo(width * 0.92, 0); ctx.lineTo(width * 0.64, height); ctx.lineTo(width * 0.56, height); ctx.closePath(); ctx.fill();
-                                    ctx.strokeStyle = "rgba(255,255,255,0.05)"; ctx.lineWidth = 1;
-                                    for (var i = 0; i < 12; i++) {
-                                        ctx.beginPath(); ctx.moveTo(width * 0.45 + i * 34, -10); ctx.lineTo(width * 0.45 + i * 34 - 110, height + 10); ctx.stroke();
-                                    }
-                                    // contorno abstrato de notebook (silhueta própria, à esquerda do cartão de bateria)
-                                    ctx.strokeStyle = "rgba(255,255,255,0.09)"; ctx.lineWidth = 2;
-                                    ctx.strokeRect(width * 0.57, height * 0.34, width * 0.11, height * 0.30);
-                                    ctx.beginPath(); ctx.moveTo(width * 0.54, height * 0.64); ctx.lineTo(width * 0.71, height * 0.64); ctx.stroke();
-                                }
-                            }
-                            RowLayout {
-                                anchors.fill: parent; anchors.margins: 24; spacing: 20
-                                ColumnLayout {
-                                    Layout.fillWidth: true; spacing: 4
-                                    Text { text: "ASUS TUF GAMING F15"; color: root.cAccent2; font.pixelSize: 11; font.weight: Font.Bold; font.letterSpacing: 1.5 }
-                                    Text { text: root.deviceName(); color: root.cText; font.pixelSize: 27; font.weight: Font.Bold }
-                                    Text {
-                                        text: "Modo de GPU: " + root.modeDisplay() + "  •  Perfil: " + root.profileLabel(root.profileNow) +
-                                              "  •  " + (root.power.on_ac === true ? "Na tomada" : "Na bateria (" + g(root.bat, "capacity", "—") + "%)")
-                                        color: root.cText2; font.pixelSize: 13; wrapMode: Text.Wrap; Layout.fillWidth: true
-                                    }
-                                    RowLayout {
-                                        spacing: 8; Layout.topMargin: 8
-                                        AppButton { text: "GPU e MUX"; variant: "primary"; onClicked: root.currentPage = 1 }
-                                        AppButton { text: "Desempenho"; variant: "ghost"; onClicked: root.currentPage = 2 }
-                                        AppButton { text: "Ver bateria"; variant: "ghost"; onClicked: root.currentPage = 5 }
-                                    }
-                                }
-                                Rectangle {
-                                    Layout.preferredWidth: 144; Layout.preferredHeight: 104; radius: 10
-                                    color: "#181A20"; border.color: "#3B3F49"; border.width: 1
-                                    ColumnLayout {
-                                        anchors.centerIn: parent; spacing: 2
-                                        Text { text: g(root.bat, "capacity", "—") + "%"; color: root.cText; font.pixelSize: 34; font.weight: Font.Black; Layout.alignment: Qt.AlignHCenter }
-                                        Text { text: root.power.on_ac === true ? "Na tomada" : g(root.bat, "status", "Na bateria"); color: root.cText2; font.pixelSize: 11; Layout.alignment: Qt.AlignHCenter }
-                                    }
-                                }
-                            }
-                        }
+                        width: page0.availableWidth - 56; x: 28; y: 20; spacing: 16
 
                         RowLayout {
-                            Layout.fillWidth: true; spacing: 16
-                            Card {
-                                Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "Modo de GPU"; subtitle: "Painel e RTX 4060"; icon: "video-display"; highlight: root.muxState === "dgpu" || root.cwIntegrated
-                                Text { text: root.modeDisplay(); color: root.cText; font.pixelSize: 24; font.weight: Font.Bold }
-                                Text { text: root.modeExplanation(); color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
-                                AppButton { text: "Gerenciar GPU"; variant: "ghost"; onClicked: root.currentPage = 1 }
-                            }
-                            Card {
-                                Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "Perfil de energia"; subtitle: "Ruído, temperatura e desempenho"; icon: "speedometer"
-                                Text { text: root.profileLabel(root.profileNow); color: root.cText; font.pixelSize: 24; font.weight: Font.Bold }
-                                Text { text: root.profileExplanation(); color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
-                                AppButton { text: "Alterar perfil"; variant: "ghost"; onClicked: root.currentPage = 2 }
-                            }
-                            Card {
-                                Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "Bateria"; subtitle: root.power.on_ac === true ? "Usando energia da tomada" : "Usando a bateria"; icon: "battery-good"
-                                Text { text: g(root.bat, "capacity", "—") + "%"; color: root.cText; font.pixelSize: 24; font.weight: Font.Bold }
-                                Text {
-                                    text: "Política otimizada: " + (root.policyAutoEnabled ? "automática ativada" : "manual (desligada)") + ". Eco ao iniciar: " + (root.ecoEnabled ? "ativado" : "desligado") + "."
-                                    color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
+                            Layout.fillWidth: true
+                            spacing: 22
+
+                            // Identidade do notebook + ilustração vetorial própria
+                            ColumnLayout {
+                                Layout.preferredWidth: 360
+                                Layout.alignment: Qt.AlignTop
+                                spacing: 6
+
+                                Canvas {
+                                    id: heroArt
+                                    Layout.preferredWidth: 330
+                                    Layout.preferredHeight: 188
+                                    Layout.alignment: Qt.AlignHCenter
+                                    onWidthChanged: requestPaint()
+                                    onHeightChanged: requestPaint()
+                                    onPaint: {
+                                        var ctx = getContext("2d");
+                                        var w = width, h = height;
+                                        ctx.clearRect(0, 0, w, h);
+
+                                        // base do notebook
+                                        ctx.beginPath();
+                                        ctx.moveTo(w * 0.22, h * 0.72);
+                                        ctx.lineTo(w * 0.78, h * 0.72);
+                                        ctx.lineTo(w * 0.87, h * 0.83);
+                                        ctx.lineTo(w * 0.13, h * 0.83);
+                                        ctx.closePath();
+                                        ctx.fillStyle = "#1A1A1A";
+                                        ctx.fill();
+                                        ctx.strokeStyle = "#5C5C5C";
+                                        ctx.lineWidth = 1.5;
+                                        ctx.stroke();
+
+                                        // tela
+                                        ctx.fillStyle = "#141414";
+                                        ctx.strokeStyle = "#6E6E6E";
+                                        ctx.lineWidth = 1.5;
+                                        ctx.beginPath();
+                                        ctx.rect(w * 0.21, h * 0.09, w * 0.58, h * 0.60);
+                                        ctx.fill();
+                                        ctx.stroke();
+                                        ctx.fillStyle = "#0B0B0B";
+                                        ctx.fillRect(w * 0.235, h * 0.12, w * 0.53, h * 0.54);
+
+                                        // painéis geométricos abstratos (arte própria, sem logos)
+                                        ctx.fillStyle = "rgba(255,176,0,0.16)";
+                                        ctx.beginPath();
+                                        ctx.moveTo(w * 0.34, h * 0.18);
+                                        ctx.lineTo(w * 0.46, h * 0.18);
+                                        ctx.lineTo(w * 0.36, h * 0.52);
+                                        ctx.lineTo(w * 0.24, h * 0.52);
+                                        ctx.closePath();
+                                        ctx.fill();
+                                        ctx.fillStyle = "rgba(255,255,255,0.07)";
+                                        ctx.beginPath();
+                                        ctx.moveTo(w * 0.50, h * 0.18);
+                                        ctx.lineTo(w * 0.64, h * 0.18);
+                                        ctx.lineTo(w * 0.58, h * 0.48);
+                                        ctx.lineTo(w * 0.44, h * 0.48);
+                                        ctx.closePath();
+                                        ctx.fill();
+                                        ctx.fillStyle = "rgba(255,255,255,0.035)";
+                                        ctx.beginPath();
+                                        ctx.moveTo(w * 0.67, h * 0.18);
+                                        ctx.lineTo(w * 0.76, h * 0.18);
+                                        ctx.lineTo(w * 0.76, h * 0.44);
+                                        ctx.lineTo(w * 0.63, h * 0.44);
+                                        ctx.closePath();
+                                        ctx.fill();
+
+                                        // três traços oblíquos âmbar na base da tela
+                                        ctx.strokeStyle = "#C9861A";
+                                        ctx.lineWidth = 2;
+                                        for (var k = 0; k < 3; k++) {
+                                            ctx.beginPath();
+                                            ctx.moveTo(w * (0.28 + k * 0.035), h * 0.59);
+                                            ctx.lineTo(w * (0.31 + k * 0.035), h * 0.53);
+                                            ctx.stroke();
+                                        }
+
+                                        // teclado simplificado
+                                        ctx.strokeStyle = "rgba(255,176,0,0.30)";
+                                        ctx.lineWidth = 1;
+                                        for (var r = 0; r < 3; r++) {
+                                            var yy = h * (0.745 + r * 0.022);
+                                            ctx.beginPath();
+                                            ctx.moveTo(w * 0.25, yy);
+                                            ctx.lineTo(w * 0.75, yy);
+                                            ctx.stroke();
+                                        }
+                                        for (var c = 0; c < 12; c++) {
+                                            var xx = w * (0.25 + c * 0.045);
+                                            ctx.beginPath();
+                                            ctx.moveTo(xx, h * 0.735);
+                                            ctx.lineTo(xx - w * 0.02, h * 0.795);
+                                            ctx.stroke();
+                                        }
+                                        ctx.strokeStyle = "rgba(255,255,255,0.12)";
+                                        ctx.lineWidth = 1.5;
+                                        ctx.beginPath();
+                                        ctx.moveTo(w * 0.56, h * 0.87);
+                                        ctx.lineTo(w * 0.72, h * 0.87);
+                                        ctx.stroke();
+                                    }
                                 }
-                                AppButton { text: "Ver bateria"; variant: "ghost"; onClicked: root.currentPage = 5 }
+
+                                Text {
+                                    text: "ASUS TUF GAMING F15"
+                                    color: root.cAmber
+                                    font.pixelSize: 10
+                                    font.weight: Font.DemiBold
+                                    font.letterSpacing: 1.4
+                                    Layout.alignment: Qt.AlignHCenter
+                                }
+                                Text {
+                                    text: root.deviceName()
+                                    color: root.cText
+                                    font.pixelSize: 21
+                                    font.weight: Font.Bold
+                                    horizontalAlignment: Text.AlignHCenter
+                                    wrapMode: Text.Wrap
+                                    Layout.fillWidth: true
+                                }
+                                Text {
+                                    text: root.cpuModelText() + "  •  RTX 4060 Laptop GPU"
+                                    color: root.cText2
+                                    font.pixelSize: 11
+                                    horizontalAlignment: Text.AlignHCenter
+                                    wrapMode: Text.Wrap
+                                    Layout.fillWidth: true
+                                }
+                                RowLayout {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    Layout.topMargin: 4
+                                    spacing: 10
+                                    Pill {
+                                        label: root.power.on_ac === true ? "NA TOMADA" : "NA BATERIA"
+                                        tone: root.cAmber
+                                    }
+                                    Text {
+                                        text: "Bateria: " + g(root.bat, "capacity", "—") + "%"
+                                        color: root.cText
+                                        font.pixelSize: 13
+                                        font.weight: Font.DemiBold
+                                    }
+                                }
+                                RowLayout {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    Layout.topMargin: 4
+                                    spacing: 8
+                                    AppButton { text: "GPU e MUX"; iconName: "gpu"; iconFallback: "video-display"; variant: "ghost"; onClicked: root.currentPage = 1 }
+                                    AppButton { text: "Desempenho"; iconName: "perf"; iconFallback: "speedometer"; variant: "ghost"; onClicked: root.currentPage = 2 }
+                                    AppButton { text: "Bateria"; iconName: "battery"; iconFallback: "battery-good"; variant: "ghost"; onClicked: root.currentPage = 5 }
+                                }
+                            }
+
+                            // Monitores 2×2 no estilo do dashboard original
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.alignment: Qt.AlignTop
+                                spacing: 10
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    SectionTitle { title: "Utilização do sistema" }
+                                    Item { Layout.fillWidth: true }
+                                    Text {
+                                        visible: root.lastRefresh.length > 0
+                                        text: "Atualizado " + root.lastRefresh
+                                        color: root.cMuted
+                                        font.pixelSize: 10
+                                    }
+                                }
+                                GridLayout {
+                                    Layout.fillWidth: true
+                                    columns: 2
+                                    columnSpacing: 14
+                                    rowSpacing: 14
+
+                                    MonitorGroup {
+                                        Layout.fillWidth: true
+                                        title: "CPU"
+                                        MetricRow {
+                                            Layout.fillWidth: true
+                                            label: "Temperatura"
+                                            value: root.tempValue("cpu")
+                                            fraction: root.tempFractionValue("cpu")
+                                        }
+                                        MetricRow { Layout.fillWidth: true; label: "Frequência"; value: root.cpuFreqText() }
+                                        MetricRow {
+                                            Layout.fillWidth: true
+                                            label: "Carga do sistema"
+                                            value: root.cpuLoadText()
+                                            fraction: root.cpuLoadFraction()
+                                        }
+                                        MetricRow { Layout.fillWidth: true; label: "Núcleos"; value: String(g(root.mon, "cpu_count", "—")) }
+                                    }
+                                    MonitorGroup {
+                                        Layout.fillWidth: true
+                                        title: "GPU"
+                                        MetricRow { Layout.fillWidth: true; label: "Estado"; value: root.gpuStateText() }
+                                        MetricRow { Layout.fillWidth: true; label: "Temperatura"; value: root.tempValue("gpu") }
+                                        MetricRow { Layout.fillWidth: true; label: "Placa"; value: "RTX 4060 • 8 GB" }
+                                        MetricRow { Layout.fillWidth: true; label: "Painel"; value: root.muxState === "dgpu" ? "RTX 4060" : "Intel" }
+                                    }
+                                    MonitorGroup {
+                                        Layout.fillWidth: true
+                                        title: "Ventoinhas"
+                                        MetricRow { Layout.fillWidth: true; label: "Ventoinha CPU"; value: root.fanText("cpu") }
+                                        MetricRow { Layout.fillWidth: true; label: "Ventoinha GPU"; value: root.fanText("gpu") }
+                                        MetricRow { Layout.fillWidth: true; label: "Perfil ativo"; value: root.profileLabel(root.profileNow) }
+                                    }
+                                    MonitorGroup {
+                                        Layout.fillWidth: true
+                                        title: "Memória"
+                                        MetricRow {
+                                            Layout.fillWidth: true
+                                            label: "RAM"
+                                            value: root.memUsedText()
+                                            fraction: root.memFraction()
+                                        }
+                                        MetricRow {
+                                            Layout.fillWidth: true
+                                            label: "Armazenamento"
+                                            value: root.storageText()
+                                            fraction: root.storageFraction()
+                                        }
+                                        MetricRow { Layout.fillWidth: true; label: "Uso de RAM"; value: root.memUsedPctText() }
+                                    }
+                                }
                             }
                         }
 
+                        // Faixa de modo de operação (perfis) como no rodapé do Home original
                         Card {
                             Layout.fillWidth: true
-                            title: "Temperatura"; subtitle: "Leituras atuais do processador e da placa de vídeo"; icon: "speedometer"
                             RowLayout {
-                                Layout.fillWidth: true; spacing: 28
-                                ColumnLayout {
-                                    Layout.fillWidth: true; spacing: 6
-                                    Text { text: "Processador (CPU)"; color: root.cText2; font.pixelSize: 12 }
-                                    Text { text: root.tempText("cpu"); color: root.tempFor("cpu") === null ? root.cMuted : root.cText; font.pixelSize: root.tempFor("cpu") === null ? 13 : 26; font.weight: Font.Bold; wrapMode: Text.Wrap; Layout.fillWidth: true }
-                                    Rectangle { visible: root.tempFor("cpu") !== null; Layout.fillWidth: true; height: 5; radius: 3; color: root.cSunken; Rectangle { width: parent.width * root.tempFractionValue("cpu"); height: parent.height; radius: 3; color: root.cCold } }
-                                }
-                                ColumnLayout {
-                                    Layout.fillWidth: true; spacing: 6
-                                    Text { text: "Placa de vídeo (GPU)"; color: root.cText2; font.pixelSize: 12 }
-                                    Text { text: root.tempText("gpu"); color: root.tempFor("gpu") === null ? root.cMuted : root.cText; font.pixelSize: root.tempFor("gpu") === null ? 13 : 26; font.weight: Font.Bold; wrapMode: Text.Wrap; Layout.fillWidth: true }
-                                    Rectangle { visible: root.tempFor("gpu") !== null; Layout.fillWidth: true; height: 5; radius: 3; color: root.cSunken; Rectangle { width: parent.width * root.tempFractionValue("gpu"); height: parent.height; radius: 3; color: root.cCold } }
+                                Layout.fillWidth: true
+                                spacing: 8
+                                SectionTitle { title: "Modo de operação" }
+                                Item { Layout.fillWidth: true }
+                                Text {
+                                    text: "Política automática: " + (root.policyAutoEnabled ? "ativada" : "desligada")
+                                    color: root.cMuted
+                                    font.pixelSize: 11
                                 }
                             }
-                            Text { text: "Atualizado automaticamente" + (root.lastRefresh.length > 0 ? " • último ajuste " + root.lastRefresh : ""); color: root.cMuted; font.pixelSize: 11 }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.topMargin: 4
+                                spacing: 10
+                                ProfileOption {
+                                    Layout.fillWidth: true
+                                    title: "Silencioso"
+                                    iconName: "silence"; iconOn: "silence_on"; iconFallback: "audio-volume-low"
+                                    active: root.profileNow === "quiet"
+                                    onClicked: root.runProfile("Quiet")
+                                }
+                                ProfileOption {
+                                    Layout.fillWidth: true
+                                    title: "Equilibrado"
+                                    iconName: "balanced"; iconOn: "balanced_on"; iconFallback: "speedometer"
+                                    active: root.profileNow === "balanced"
+                                    onClicked: root.runProfile("Balanced")
+                                }
+                                ProfileOption {
+                                    Layout.fillWidth: true
+                                    title: "Desempenho"
+                                    iconName: "perf"; iconOn: "perf_on"; iconFallback: "media-playback-start"
+                                    active: root.profileNow === "performance"
+                                    onClicked: root.runProfile("Performance")
+                                }
+                            }
                         }
                     }
                 }
@@ -702,30 +996,33 @@ Kirigami.ApplicationWindow {
                     id: page1; clip: true; contentWidth: availableWidth
                     C.ScrollBar.vertical.policy: C.ScrollBar.AsNeeded
                     ColumnLayout {
-                        width: page1.availableWidth - 56; x: 28; y: 22; spacing: 16
+                        width: page1.availableWidth - 56; x: 28; y: 20; spacing: 16
 
                         RowLayout {
-                            Layout.fillWidth: true; spacing: 12
+                            Layout.fillWidth: true
+                            spacing: 12
                             ColumnLayout {
-                                Layout.fillWidth: true; spacing: 2
+                                Layout.fillWidth: true
+                                spacing: 2
                                 Text { text: "Modo atual: " + root.modeDisplay(); color: root.cText; font.pixelSize: 20; font.weight: Font.DemiBold }
                                 Text { text: root.modeSummary(); color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
                             }
-                            Pill { label: "Painel: " + (root.muxState === "dgpu" ? "RTX 4060" : "Intel"); tone: root.muxState === "dgpu" ? root.cAccent2 : root.cCold }
+                            Pill { label: "PAINEL: " + (root.muxState === "dgpu" ? "RTX 4060" : "INTEL"); tone: root.cAmber }
                         }
 
                         RowLayout {
-                            Layout.fillWidth: true; spacing: 14
+                            Layout.fillWidth: true
+                            spacing: 14
                             ModeTile {
                                 Layout.fillWidth: true
                                 title: "Ultimate"
-                                subtitle: "Painel ligado direto na RTX 4060"
-                                icon: "video-display"
-                                accent: root.cAccent
+                                subtitle: "Tela ligada direto na RTX 4060"
+                                icon: "gpu_ultimate"; iconOn: "gpu_ultimate_on"; iconFallback: "video-display"
                                 diagramMode: "ultimate"
                                 active: root.muxState === "dgpu"
-                                bullets: ["Maior desempenho gráfico", "Compromisso: mais consumo de energia"]
+                                bullets: ["Maior desempenho em jogos e criação", "Mais consumo de energia — ideal na tomada"]
                                 buttonText: root.muxState === "dgpu" ? "Em uso" : "Ativar Ultimate"
+                                buttonVariant: "danger"
                                 buttonEnabled: !root.busy && root.muxState !== "dgpu" && !root.cwIntegrated
                                 disabledReason: root.cwIntegrated ? "Volte ao Standard e libere a RTX 4060 antes de ativar o Ultimate." : ""
                                 onClicked: root.activateUltimate()
@@ -733,12 +1030,11 @@ Kirigami.ApplicationWindow {
                             ModeTile {
                                 Layout.fillWidth: true
                                 title: "Standard"
-                                subtitle: "Painel na Intel; RTX 4060 sob demanda"
-                                icon: "computer"
-                                accent: root.cCold
+                                subtitle: "Tela na Intel; RTX 4060 sob demanda"
+                                icon: "gpu_standard"; iconOn: "gpu_standard_on"; iconFallback: "computer"
                                 diagramMode: "standard"
                                 active: root.muxState !== "dgpu" && !root.cwIntegrated && !root.dgpuEco
-                                bullets: ["Equilíbrio para o uso diário", "RTX disponível para jogos e aplicativos"]
+                                bullets: ["Equilíbrio para o uso diário", "A RTX pode ser usada por jogos e aplicativos"]
                                 buttonText: root.muxState === "dgpu" ? "Voltar ao Standard" : (root.cwIntegrated ? "Liberar RTX 4060" : "Em uso")
                                 buttonEnabled: !root.busy && (root.muxState === "dgpu" || root.cwIntegrated || root.dgpuEco)
                                 onClicked: root.activateStandard()
@@ -746,47 +1042,55 @@ Kirigami.ApplicationWindow {
                             ModeTile {
                                 Layout.fillWidth: true
                                 title: "Eco"
-                                subtitle: "RTX 4060 bloqueada para economizar bateria"
-                                icon: "battery-good"
-                                accent: root.cGreen
+                                subtitle: "RTX 4060 bloqueada para economizar"
+                                icon: "gpu_eco"; iconOn: "gpu_eco_on"; iconFallback: "battery-good"
                                 diagramMode: "eco"
                                 active: root.muxState !== "dgpu" && root.cwIntegrated
-                                bullets: ["Impede novos usos da RTX 4060", "Maior economia de bateria; máximo com Eco ao iniciar"]
+                                bullets: ["Menor consumo, temperatura e ruído", "Desempenho gráfico reduzido"]
                                 buttonText: root.muxState === "dgpu" ? "Indisponível no Ultimate" : (root.cwIntegrated ? "Em uso" : "Ativar Eco")
                                 buttonEnabled: !root.busy && root.muxState !== "dgpu" && !root.cwIntegrated
-                                disabledReason: root.muxState === "dgpu" ? "Volte ao Standard para escolher Eco." : (root.cwIntegrated ? "" : "")
+                                disabledReason: root.muxState === "dgpu" ? "Volte ao Standard para escolher Eco." : ""
                                 onClicked: root.activateEco()
                             }
                         }
 
                         RowLayout {
-                            Layout.fillWidth: true; spacing: 16
+                            Layout.fillWidth: true
+                            spacing: 16
                             Card {
                                 Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "O que acontece ao trocar o painel"; subtitle: "Troca ao vivo entre Intel e RTX 4060"; icon: "video-display"
+                                title: "O que acontece ao trocar o painel"
+                                subtitle: "Troca ao vivo entre Intel e RTX 4060"
                                 RowLayout {
-                                    Layout.fillWidth: true; spacing: 12
+                                    Layout.fillWidth: true
+                                    spacing: 12
                                     Rectangle {
-                                        Layout.fillWidth: true; Layout.preferredHeight: 86; radius: 8
-                                        color: root.muxState === "igpu" ? "#1D2826" : root.cSunken
-                                        border.color: root.muxState === "igpu" ? root.cGreen : root.cBorder; border.width: root.muxState === "igpu" ? 1.5 : 1
-                                        ColumnLayout {
-                                            anchors.centerIn: parent; spacing: 2
-                                            Kirigami.Icon { source: "computer"; implicitWidth: 22; implicitHeight: 22; color: root.muxState === "igpu" ? root.cGreen : "#A8ADB8"; Layout.alignment: Qt.AlignHCenter }
-                                            Text { text: "Intel UHD"; color: root.cText; font.pixelSize: 14; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter }
-                                            Text { text: root.muxState === "igpu" ? "Conectada" : "Em espera"; color: root.cText2; font.pixelSize: 10; Layout.alignment: Qt.AlignHCenter }
+                                        Layout.fillWidth: true; Layout.preferredHeight: 76; radius: 2
+                                        color: root.muxState === "igpu" ? root.cSelected : "#111111"
+                                        border.color: root.muxState === "igpu" ? root.cAmberBorder : root.cBorder
+                                        border.width: 1
+                                        RowLayout {
+                                            anchors.centerIn: parent; spacing: 8
+                                            AppIcon { name: "laptop"; fallback: "computer"; active: root.muxState === "igpu"; implicitWidth: 22; implicitHeight: 22; color: "#C8C8C8" }
+                                            ColumnLayout { spacing: 1
+                                                Text { text: "Intel UHD"; color: root.cText; font.pixelSize: 14; font.weight: Font.DemiBold }
+                                                Text { text: root.muxState === "igpu" ? "Conectada" : "Em espera"; color: root.cText2; font.pixelSize: 10 }
+                                            }
                                         }
                                     }
-                                    Text { text: "⇄"; color: root.cAccent2; font.pixelSize: 24 }
+                                    Text { text: "⇄"; color: root.cAmber; font.pixelSize: 22 }
                                     Rectangle {
-                                        Layout.fillWidth: true; Layout.preferredHeight: 86; radius: 8
-                                        color: root.muxState === "dgpu" ? "#2D1C1F" : root.cSunken
-                                        border.color: root.muxState === "dgpu" ? root.cAccent2 : root.cBorder; border.width: root.muxState === "dgpu" ? 1.5 : 1
-                                        ColumnLayout {
-                                            anchors.centerIn: parent; spacing: 2
-                                            Kirigami.Icon { source: "video-display"; implicitWidth: 22; implicitHeight: 22; color: root.muxState === "dgpu" ? root.cAccent2 : "#A8ADB8"; Layout.alignment: Qt.AlignHCenter }
-                                            Text { text: "RTX 4060"; color: root.cText; font.pixelSize: 14; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter }
-                                            Text { text: root.muxState === "dgpu" ? "Conectada" : "Em espera"; color: root.cText2; font.pixelSize: 10; Layout.alignment: Qt.AlignHCenter }
+                                        Layout.fillWidth: true; Layout.preferredHeight: 76; radius: 2
+                                        color: root.muxState === "dgpu" ? root.cSelected : "#111111"
+                                        border.color: root.muxState === "dgpu" ? root.cAmberBorder : root.cBorder
+                                        border.width: 1
+                                        RowLayout {
+                                            anchors.centerIn: parent; spacing: 8
+                                            AppIcon { name: "gpu"; fallback: "video-display"; active: root.muxState === "dgpu"; implicitWidth: 22; implicitHeight: 22; color: "#C8C8C8" }
+                                            ColumnLayout { spacing: 1
+                                                Text { text: "RTX 4060"; color: root.cText; font.pixelSize: 14; font.weight: Font.DemiBold }
+                                                Text { text: root.muxState === "dgpu" ? "Conectada" : "Em espera"; color: root.cText2; font.pixelSize: 10 }
+                                            }
                                         }
                                     }
                                 }
@@ -811,14 +1115,15 @@ Kirigami.ApplicationWindow {
                                 }
                                 Text {
                                     visible: root.cwIntegrated && root.muxState !== "dgpu"
-                                    text: "A RTX 4060 está no modo Eco; libere-a no card Standard antes de mover o painel para ela."
+                                    text: "A RTX 4060 está no modo Eco; libere-a no cartão Standard antes de mover o painel para ela."
                                     color: root.cMuted; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true
                                 }
                             }
                             Card {
                                 Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "Economia da RTX 4060"; subtitle: "Estado da placa e Eco ao iniciar"; icon: "battery-good"
-                                Text { text: root.gpuEconomyLabel(); color: root.dgpuEco || root.cwIntegrated ? root.cGreen : root.cText; font.pixelSize: 20; font.weight: Font.Bold }
+                                title: "Economia da RTX 4060"
+                                subtitle: "Estado da placa e Eco ao iniciar"
+                                Text { text: root.gpuEconomyLabel(); color: root.cText; font.pixelSize: 20; font.weight: Font.DemiBold }
                                 Text {
                                     text: root.ecoEnabled
                                           ? (root.ecoEffective ? "O Eco ao iniciar está ativo e a RTX 4060 entra em economia máxima desde a inicialização." : "O Eco ao iniciar está ativado; é necessário reiniciar para entrar em vigor.")
@@ -827,7 +1132,7 @@ Kirigami.ApplicationWindow {
                                 }
                                 RowLayout {
                                     Layout.fillWidth: true; spacing: 8
-                                    Pill { visible: root.ecoEnabled; label: root.ecoEffective ? "ECONOMIA MÁXIMA ATIVA" : "REQUER REINICIALIZAÇÃO"; tone: root.ecoEffective ? root.cGreen : root.cGold }
+                                    Pill { visible: root.ecoEnabled; label: root.ecoEffective ? "ECONOMIA MÁXIMA ATIVA" : "REQUER REINICIALIZAÇÃO"; tone: root.cAmber }
                                 }
                                 RowLayout {
                                     Layout.fillWidth: true; spacing: 8
@@ -849,23 +1154,25 @@ Kirigami.ApplicationWindow {
                     id: page2; clip: true; contentWidth: availableWidth
                     C.ScrollBar.vertical.policy: C.ScrollBar.AsNeeded
                     ColumnLayout {
-                        width: page2.availableWidth - 56; x: 28; y: 22; spacing: 16
+                        width: page2.availableWidth - 56; x: 28; y: 20; spacing: 16
 
                         RowLayout {
                             Layout.fillWidth: true
                             ColumnLayout {
-                                Layout.fillWidth: true; spacing: 2
+                                Layout.fillWidth: true
+                                spacing: 2
                                 Text { text: "Perfil ativo: " + root.profileLabel(root.profileNow); color: root.cText; font.pixelSize: 20; font.weight: Font.DemiBold }
                                 Text { text: root.profileExplanation(); color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
                             }
-                            Pill { label: root.power.on_ac === true ? "NA TOMADA" : "NA BATERIA"; tone: root.power.on_ac === true ? root.cGreen : root.cGold }
+                            Pill { label: root.power.on_ac === true ? "NA TOMADA" : "NA BATERIA"; tone: root.cAmber }
                         }
 
                         RowLayout {
                             Layout.fillWidth: true; spacing: 14
                             ModeTile {
-                                Layout.fillWidth: true; implicitHeight: 236
-                                title: "Silencioso"; subtitle: "Menos ruído e consumo"; icon: "audio-volume-low"; accent: root.cGreen
+                                Layout.fillWidth: true
+                                title: "Silencioso"; subtitle: "Menos ruído e consumo"
+                                icon: "silence"; iconOn: "silence_on"; iconFallback: "audio-volume-low"
                                 active: root.profileNow === "quiet"
                                 buttonVariant: "ghost"
                                 bullets: ["Ventoinhas mais suaves", "Ideal para bateria, leitura e escritório", "Compromisso: menos desempenho máximo"]
@@ -874,8 +1181,9 @@ Kirigami.ApplicationWindow {
                                 onClicked: root.runProfile("Quiet")
                             }
                             ModeTile {
-                                Layout.fillWidth: true; implicitHeight: 236
-                                title: "Equilibrado"; subtitle: "Recomendado para o dia a dia"; icon: "speedometer"; accent: root.cCold
+                                Layout.fillWidth: true
+                                title: "Equilibrado"; subtitle: "Recomendado para o dia a dia"
+                                icon: "balanced"; iconOn: "balanced_on"; iconFallback: "speedometer"
                                 active: root.profileNow === "balanced"
                                 badgeText: "RECOMENDADO"
                                 bullets: ["Equilíbrio entre ruído e desempenho", "Bom para navegar, trabalhar e estudar", "Compromisso: desempenho moderado"]
@@ -884,8 +1192,9 @@ Kirigami.ApplicationWindow {
                                 onClicked: root.runProfile("Balanced")
                             }
                             ModeTile {
-                                Layout.fillWidth: true; implicitHeight: 236
-                                title: "Desempenho"; subtitle: "Para jogos e criação"; icon: "media-playback-start"; accent: root.cAccent2
+                                Layout.fillWidth: true
+                                title: "Desempenho"; subtitle: "Para jogos e criação"
+                                icon: "perf"; iconOn: "perf_on"; iconFallback: "media-playback-start"
                                 active: root.profileNow === "performance"
                                 buttonVariant: "ghost"
                                 bullets: ["Ventoinhas mais fortes", "Mais desempenho em jogos e criação", "Compromisso: maior consumo de bateria"]
@@ -899,42 +1208,36 @@ Kirigami.ApplicationWindow {
                             Layout.fillWidth: true; spacing: 16
                             Card {
                                 Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "Temperatura"; subtitle: "Processador e placa de vídeo"; icon: "speedometer"
+                                title: "Temperatura"; subtitle: "Processador e placa de vídeo"
                                 RowLayout {
                                     Layout.fillWidth: true; spacing: 24
-                                    ColumnLayout {
-                                        Layout.fillWidth: true; spacing: 4
-                                        Text { text: "CPU"; color: root.cText2; font.pixelSize: 12 }
-                                        Text { text: root.tempText("cpu"); color: root.tempFor("cpu") === null ? root.cMuted : root.cText; font.pixelSize: root.tempFor("cpu") === null ? 13 : 30; font.weight: Font.Bold; wrapMode: Text.Wrap; Layout.fillWidth: true }
-                                        Rectangle { visible: root.tempFor("cpu") !== null; Layout.fillWidth: true; height: 5; radius: 3; color: root.cSunken; Rectangle { width: parent.width * root.tempFractionValue("cpu"); height: parent.height; radius: 3; color: root.cCold } }
+                                    MetricRow {
+                                        Layout.fillWidth: true
+                                        label: "CPU"
+                                        value: root.tempValue("cpu")
+                                        fraction: root.tempFractionValue("cpu")
                                     }
-                                    ColumnLayout {
-                                        Layout.fillWidth: true; spacing: 4
-                                        Text { text: "GPU"; color: root.cText2; font.pixelSize: 12 }
-                                        Text { text: root.tempText("gpu"); color: root.tempFor("gpu") === null ? root.cMuted : root.cText; font.pixelSize: root.tempFor("gpu") === null ? 13 : 30; font.weight: Font.Bold; wrapMode: Text.Wrap; Layout.fillWidth: true }
-                                        Rectangle { visible: root.tempFor("gpu") !== null; Layout.fillWidth: true; height: 5; radius: 3; color: root.cSunken; Rectangle { width: parent.width * root.tempFractionValue("gpu"); height: parent.height; radius: 3; color: root.cCold } }
+                                    MetricRow {
+                                        Layout.fillWidth: true
+                                        label: "GPU"
+                                        value: root.tempValue("gpu")
+                                        fraction: root.tempFractionValue("gpu")
                                     }
                                 }
                                 Text { text: "Leituras atualizadas automaticamente" + (root.lastRefresh.length > 0 ? " • " + root.lastRefresh : ""); color: root.cMuted; font.pixelSize: 11 }
                             }
                             Card {
                                 Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "Ventoinhas"; subtitle: "Rotação atual quando disponível"; icon: "system-run"
-                                Repeater {
-                                    model: root.allFans()
-                                    delegate: RowLayout {
-                                        Layout.fillWidth: true
-                                        Text { text: modelData.label; color: root.cText2; font.pixelSize: 12; Layout.fillWidth: true }
-                                        Text { text: modelData.value; color: root.cText; font.pixelSize: 15; font.weight: Font.DemiBold }
-                                    }
-                                }
-                                Text { visible: root.allFans().length === 0; text: "Leituras de ventoinha indisponíveis neste momento."; color: root.cMuted; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                                title: "Ventoinhas"; subtitle: "Rotação atual quando disponível"
+                                MetricRow { Layout.fillWidth: true; label: "Ventoinha CPU"; value: root.fanText("cpu") }
+                                MetricRow { Layout.fillWidth: true; label: "Ventoinha GPU"; value: root.fanText("gpu") }
+                                Text { visible: root.fanRpm("cpu") === null && root.fanRpm("gpu") === null; text: "Leituras de ventoinha indisponíveis neste momento."; color: root.cMuted; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
                             }
                         }
 
                         Card {
                             Layout.fillWidth: true
-                            title: "Automação da energia"; subtitle: "Perfil conforme a fonte de energia"; icon: "system-run"
+                            title: "Automação da energia"; subtitle: "Perfil conforme a fonte de energia"
                             RowLayout {
                                 Layout.fillWidth: true; spacing: 12
                                 ColumnLayout {
@@ -948,7 +1251,7 @@ Kirigami.ApplicationWindow {
                                         color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
                                     }
                                 }
-                                Pill { label: root.policyAutoEnabled ? "AUTOMÁTICO ATIVADO" : "AUTOMÁTICO DESLIGADO"; tone: root.policyAutoEnabled ? root.cGreen : root.cMuted }
+                                Pill { label: root.policyAutoEnabled ? "AUTOMÁTICO ATIVADO" : "AUTOMÁTICO DESLIGADO"; tone: root.policyAutoEnabled ? root.cAmber : root.cMuted }
                             }
                             RowLayout {
                                 Layout.fillWidth: true; spacing: 8
@@ -965,10 +1268,11 @@ Kirigami.ApplicationWindow {
                     id: page3; clip: true; contentWidth: availableWidth
                     C.ScrollBar.vertical.policy: C.ScrollBar.AsNeeded
                     ColumnLayout {
-                        width: page3.availableWidth - 56; x: 28; y: 22; spacing: 16
+                        width: page3.availableWidth - 56; x: 28; y: 20; spacing: 16
                         Card {
                             Layout.fillWidth: true
-                            title: "GameVisual"; subtitle: "Escolha uma aparência para a tela"; icon: "preferences-desktop-display"
+                            title: "GameVisual"; subtitle: "Perfis de cor próprios do TUF Control (LUTs reais)"
+                            icon: "gamevisual"; iconFallback: "preferences-desktop-display"
                             RowLayout {
                                 Layout.fillWidth: true; spacing: 10
                                 Text { text: "Aparência atual: " + root.modeLabel(root.gvMode); color: root.cText; font.pixelSize: 19; font.weight: Font.DemiBold; Layout.fillWidth: true }
@@ -984,22 +1288,22 @@ Kirigami.ApplicationWindow {
                             model: ["Jogos", "Filmes e cor", "Proteção ocular"]
                             delegate: ColumnLayout {
                                 Layout.fillWidth: true; spacing: 10
-                                Text { text: modelData; color: root.cText; font.pixelSize: 17; font.weight: Font.DemiBold }
+                                SectionTitle { title: modelData }
                                 GridLayout {
                                     Layout.fillWidth: true; columns: 3; columnSpacing: 14; rowSpacing: 14
                                     Repeater {
                                         model: root.groupModes(modelData)
                                         delegate: Rectangle {
-                                            Layout.fillWidth: true; implicitHeight: 228; radius: 8
-                                            color: root.gvMode === modelData.id ? "#272A31" : root.cPanel
-                                            border.color: root.gvMode === modelData.id ? root.cAccent : root.cBorder
-                                            border.width: root.gvMode === modelData.id ? 1.5 : 1
+                                            Layout.fillWidth: true; implicitHeight: 232; radius: 2
+                                            color: root.gvMode === modelData.id ? root.cSelected : root.cPanel
+                                            border.color: root.gvMode === modelData.id ? root.cAmberBorder : root.cBorder
+                                            border.width: 1
                                             ColumnLayout {
-                                                anchors.fill: parent; anchors.margins: 16; spacing: 8
+                                                anchors.fill: parent; anchors.margins: 15; spacing: 8
                                                 RowLayout {
                                                     Layout.fillWidth: true
                                                     Text { text: modelData.label; color: root.cText; font.pixelSize: 16; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
-                                                    Pill { visible: root.gvMode === modelData.id; label: "EM USO"; tone: root.cAccent }
+                                                    Pill { visible: root.gvMode === modelData.id; label: "EM USO"; tone: root.cAmber }
                                                 }
                                                 ColorPreview { id: preview; Layout.fillWidth: true; Layout.preferredHeight: 82; profileData: null }
                                                 Text { text: root.modeBlurb(modelData.id); color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true; Layout.fillHeight: true; lineHeight: 1.2 }
@@ -1028,17 +1332,18 @@ Kirigami.ApplicationWindow {
                     id: page4; clip: true; contentWidth: availableWidth
                     C.ScrollBar.vertical.policy: C.ScrollBar.AsNeeded
                     ColumnLayout {
-                        width: page4.availableWidth - 56; x: 28; y: 22; spacing: 16
+                        width: page4.availableWidth - 56; x: 28; y: 20; spacing: 16
 
                         Card {
                             Layout.fillWidth: true
-                            title: "Efeitos de áudio (Easy Effects)"; subtitle: "Som dos alto-falantes e do microfone"; icon: "audio-volume-high"
+                            title: "Efeitos de áudio (Easy Effects)"; subtitle: "Som dos alto-falantes e do microfone"
+                            icon: "speaker"; iconFallback: "audio-volume-high"
                             RowLayout {
                                 Layout.fillWidth: true; spacing: 12
                                 Text {
                                     text: !root.audioRunning ? "O serviço de efeitos de áudio não está disponível" :
                                           (root.effectsEnabled ? "Efeitos ativos" : "Efeitos desativados temporariamente")
-                                    color: !root.audioRunning ? root.cGold : (root.effectsEnabled ? root.cGreen : root.cGold)
+                                    color: (!root.audioRunning || !root.effectsEnabled) ? root.cAmber : root.cText
                                     font.pixelSize: 19; font.weight: Font.DemiBold; Layout.fillWidth: true; wrapMode: Text.Wrap
                                 }
                                 AppButton {
@@ -1047,7 +1352,7 @@ Kirigami.ApplicationWindow {
                                     enabled: !root.busy && root.audioRunning
                                     onClicked: root.toggleBypass()
                                 }
-                                AppButton { text: "Atualizar"; variant: "quiet"; enabled: !root.busy; onClicked: root.refreshAudio() }
+                                AppButton { text: "Atualizar"; iconName: "refresh"; iconFallback: "view-refresh"; variant: "ghost"; enabled: !root.busy; onClicked: root.refreshAudio() }
                             }
                             Text {
                                 visible: root.audioRunning
@@ -1060,48 +1365,61 @@ Kirigami.ApplicationWindow {
                                 text: "Abra o Easy Effects ou reinstale-o para usar os efeitos de áudio. Os controles ficam indisponíveis enquanto o serviço está parado."
                                 color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
                             }
+                            Text {
+                                visible: root.audioRunning && !root.effectsEnabled
+                                text: "Os efeitos estão desativados temporariamente. Reative-os para escolher um preset de som."
+                                color: root.cAmber; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true
+                            }
                         }
 
                         RowLayout {
                             Layout.fillWidth: true; spacing: 16
                             Card {
                                 Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "Alto-falantes"; subtitle: "Escolha o som para músicas, filmes e jogos"; accent: root.cAccent
-                                Flow {
-                                    Layout.fillWidth: true; spacing: 8
+                                title: "Alto-falantes"; subtitle: "Escolha o som para músicas, filmes e jogos"
+                                icon: "speaker"; iconFallback: "audio-volume-high"
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 6
                                     Repeater {
                                         model: g(root.activeAudio(), "output_presets", [])
-                                        delegate: AppButton {
-                                            text: root.friendlyPreset(modelData)
-                                            variant: root.activeOut() === modelData ? "primary" : "ghost"
-                                            enabled: !root.busy && root.audioRunning
-                                            onClicked: root.loadAudioPreset(modelData)
+                                        delegate: PresetRow {
+                                            Layout.fillWidth: true
+                                            title: root.friendlyPreset(modelData)
+                                            blurb: root.presetBlurb(modelData)
+                                            selected: root.activeOut() === modelData
+                                            available: !root.busy && root.audioRunning && root.effectsEnabled
+                                            onActivated: root.loadAudioPreset(modelData)
                                         }
                                     }
                                 }
                                 Text {
-                                    text: root.activeOut() ? "Preset selecionado: " + root.friendlyPreset(root.activeOut()) + "." : "Nenhum preset de saída selecionado."
-                                    color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
+                                    visible: !root.activeOut()
+                                    text: "Nenhum preset de saída selecionado."
+                                    color: root.cMuted; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true
                                 }
                             }
                             Card {
                                 Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "Microfone"; subtitle: "Redução de ruído para chamadas e gravações"; accent: root.cCold
-                                Flow {
-                                    Layout.fillWidth: true; spacing: 8
+                                title: "Microfone"; subtitle: "Redução de ruído para chamadas e gravações"
+                                icon: "mic"; iconFallback: "audio-input-microphone"
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 6
                                     Repeater {
                                         model: g(root.activeAudio(), "input_presets", [])
-                                        delegate: AppButton {
-                                            text: root.friendlyPreset(modelData)
-                                            variant: root.activeIn() === modelData ? "primary" : "ghost"
-                                            enabled: !root.busy && root.audioRunning
-                                            onClicked: root.loadAudioPreset(modelData)
+                                        delegate: PresetRow {
+                                            Layout.fillWidth: true
+                                            title: root.friendlyPreset(modelData)
+                                            blurb: root.presetBlurb(modelData)
+                                            selected: root.activeIn() === modelData
+                                            available: !root.busy && root.audioRunning && root.effectsEnabled
+                                            onActivated: root.loadAudioPreset(modelData)
                                         }
                                     }
                                 }
                                 Text {
-                                    text: root.activeIn() ? "Preset selecionado: " + root.friendlyPreset(root.activeIn()) + "." : "Nenhum preset de microfone selecionado."
-                                    color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
+                                    visible: !root.activeIn()
+                                    text: "Nenhum preset de microfone selecionado."
+                                    color: root.cMuted; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true
                                 }
                             }
                         }
@@ -1113,19 +1431,20 @@ Kirigami.ApplicationWindow {
                     id: page5; clip: true; contentWidth: availableWidth
                     C.ScrollBar.vertical.policy: C.ScrollBar.AsNeeded
                     ColumnLayout {
-                        width: page5.availableWidth - 56; x: 28; y: 22; spacing: 16
+                        width: page5.availableWidth - 56; x: 28; y: 20; spacing: 16
 
                         RowLayout {
                             Layout.fillWidth: true; spacing: 16
                             Card {
                                 Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "Bateria"; subtitle: "Carga e fonte de energia"; icon: "battery-good"; accent: root.cGreen
+                                title: "Bateria"; subtitle: "Carga e fonte de energia"
+                                icon: "battery"; iconFallback: "battery-good"
                                 RowLayout {
-                                    Layout.fillWidth: true
+                                    Layout.fillWidth: true; spacing: 14
                                     Text { text: g(root.bat, "capacity", "—") + "%"; color: root.cText; font.pixelSize: 46; font.weight: Font.Black }
                                     ColumnLayout {
-                                        Layout.fillWidth: true
-                                        Pill { label: root.power.on_ac === true ? "CONECTADO À TOMADA" : "NA BATERIA"; tone: root.power.on_ac === true ? root.cGreen : root.cGold }
+                                        Layout.fillWidth: true; spacing: 5
+                                        Pill { label: root.power.on_ac === true ? "CONECTADO À TOMADA" : "NA BATERIA"; tone: root.cAmber }
                                         Text {
                                             text: root.power.on_ac === true ? "O notebook está usando energia da tomada." :
                                                   (String(g(root.bat, "status", "")) === "Discharging" ? "O notebook está usando a bateria." : g(root.bat, "status", "Usando a bateria") + ".")
@@ -1136,14 +1455,16 @@ Kirigami.ApplicationWindow {
                             }
                             Card {
                                 Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "Economia da RTX 4060"; subtitle: "Consumo da placa de vídeo"; icon: "video-display"
-                                Text { text: root.gpuEconomyLabel(); color: root.dgpuEco ? root.cGreen : root.cText; font.pixelSize: 21; font.weight: Font.Bold }
+                                title: "Economia da RTX 4060"; subtitle: "Consumo da placa de vídeo"
+                                icon: "gpu"; iconFallback: "video-display"
+                                Text { text: root.gpuEconomyLabel(); color: root.cText; font.pixelSize: 20; font.weight: Font.DemiBold }
                                 Text {
                                     text: root.dgpuEco ? "A RTX 4060 está em economia máxima neste momento." :
-                                          "A RTX 4060 ainda pode estar consumindo energia. Para economizar ao máximo, ative o Eco ao iniciar e reinicie."
+                                          (root.cwIntegrated ? "A RTX 4060 está bloqueada para novos usos e economiza energia." :
+                                          "A RTX 4060 ainda pode estar consumindo energia. Para economizar ao máximo, ative o Eco ao iniciar e reinicie.")
                                     color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
                                 }
-                                Pill { label: root.cwIntegrated ? "MODO ECONÔMICO ATIVO" : "RTX DISPONÍVEL"; tone: root.cwIntegrated ? root.cGreen : root.cMuted }
+                                Pill { label: root.cwIntegrated ? "MODO ECONÔMICO ATIVO" : "RTX DISPONÍVEL"; tone: root.cwIntegrated ? root.cAmber : root.cMuted }
                             }
                         }
 
@@ -1151,7 +1472,7 @@ Kirigami.ApplicationWindow {
                             Layout.fillWidth: true; spacing: 16
                             Card {
                                 Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "Política de energia"; subtitle: "Escolha manual ou automática"; icon: "system-run"; accent: root.cAccent
+                                title: "Política de energia"; subtitle: "Escolha manual ou automática"
                                 Text {
                                     text: "Na bateria: perfil Silencioso e RTX 4060 bloqueada.\nNa tomada: perfil Desempenho e RTX 4060 liberada."
                                     color: root.cText2; font.pixelSize: 13; wrapMode: Text.Wrap; Layout.fillWidth: true; lineHeight: 1.35
@@ -1159,7 +1480,7 @@ Kirigami.ApplicationWindow {
                                 RowLayout {
                                     Layout.fillWidth: true; spacing: 8
                                     AppButton { text: "Aplicar agora"; variant: "primary"; enabled: !root.busy; onClicked: root.runHelper("Aplicar modo otimizado", ["policy", "--execute"]) }
-                                    Pill { label: root.policyAutoEnabled ? "AUTOMÁTICO ATIVADO" : "AUTOMÁTICO DESLIGADO"; tone: root.policyAutoEnabled ? root.cGreen : root.cMuted }
+                                    Pill { label: root.policyAutoEnabled ? "AUTOMÁTICO ATIVADO" : "AUTOMÁTICO DESLIGADO"; tone: root.policyAutoEnabled ? root.cAmber : root.cMuted }
                                 }
                                 RowLayout {
                                     Layout.fillWidth: true; spacing: 8
@@ -1173,39 +1494,24 @@ Kirigami.ApplicationWindow {
                             }
                             Card {
                                 Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "Eco ao iniciar"; subtitle: "Economia máxima desde a inicialização"; icon: "battery-good"; accent: root.cGreen
+                                title: "Eco ao iniciar"; subtitle: "Economia máxima desde a inicialização"
+                                icon: "power_saving"; iconFallback: "battery-good"
                                 RowLayout {
-                                    Layout.fillWidth: true; spacing: 10
-                                    Pill { label: root.ecoEnabled ? "ATIVADO" : "DESLIGADO"; tone: root.ecoEnabled ? root.cGreen : root.cMuted }
-                                    Pill { visible: root.ecoEnabled && !root.ecoEffective; label: "REQUER REINICIALIZAÇÃO"; tone: root.cGold }
-                                    Pill { visible: root.ecoEffective; label: "ATIVO AGORA"; tone: root.cGreen }
+                                    Layout.fillWidth: true; spacing: 8
+                                    Pill { label: root.ecoEnabled ? "ATIVADO" : "DESLIGADO"; tone: root.ecoEnabled ? root.cAmber : root.cMuted }
+                                    Pill { visible: root.ecoEnabled && !root.ecoEffective; label: "REQUER REINICIALIZAÇÃO"; tone: root.cAmber }
+                                    Pill { visible: root.ecoEffective; label: "ATIVO AGORA"; tone: root.cAmber }
                                 }
                                 Text {
                                     text: "Com o Eco ao iniciar, o notebook começa com a RTX 4060 bloqueada e em economia máxima, ideal para usar na bateria. É necessário reiniciar para aplicar e a configuração atual será preservada para poder ser desfeita."
                                     color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
                                 }
-                                RowLayout {
-                                    Layout.fillWidth: true; spacing: 8
-                                    AppButton {
-                                        text: root.ecoEnabled ? "Desativar Eco ao iniciar" : "Ativar Eco ao iniciar"
-                                        variant: root.ecoEnabled ? "ghost" : "primary"
-                                        enabled: !root.busy
-                                        onClicked: root.openEcoConfirm(!root.ecoEnabled)
-                                    }
+                                AppButton {
+                                    text: root.ecoEnabled ? "Desativar Eco ao iniciar" : "Ativar Eco ao iniciar"
+                                    variant: root.ecoEnabled ? "ghost" : "primary"
+                                    enabled: !root.busy
+                                    onClicked: root.openEcoConfirm(!root.ecoEnabled)
                                 }
-                            }
-                        }
-
-                        Card {
-                            Layout.fillWidth: true
-                            title: "Tela e brilho"; subtitle: "O controle de brilho fica em uma tela secundária"; icon: "brightness-high"
-                            RowLayout {
-                                Layout.fillWidth: true; spacing: 10
-                                Text {
-                                    text: "Ajuste o brilho da tela e acesse os perfis de cor no hub de exibição, separado das configurações de bateria."
-                                    color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
-                                }
-                                AppButton { text: "Abrir Tela e brilho"; variant: "ghost"; enabled: !root.busy; onClicked: root.currentPage = 8 }
                             }
                         }
                     }
@@ -1216,23 +1522,26 @@ Kirigami.ApplicationWindow {
                     id: page6; clip: true; contentWidth: availableWidth
                     C.ScrollBar.vertical.policy: C.ScrollBar.AsNeeded
                     ColumnLayout {
-                        width: page6.availableWidth - 56; x: 28; y: 22; spacing: 16
+                        width: page6.availableWidth - 56; x: 28; y: 20; spacing: 16
 
                         RowLayout {
                             Layout.fillWidth: true; spacing: 16
                             Card {
                                 Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "Sobre este notebook"; subtitle: "Informações básicas do dispositivo"; icon: "computer"
+                                title: "Sobre este notebook"; subtitle: "Informações básicas do dispositivo"
+                                icon: "laptop"; iconFallback: "computer"
                                 MetricRow { Layout.fillWidth: true; label: "Modelo"; value: root.deviceName() }
                                 MetricRow { Layout.fillWidth: true; label: "BIOS"; value: g(root.systemInfo, "bios", "—") }
                                 MetricRow { Layout.fillWidth: true; label: "Sistema"; value: "CachyOS / Linux" }
                                 MetricRow { Layout.fillWidth: true; label: "Driver de vídeo"; value: root.driverCompatible ? "Compatível" : "Verificar" }
-                                AppButton { text: "Copiar informações básicas"; variant: "quiet"; enabled: !root.busy; onClicked: root.copyDeviceInfo() }
+                                AppButton { text: "Copiar informações básicas"; variant: "ghost"; enabled: !root.busy; onClicked: root.copyDeviceInfo() }
                             }
                             Card {
                                 Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "Suspensão e retorno"; subtitle: "Configuração para suspender e acordar"; icon: "system-run"; accent: root.wake.ok === true ? root.cGreen : root.cGold
-                                Text { text: root.wakeSummary(); color: root.wake.ok === true ? root.cGreen : root.cGold; font.pixelSize: 20; font.weight: Font.Bold }
+                                title: "Suspensão e retorno"; subtitle: "Configuração para suspender e acordar"
+                                icon: "refresh"; iconFallback: "system-run"
+                                highlight: root.wake.ok !== true
+                                Text { text: root.wakeSummary(); color: root.wake.ok === true ? root.cText : root.cAmber; font.pixelSize: 20; font.weight: Font.DemiBold }
                                 Text {
                                     text: root.wake.ok === true ? "As configurações de suspensão e retorno estão corretas para o uso diário." : "Há configurações de suspensão ou retorno que precisam ser revisadas. Use a verificação para saber o que ajustar."
                                     color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
@@ -1247,7 +1556,8 @@ Kirigami.ApplicationWindow {
 
                         Card {
                             Layout.fillWidth: true
-                            title: "Manutenção e suporte"; subtitle: "Verificação completa e ferramentas de diagnóstico"; icon: "system-run"
+                            title: "Manutenção e suporte"; subtitle: "Verificação completa e ferramentas de diagnóstico"
+                            icon: "settings"; iconFallback: "system-run"
                             Text {
                                 text: "A verificação completa confere driver, permissões, sensores, áudio e configurações do sistema. Leva alguns segundos e pode pedir sua senha de administrador."
                                 color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
@@ -1263,7 +1573,8 @@ Kirigami.ApplicationWindow {
                         Card {
                             visible: root.showAdvanced
                             Layout.fillWidth: true
-                            title: "Avançado"; subtitle: "Informações técnicas apenas para suporte"; accent: root.cMuted
+                            title: "Avançado"; subtitle: "Informações técnicas apenas para suporte"
+                            icon: "info"; iconFallback: "dialog-information"
                             Text {
                                 text: "Use apenas se precisar de suporte técnico. Estas informações não são necessárias para o uso normal."
                                 color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
@@ -1281,7 +1592,7 @@ Kirigami.ApplicationWindow {
                                 visible: root.advancedResult.length > 0
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: Math.min(220, 28 + advText.implicitHeight)
-                                color: root.cSunken; radius: 6; border.color: root.cBorder; border.width: 1
+                                color: root.cSunken; radius: 2; border.color: root.cBorder; border.width: 1
                                 C.ScrollView {
                                     anchors.fill: parent; anchors.margins: 8; clip: true
                                     Text {
@@ -1302,18 +1613,19 @@ Kirigami.ApplicationWindow {
                     id: page7; clip: true; contentWidth: availableWidth
                     C.ScrollBar.vertical.policy: C.ScrollBar.AsNeeded
                     ColumnLayout {
-                        width: page7.availableWidth - 56; x: 28; y: 22; spacing: 16
+                        width: page7.availableWidth - 56; x: 28; y: 20; spacing: 16
                         Card {
                             Layout.fillWidth: true
-                            title: "Atualizações"; subtitle: "Pacotes do sistema e aplicativos"; icon: "system-software-update"
+                            title: "Atualizações"; subtitle: "Pacotes do sistema e aplicativos"
+                            icon: "update"; iconFallback: "system-software-update"
                             RowLayout {
                                 Layout.fillWidth: true
-                                Text { text: "Verifique atualizações disponíveis com segurança."; color: root.cText; font.pixelSize: 16; font.weight: Font.DemiBold; Layout.fillWidth: true }
-                                AppButton { text: "Verificar agora"; variant: "primary"; glyph: "↻"; enabled: !root.busy; onClicked: root.runCheckUpdates() }
+                                Text { text: "Verifique atualizações disponíveis com segurança."; color: root.cText; font.pixelSize: 16; font.weight: Font.DemiBold; Layout.fillWidth: true; wrapMode: Text.Wrap }
+                                AppButton { text: "Verificar agora"; iconName: "refresh"; iconFallback: "view-refresh"; variant: "primary"; enabled: !root.busy; onClicked: root.runCheckUpdates() }
                             }
                             Text {
                                 text: "Atualizações de BIOS e EC (firmware) não são instaladas por este painel. Siga o procedimento oficial da ASUS (MyASUS ou EZ Flash em um ambiente Windows compatível), sempre com o carregador conectado."
-                                color: root.cGold; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true; lineHeight: 1.3
+                                color: root.cAmber; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true; lineHeight: 1.3
                             }
                             Text {
                                 text: "A instalação das atualizações do sistema é feita pelo gerenciador de atualizações do seu Linux (ou pelo terminal) e pode pedir sua senha de administrador e, em alguns casos, exigir reinicialização."
@@ -1324,7 +1636,7 @@ Kirigami.ApplicationWindow {
                             Layout.fillWidth: true; spacing: 16
                             Card {
                                 Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "Sistema Linux"; subtitle: "Pacotes oficiais e AUR"; accent: root.cGreen
+                                title: "Sistema Linux"; subtitle: "Pacotes oficiais e AUR"
                                 Text {
                                     text: root.updates.pacman ? (root.updates.pacman.available ? root.updateLabel(root.updates.pacman.count) : "Não foi possível verificar atualizações agora. Tente novamente.") : "Ainda não verificado"
                                     color: root.cText; font.pixelSize: 18; font.weight: Font.DemiBold; wrapMode: Text.Wrap; Layout.fillWidth: true
@@ -1340,7 +1652,7 @@ Kirigami.ApplicationWindow {
                             }
                             Card {
                                 Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "Aplicativos Flatpak"; subtitle: "Programas instalados pelo Flatpak"; accent: root.cCold
+                                title: "Aplicativos Flatpak"; subtitle: "Programas instalados pelo Flatpak"
                                 Text {
                                     text: root.updates.flatpak ? (root.updates.flatpak.available ? root.updateLabel(root.updates.flatpak.count) : "Não foi possível verificar agora. Tente novamente.") : "Ainda não verificado"
                                     color: root.cText; font.pixelSize: 18; font.weight: Font.DemiBold; wrapMode: Text.Wrap; Layout.fillWidth: true
@@ -1353,17 +1665,17 @@ Kirigami.ApplicationWindow {
                         }
                         Card {
                             Layout.fillWidth: true
-                            title: "Detalhes da verificação"; subtitle: "Lista de pacotes encontrados"; icon: "system-software-update"
+                            title: "Detalhes da verificação"; subtitle: "Lista de pacotes encontrados"
                             AppButton { text: root.showUpdateDetails ? "Ocultar detalhes" : "Ver detalhes"; variant: "quiet"; onClicked: root.showUpdateDetails = !root.showUpdateDetails }
                             Text {
                                 visible: root.showUpdateDetails && root.updates.pacman && root.updates.pacman.lines
                                 text: root.updates.pacman && root.updates.pacman.lines ? (root.updates.pacman.lines.slice(0, 40).join("\n") || "Nenhuma atualização pendente.") : ""
-                                color: root.cText2; font.family: "monospace"; font.pixelSize: 10; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true
+                                color: root.cText2; font.pixelSize: 11; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true; lineHeight: 1.3
                             }
                             Text {
                                 visible: root.showUpdateDetails && root.updates.flatpak && root.updates.flatpak.apps
                                 text: root.updates.flatpak && root.updates.flatpak.apps ? (root.updates.flatpak.apps.join("\n") || "Nenhum aplicativo Flatpak pendente.") : ""
-                                color: root.cText2; font.family: "monospace"; font.pixelSize: 10; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true
+                                color: root.cText2; font.pixelSize: 11; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true; lineHeight: 1.3
                             }
                         }
                     }
@@ -1374,11 +1686,12 @@ Kirigami.ApplicationWindow {
                     id: page8; clip: true; contentWidth: availableWidth
                     C.ScrollBar.vertical.policy: C.ScrollBar.AsNeeded
                     ColumnLayout {
-                        width: page8.availableWidth - 56; x: 28; y: 22; spacing: 16
+                        width: page8.availableWidth - 56; x: 28; y: 20; spacing: 16
 
                         Card {
                             Layout.fillWidth: true
-                            title: "Brilho da tela"; subtitle: "Ajuste de exibição independente do GameVisual"; icon: "brightness-high"
+                            title: "Brilho da tela"; subtitle: "Ajuste de exibição independente do GameVisual"
+                            icon: "brightness"; iconFallback: "brightness-high"
                             RowLayout {
                                 Layout.fillWidth: true; spacing: 14
                                 AppButton { text: "−"; variant: "ghost"; visible: root.bCurrent() !== null; enabled: !root.busy; onClicked: root.brightnessStep(-10) }
@@ -1398,20 +1711,20 @@ Kirigami.ApplicationWindow {
                                         }
                                         Rectangle {
                                             anchors.verticalCenter: parent.verticalCenter
-                                            width: parent.width; height: 6; radius: 3
-                                            color: "#181A20"; border.color: "#30343D"; border.width: 1
+                                            width: parent.width; height: 5
+                                            color: "#0A0A0A"; border.color: "#2A2A2A"; border.width: 1
                                         }
                                         Rectangle {
                                             anchors.verticalCenter: parent.verticalCenter
-                                            width: parent.width * brightnessSlider.ratio; height: 6; radius: 3
-                                            color: brightnessSlider.enabled ? "#36B9D6" : "#3A4149"
+                                            width: parent.width * brightnessSlider.ratio; height: 5
+                                            color: brightnessSlider.enabled ? root.cAmber : "#4A463E"
                                         }
                                         Rectangle {
                                             x: Math.max(0, Math.min(brightnessSlider.width - width, brightnessSlider.width * brightnessSlider.ratio - width / 2))
                                             anchors.verticalCenter: parent.verticalCenter
-                                            width: 18; height: 18; radius: 9
-                                            color: brightnessSlider.enabled ? "#FFFFFF" : "#6B7079"
-                                            border.color: brightnessSlider.activeFocus ? "#FFFFFF" : "#36B9D6"
+                                            width: 16; height: 16; radius: 2
+                                            color: brightnessSlider.enabled ? "#F2F2F2" : "#6A6A6A"
+                                            border.color: brightnessSlider.activeFocus ? root.cFocus : root.cAmber
                                             border.width: brightnessSlider.activeFocus ? 3 : 2
                                         }
                                         MouseArea {
@@ -1433,7 +1746,7 @@ Kirigami.ApplicationWindow {
                                     Text {
                                         visible: root.bCurrent() === null
                                         text: "O sistema não disponibilizou o controle de brilho interno."
-                                        color: root.cGold; font.pixelSize: 12; wrapMode: Text.Wrap
+                                        color: root.cAmber; font.pixelSize: 12; wrapMode: Text.Wrap
                                     }
                                 }
                                 AppButton { text: "+"; variant: "ghost"; visible: root.bCurrent() !== null; enabled: !root.busy; onClicked: root.brightnessStep(10) }
@@ -1450,7 +1763,8 @@ Kirigami.ApplicationWindow {
 
                         Card {
                             Layout.fillWidth: true
-                            title: "Perfis de cor"; subtitle: "Aparência da tela para jogos, filmes e leitura"; icon: "preferences-desktop-display"
+                            title: "Perfis de cor"; subtitle: "Aparência da tela para jogos, filmes e leitura"
+                            icon: "gamevisual"; iconFallback: "preferences-desktop-display"
                             RowLayout {
                                 Layout.fillWidth: true; spacing: 10
                                 Text { text: "Aparência atual: " + root.modeLabel(root.gvMode); color: root.cText; font.pixelSize: 16; font.weight: Font.DemiBold; Layout.fillWidth: true }
@@ -1463,24 +1777,30 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    // Toast contextual (não ocupa espaço fixo na tela)
+    // Toast contextual
     Rectangle {
         visible: root.toastVisible
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.rightMargin: 26
         anchors.bottomMargin: 24
-        width: Math.min(520, Math.max(280, toastLayout.implicitWidth + 28))
+        width: Math.min(540, Math.max(280, toastLayout.implicitWidth + 28))
         height: toastLayout.implicitHeight + 22
-        radius: 8
-        color: root.toastOk ? "#1E3029" : "#3A1F23"
-        border.color: root.toastOk ? "#2E6B52" : "#7A3B42"
+        radius: 2
+        color: root.toastOk ? "#1D1911" : "#2A1616"
+        border.color: root.toastOk ? root.cAmberBorder : "#7A3B42"
         border.width: 1
         z: 100
         RowLayout {
             id: toastLayout
             anchors.fill: parent; anchors.margins: 11; spacing: 10
-            Kirigami.Icon { source: root.toastOk ? "emblem-ok-symbolic" : "dialog-warning"; implicitWidth: 18; implicitHeight: 18; color: root.toastOk ? root.cGreen : root.cRed }
+            AppIcon {
+                implicitWidth: 18; implicitHeight: 18
+                name: root.toastOk ? "check" : "warning"
+                fallback: root.toastOk ? "emblem-ok-symbolic" : "dialog-warning"
+                color: root.toastOk ? root.cAmber : root.cRed
+                Layout.alignment: Qt.AlignTop
+            }
             ColumnLayout {
                 Layout.fillWidth: true; spacing: 1
                 Text { text: root.toastTitle; color: root.cText; font.pixelSize: 12; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.fillWidth: true }
@@ -1490,33 +1810,51 @@ Kirigami.ApplicationWindow {
         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toastVisible = false }
     }
 
-    // Diálogos
+    // Diálogos de confirmação
     C.Dialog {
         id: confirmEco
         title: root.ecoAction === "enable" ? "Ativar Eco ao iniciar?" : "Desativar Eco ao iniciar?"
         modal: true; anchors.centerIn: parent; width: 560
-        standardButtons: C.Dialog.Ok | C.Dialog.Cancel
         onAccepted: root.runHelper(root.ecoAction === "enable" ? "Ativar Eco ao iniciar" : "Desativar Eco ao iniciar", ["eco", root.ecoAction])
         contentItem: Text {
             text: root.ecoAction === "enable"
                 ? "Após reiniciar, o notebook vai iniciar com a RTX 4060 bloqueada e em economia máxima, usando apenas a placa Intel. É necessário reiniciar para aplicar. As configurações atuais serão preservadas e poderão ser desfeitas ao desativar. Continuar?"
                 : "O Eco ao iniciar será desativado e as configurações anteriores do sistema e da GPU serão restauradas. Reinicie para voltar ao comportamento normal. Continuar?"
-            color: "#FFE2E4"; font.pixelSize: 13; wrapMode: Text.Wrap; lineHeight: 1.35
+            color: "#E8E8E8"; font.pixelSize: 13; wrapMode: Text.Wrap; lineHeight: 1.35
         }
-        background: Rectangle { color: "#24262D"; radius: 10; border.color: "#5B3338"; border.width: 1 }
+        footer: RowLayout {
+            spacing: 8
+            Item { Layout.fillWidth: true }
+            AppButton { text: "Agora não"; variant: "ghost"; onClicked: confirmEco.reject() }
+            AppButton {
+                text: root.ecoAction === "enable" ? "Ativar Eco ao iniciar" : "Desativar Eco ao iniciar"
+                variant: "primary"
+                onClicked: confirmEco.accept()
+            }
+        }
+        background: Rectangle { color: "#181818"; radius: 2; border.color: root.cAmberBorder; border.width: 1 }
     }
     C.Dialog {
         id: confirmMux
         title: root.muxTarget === "dgpu" ? "Ativar Ultimate (painel na RTX 4060)?" : "Voltar o painel para a Intel?"
         modal: true; anchors.centerIn: parent; width: 580
-        standardButtons: C.Dialog.Ok | C.Dialog.Cancel
         onAccepted: root.doMuxSwitch()
         contentItem: Text {
             text: root.muxTarget === "dgpu"
-                ? "O painel será movido para a RTX 4060 com a sessão aberta. A tela pode piscar por alguns segundos. Salve seu trabalho e prefira estar conectado à tomada. Enquanto o painel estiver na RTX 4060, não suspenda o notebook: volte ao Standard ou reinicie antes de fechar a tampa. Continuar?"
+                ? "A tela será movida para a RTX 4060 com a sessão aberta. Ela pode piscar por alguns segundos. Salve seu trabalho e prefira estar conectado à tomada. Enquanto o painel estiver na RTX 4060, não suspenda o notebook: volte ao Standard ou reinicie antes de fechar a tampa. Continuar?"
                 : "O painel voltará para a placa Intel com a sessão aberta. A tela pode piscar por alguns segundos. Continuar?"
-            color: "#FFE2E4"; font.pixelSize: 13; wrapMode: Text.Wrap; lineHeight: 1.35
+            color: "#E8E8E8"; font.pixelSize: 13; wrapMode: Text.Wrap; lineHeight: 1.35
         }
-        background: Rectangle { color: "#24262D"; radius: 10; border.color: "#5B3338"; border.width: 1 }
+        footer: RowLayout {
+            spacing: 8
+            Item { Layout.fillWidth: true }
+            AppButton { text: "Cancelar"; variant: "ghost"; onClicked: confirmMux.reject() }
+            AppButton {
+                text: root.muxTarget === "dgpu" ? "Ativar Ultimate" : "Voltar ao Standard"
+                variant: root.muxTarget === "dgpu" ? "danger" : "primary"
+                onClicked: confirmMux.accept()
+            }
+        }
+        background: Rectangle { color: "#181818"; radius: 2; border.color: root.cAmberBorder; border.width: 1 }
     }
 }

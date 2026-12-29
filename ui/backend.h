@@ -8,9 +8,11 @@ class Backend : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QString root READ root CONSTANT)
+    Q_PROPERTY(bool iconsOriginalAvailable READ iconsOriginalAvailable CONSTANT)
 public:
     explicit Backend(QObject *parent = nullptr);
     QString root() const { return m_root; }
+    bool iconsOriginalAvailable() const;
 
     Q_INVOKABLE QString status();
     Q_INVOKABLE QString monitoring();

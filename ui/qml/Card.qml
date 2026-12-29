@@ -1,22 +1,48 @@
 import QtQuick
-import QtQuick.Controls as C
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
 
+// Painel angular (canto superior direito chanfrado), inspirado nos cards do
+// Armoury Crate, com superfícies quase pretas e acento âmbar.
 Rectangle {
     id: card
     property string title: ""
     property string subtitle: ""
-    property color accent: "#E2231A"
     property string icon: ""
+    property string iconFallback: ""
     property bool highlight: false
+    property int cutSize: 10
     default property alias content: body.data
-    color: "#202228"
-    radius: 8
-    border.color: highlight ? Qt.rgba(accent.r, accent.g, accent.b, 0.7) : "#373A42"
-    border.width: highlight ? 1.5 : 1
+
+    color: "transparent"
     implicitHeight: body.implicitHeight + 36
-    clip: false
+
+    Canvas {
+        id: bg
+        anchors.fill: parent
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+        Connections {
+            target: card
+            function onHighlightChanged() { bg.requestPaint(); }
+        }
+        onPaint: {
+            var ctx = getContext("2d");
+            ctx.clearRect(0, 0, width, height);
+            var cut = Math.min(card.cutSize, Math.min(width, height) * 0.25);
+            ctx.beginPath();
+            ctx.moveTo(0.5, 0.5);
+            ctx.lineTo(width - cut - 0.5, 0.5);
+            ctx.lineTo(width - 0.5, cut + 0.5);
+            ctx.lineTo(width - 0.5, height - 0.5);
+            ctx.lineTo(0.5, height - 0.5);
+            ctx.closePath();
+            ctx.fillStyle = card.highlight ? "#201A12" : "#181818";
+            ctx.fill();
+            ctx.strokeStyle = card.highlight ? "#A66A16" : "#2B2B2B";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+        }
+    }
 
     ColumnLayout {
         id: body
@@ -30,34 +56,32 @@ Rectangle {
             visible: card.title.length > 0
             Layout.fillWidth: true
             spacing: 10
-            Rectangle {
+            AppIcon {
                 visible: card.icon.length > 0
-                width: 32; height: 32; radius: 6
-                color: card.highlight ? Qt.rgba(card.accent.r, card.accent.g, card.accent.b, 0.18) : "#292C33"
-                border.color: card.highlight ? Qt.rgba(card.accent.r, card.accent.g, card.accent.b, 0.45) : "#3B3F49"
-                border.width: 1
-                Kirigami.Icon {
-                    anchors.centerIn: parent
-                    source: card.icon
-                    implicitWidth: 18; implicitHeight: 18
-                    color: card.highlight ? card.accent : "#D7DBE3"
-                }
+                implicitWidth: 20
+                implicitHeight: 20
+                name: card.icon
+                fallback: card.iconFallback
+                color: card.highlight ? "#FFB000" : "#C8C8C8"
+                Layout.alignment: Qt.AlignTop
             }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 1
                 Text {
                     text: card.title
-                    color: "#F2F3F5"
+                    color: "#F2F2F2"
                     font.pixelSize: 16
                     font.weight: Font.DemiBold
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
                 }
                 Text {
                     visible: card.subtitle.length > 0
                     text: card.subtitle
-                    color: "#B6B9C1"
+                    color: "#A8A8A8"
                     font.pixelSize: 12
-                    wrapMode: Text.WordWrap
+                    wrapMode: Text.Wrap
                     Layout.fillWidth: true
                 }
             }

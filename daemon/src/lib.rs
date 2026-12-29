@@ -1588,6 +1588,49 @@ fn monitoring() -> Value {
     let uptime = read_trim("/proc/uptime")
         .and_then(|s| s.split_whitespace().next().and_then(|x| x.parse::<f64>().ok()))
         .unwrap_or(0.0);
+    let cpuinfo = fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
+    let mut cpu_model = String::new();
+    for l in cpuinfo.lines() {
+        if cpu_model.is_empty() && l.starts_with("model name") {
+            cpu_model = l.split(':').nth(1).unwrap_or("").trim().to_string();
+        }
+    }
+    let cpu_count = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0);
+    let cpu_freq_mhz = read_trim("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq")
+        .and_then(|s| s.parse::<f64>().ok())
+        .map(|khz| (khz / 1000.0).round() as i64)
+        .or_else(|| {
+            cpuinfo
+                .lines()
+                .find(|l| l.starts_with("cpu MHz"))
+                .and_then(|l| l.split(':').nth(1))
+                .and_then(|v| v.trim().parse::<f64>().ok())
+                .map(|m| m.round() as i64)
+        })
+        .unwrap_or(0);
+    let load1 = loadavg
+        .split_whitespace()
+        .next()
+        .and_then(|x| x.parse::<f64>().ok())
+        .unwrap_or(0.0);
+    let cpu_load_pct = if cpu_count > 0 {
+        ((load1 / cpu_count as f64 * 1000.0).round()) / 10.0
+    } else {
+        0.0
+    };
+    let (df_rc, df_out, _) = cmd_output("df", &["-k", "/"]);
+    let df_line = df_out.lines().last().unwrap_or("");
+    let df_fields: Vec<&str> = df_line.split_whitespace().collect();
+    let (storage_total_gb, storage_used_gb, storage_used_pct) = if df_rc == 0 && df_fields.len() >= 4 {
+        let total_kb = df_fields[1].parse::<f64>().unwrap_or(0.0);
+        let used_kb = df_fields[2].parse::<f64>().unwrap_or(0.0);
+        let total_gb = (total_kb / 1024.0 / 1024.0 * 10.0).round() / 10.0;
+        let used_gb = (used_kb / 1024.0 / 1024.0 * 10.0).round() / 10.0;
+        let pct = if total_kb > 0.0 { (used_kb * 1000.0 / total_kb).round() / 10.0 } else { 0.0 };
+        (total_gb, used_gb, pct)
+    } else {
+        (0.0, 0.0, 0.0)
+    };
     json!({
         "hwmon": hwmons,
         "loadavg": loadavg,
@@ -1595,7 +1638,13 @@ fn monitoring() -> Value {
         "mem_available_kb": mem_avail_kb,
         "mem_used_pct": if mem_total_kb > 0 { ((mem_total_kb - mem_avail_kb) as f64 * 1000.0 / mem_total_kb as f64).round() / 10.0 } else { 0.0 },
         "uptime_sec": uptime.round() as i64,
-        "cpu_count": std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0),
+        "cpu_count": cpu_count,
+        "cpu_model": cpu_model,
+        "cpu_freq_mhz": cpu_freq_mhz,
+        "cpu_load_pct": cpu_load_pct,
+        "storage_total_gb": storage_total_gb,
+        "storage_used_gb": storage_used_gb,
+        "storage_used_pct": storage_used_pct,
     })
 }
 

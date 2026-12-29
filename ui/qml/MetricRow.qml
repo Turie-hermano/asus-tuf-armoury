@@ -1,13 +1,15 @@
 import QtQuick
 import QtQuick.Layouts
 
+// Linha de métrica com rótulo à esquerda, valor à direita e barra fina âmbar
+// (opcional), como os monitores do dashboard do Armoury Crate.
 Item {
     id: metric
     property string label: ""
     property string value: ""
     property real fraction: -1
-    property color tone: "#36B9D6"
-    implicitHeight: 38
+    property color tone: "#FFB000"
+    implicitHeight: fraction >= 0 ? 40 : 27
     implicitWidth: 220
 
     ColumnLayout {
@@ -15,30 +17,32 @@ Item {
         spacing: 5
         RowLayout {
             Layout.fillWidth: true
+            spacing: 8
             Text {
                 text: metric.label
-                color: "#B6B9C1"
+                color: "#B8B8B8"
                 font.pixelSize: 12
                 Layout.fillWidth: true
                 elide: Text.ElideRight
             }
             Text {
                 text: metric.value
-                color: "#F2F3F5"
+                color: "#F2F2F2"
                 font.pixelSize: 13
                 font.weight: Font.DemiBold
+                horizontalAlignment: Text.AlignRight
+                elide: Text.ElideRight
+                Layout.maximumWidth: Math.max(80, metric.width * 0.66)
             }
         }
         Rectangle {
             visible: metric.fraction >= 0
             Layout.fillWidth: true
-            Layout.preferredHeight: 5
-            radius: 3
-            color: "#181A20"
+            Layout.preferredHeight: 4
+            color: "#0A0A0A"
             Rectangle {
                 width: parent.width * Math.max(0, Math.min(1, metric.fraction))
                 height: parent.height
-                radius: 3
                 color: metric.tone
             }
         }

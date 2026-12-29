@@ -56,7 +56,7 @@ Canvas {
         ctx.closePath();
         ctx.fill();
         // moldura
-        ctx.strokeStyle = "#373A42";
+        ctx.strokeStyle = "#333333";
         ctx.lineWidth = 1;
         ctx.strokeRect(0.5, 0.5, width - 1, height - 1);
     }
