@@ -19,9 +19,13 @@ incluído aqui como submódulo em `driver/`.
 |---|---|
 | ![Visão geral](docs/img/tuf-control-visao-geral.png) | ![GPU e MUX](docs/img/tuf-control-gpu-mux.png) |
 
-| GameVisual | Áudio |
+| Desempenho | GameVisual |
 |---|---|
-| ![GameVisual](docs/img/tuf-control-gamevisual.png) | ![Áudio](docs/img/tuf-control-audio.png) |
+| ![Desempenho](docs/img/tuf-control-desempenho.png) | ![GameVisual](docs/img/tuf-control-gamevisual.png) |
+
+| Áudio | Tela e brilho (tela secundária) |
+|---|---|
+| ![Áudio](docs/img/tuf-control-audio.png) | ![Tela e brilho](docs/img/tuf-control-tela-brilho.png) |
 
 ## Dependência obrigatória: driver `asus-tuf-control`
 
@@ -64,8 +68,9 @@ O driver precisa estar compilado/instalado para as funções de MUX
 
 ## Conteúdo
 
-- `ui/`: UI `TUF Control` (Qt6/QML + Kirigami), incluindo o card de brilho
-  por modo do MUX na página Bateria.
+- `ui/`: UI `TUF Control` (Qt6/QML + Kirigami) no estilo Armoury Crate,
+  com o controle de brilho na tela secundária **Tela e brilho** (seção
+  Exibição), fora da Visão geral e de Bateria.
 - `daemon/`: `asustufd` (D-Bus de sessão `org.asustuf.Control`) e
   `asustuf-helper` (root).
 - `gamevisual/`: 10 perfis 3×256 (LUTs 1D medidas) + aplicação ICC/vcgt + KMS.
@@ -78,13 +83,15 @@ O driver precisa estar compilado/instalado para as funções de MUX
   opt-in, instalada mas não habilitada).
 - `tools/`: `mk-icc.c`, `drm-lut.c`, extrator de LUTs.
 - `docs/`: [software.md](docs/software.md),
+  [design-armoury-gpt-6-luna.md](docs/design-armoury-gpt-6-luna.md),
   [laboratorio-noturno.md](docs/laboratorio-noturno.md),
   [eco-boot.md](docs/eco-boot.md), [battery-test.md](docs/battery-test.md),
   [quiet-wake-test.md](docs/quiet-wake-test.md),
   [brilho-por-modo.md](docs/brilho-por-modo.md), [final-test.md](docs/final-test.md),
   [final-hardware-test.md](docs/final-hardware-test.md),
-  [pendencias-tecnicas.md](docs/pendencias-tecnicas.md) e
-  [resultados-finais.md](docs/resultados-finais.md).
+  [pendencias-tecnicas.md](docs/pendencias-tecnicas.md),
+  [resultados-finais.md](docs/resultados-finais.md) e
+  [verificacao-futura.md](docs/verificacao-futura.md).
 - `driver/`: submódulo com o driver obrigatório `asus-tuf-control`.
 
 ## Eco no boot e política automática (ambos opt-in)
@@ -159,12 +166,17 @@ sincronizado usado pela UI:
   autoload; as consultas `flatpak run --command=easyeffects` rodam em paralelo
   no daemon.
 
-A UI atualiza o snapshot periodicamente e após cada ação; a página **GPU e
-MUX** foi redesenhada no estilo Armoury Crate com os três modos grandes
-(**Ultimate**, **Standard**, **Eco**), estado do painel/RTX e explicações
-básicas. Dados técnicos crus (atributos, ABI, PIDs, JSON) ficam ocultos por
-padrão na seção **Avançado** da página Sistema (para suporte), mantendo todos
-os recursos e uma experiência mais simples.
+A UI atualiza o snapshot periodicamente e após cada ação. A interface foi
+refeita com base na descrição do Armoury Crate em
+[docs/design-armoury-gpt-6-luna.md](docs/design-armoury-gpt-6-luna.md)
+(modelo alternativo `gpt-6-luna`, já que o `claude-haiku-5-5` estava
+indisponível): navegação lateral com **Visão geral**, **GPU e MUX**
+(Ultimate/Standard/Eco em cartões grandes), **Desempenho**, **GameVisual**,
+**Áudio**, **Bateria**, **Sistema**, **Atualizações** e a tela secundária
+**Tela e brilho** (seção Exibição), onde ficou o controle de brilho — fora da
+Visão geral e de Bateria. Dados técnicos crus (atributos, ABI, PIDs, JSON)
+ficam ocultos por padrão na seção **Avançado** da página Sistema (para
+suporte), mantendo todos os recursos e uma experiência mais simples.
 
 ## Flatpak
 

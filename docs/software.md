@@ -17,7 +17,7 @@ noturno.
 | `gamevisual/profiles/*.json` | 10 perfis (default + 9 modos) extraídos das capturas reais do Windows; hashes SHA-256 conferidos |
 | `bin/asustuf-gamevisual` | Lista/aplica/verifica/restaura GameVisual via `kscreen-doctor` (KWin 6.8) |
 | `daemon/` (Rust) | `asustufd` (daemon D-Bus de sessão `org.asustuf.Control`) e `asustuf-helper` (root) |
-| `ui/` (Qt6/QML + Kirigami) | `TUF Control`, UI própria com fundo escuro e acento laranja |
+| `ui/` (Qt6/QML + Kirigami) | `TUF Control`, UI própria no estilo Armoury Crate (fundo escuro, acento vermelho) |
 | `bin/asustuf-build-*` | Compilação local sem root (C, Rust, UI) |
 | `bin/asustuf-control` | Inicia o daemon de sessão, se preciso, e abre a UI |
 | `bin/asustuf-night-lab` / `asustuf-night-run` | Laboratório noturno com fases espaçadas, RTC wake e relatório |
@@ -288,24 +288,32 @@ função de redução de ruído.
 ## UI (`TUF Control`)
 
 Original, escrita em Qt6/QML com componentes Kirigami, sem assets ou código do
-Armoury Crate. Páginas: Visão geral, GPU e MUX, GameVisual (com curvas R/G/B
-reais de cada perfil), Desempenho, Áudio, Bateria, Sistema e wake,
-Atualizações (CachyOS/Arch/AUR/Flatpak; BIOS/EC somente manual).
-
-MVP atual: leitura de perfis/limites/ventoinhas e edição de curvas de ventoinha
-ou escrita de PL1/PL2/temp target ainda não estão expostas na UI (leitura
-completa e comandos documentados); a escrita segura entrará no helper depois da
-validação noturna. Na página Bateria, o card **Brilho por modo do MUX** mostra
-o brilho atual do EC e os dois valores salvos (`igpu`/`dgpu`), com botões ±5%
-e "Salvar atual" via `asustuf-helper brightness ...` (estado em
-`/var/lib/asustuf-mux/brightness.json`, restaurado por modo no MUX switch).
-A página Bateria também mostra o card **Eco no boot (persistente) — opt-in**
-(estado, drop-ins, cardwired, mode.json, configs; botões Ativar/Desativar com
-confirmação) e o estado da **Política automática AC↔bateria** (ativar/desativar
-+ "Executar política agora"). Um aviso no topo/GPU indica quando o driver
-NVIDIA/ABI do `asustufmux` está ausente ou incompatível, sem bloquear o app.
-O resto do escopo (GPU/MUX, GameVisual, áudio, bateria, política, wake,
-atualizações) está funcional.
+Armoury Crate. A interface atual foi refeita com base na descrição de
+`docs/design-armoury-gpt-6-luna.md` e organiza a navegação em **Visão geral**,
+**GPU e MUX**, **Desempenho**, **GameVisual**, **Áudio**, **Bateria**,
+**Sistema**, **Atualizações** e a tela secundária **Tela e brilho** (seção
+Exibição), inspirada na estética escura com acento vermelho do Armoury Crate.
+A Visão geral traz um hero com o modelo do notebook, resumo de GPU/perfil,
+bateria e atalhos, mais os cartões de estado e temperatura. A página **GPU e
+MUX** usa três cartões grandes (**Ultimate**, **Standard**, **Eco**) com
+diagrama de roteamento do painel (Intel ⇄ RTX 4060), explicações de
+benefício/compromisso, troca ao vivo e Eco no boot; perfis de desempenho e
+GameVisual seguem o mesmo padrão de cartões. O **brilho por modo do MUX** saiu
+da página Bateria e da Visão geral: fica em **Tela e brilho**, com controle
+(slider, botões ±10% e teclado) e valor lembrado por modo de GPU, mantendo o
+estado em `/var/lib/asustuf-mux/brightness.json` e a restauração pelo
+`asustuf-mux-switch`. A página Bateria mantém o card **Eco no boot
+(persistente) — opt-in** (botões Ativar/Desativar com confirmação) e a
+**Política automática AC↔bateria** (ativar/desativar + "Aplicar agora"), além
+de carga e estado da RTX. A página Sistema resume dispositivo e
+suspensão/retorno, com verificação completa e logs; dados técnicos crus
+(serviços, atributos, ABI, painel, PPD, JSON) ficam na seção **Avançado**
+recolhida por padrão. A página Atualizações consulta pacotes do sistema/AUR e
+Flatpak (`checkupdates`, `paru -Qua`, `flatpak remote-ls --updates`), sem
+instalar atualizações nem BIOS/EC (apenas orientação manual). O MVP ainda não
+expõe edição de curvas de ventoinha nem escrita de PL1/PL2/temp target; leitura
+completa e comandos seguem documentados no helper. Um aviso amigável indica
+quando o driver NVIDIA/ABI do `asustufmux` está ausente ou incompatível.
 
 ## Atualizações e empacotamento
 
@@ -324,11 +332,15 @@ suportada nesta fase é `./bin/asustuf-build-all` + `./bin/asustuf-control`.
   `audio` com runtime do Easy Effects (bypass/efeitos, presets ativos de
   saída/entrada; consultas em paralelo). A UI sincroniza no timer e após cada
   ação.
-- A página **GPU e MUX** segue o estilo Armoury Crate: três cartões grandes
-  (**Ultimate**, **Standard**, **Eco**), estado do painel/RTX, troca ao vivo,
-  Eco no boot e ações rápidas. Dados técnicos crus ficam na seção **Avançado**
-  (oculta por padrão) na página Sistema; a experiência padrão é simplificada
-  para usuários não avançados.
+- A interface foi refeita a partir de
+  [`design-armoury-gpt-6-luna.md`](design-armoury-gpt-6-luna.md): navegação
+  lateral com seção **EXIBIÇÃO** para **Tela e brilho**, cartões de GPU/MUX
+  (Ultimate/Standard/Eco) com diagrama Intel ⇄ RTX 4060, GameVisual com
+  previews abstratos, Desempenho com perfis e telemetria, Áudio com saída e
+  microfone, Bateria sem brilho e hub secundário de brilho. Dados técnicos
+  crus ficam na seção **Avançado** (oculta por padrão) na página Sistema.
+  Layout validado por screenshots offscreen em `docs/img/`; falta a revisão
+  visual do usuário lado a lado com o Armoury Crate em uso real.
 - **Flatpak:** manifesto na raiz + metadados em `flatpak/` (UI no sandbox;
   host fornece driver/helper/daemon via D-Bus + `flatpak-spawn --host pkexec`).
   `backend.cpp` detecta Flatpak (`/.flatpak-info`), usa `/app/share/asustuf-armoury`

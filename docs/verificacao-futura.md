@@ -98,6 +98,27 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
   estética atual ainda não está suficientemente próxima).
 
 
+## Redesign aplicado (2026-12-29, modelo alternativo `gpt-6-luna`)
+
+- **Descrição do Armoury Crate:** como o `claude-haiku-5-5` estava
+  indisponível neste workspace, o usuário autorizou o modelo alternativo
+  `gpt-6-luna`; o subagente documentou telas, organização, ícones/imagens,
+  paleta, UX e checklist em `docs/design-armoury-gpt-6-luna.md`.
+- **UI refeita com base no documento:** `ui/qml/` reorganizada em tema escuro
+  com acento vermelho, componentes `Card`, `AppButton`, `Pill`, `MetricRow`,
+  `ModeTile` e `ColorPreview`; navegação lateral com Visão geral, GPU e MUX,
+  Desempenho, GameVisual, Áudio, Bateria, Sistema, Atualizações e seção
+  **EXIBIÇÃO** com **Tela e brilho**. Dados técnicos crus continuam só em
+  **Avançado** (Sistema, recolhido por padrão).
+- **Brilho movido:** removido da página Bateria e da Visão geral; fica no hub
+  secundário **Tela e brilho** (slider customizado acessível, botões ±10%,
+  lembrado por modo de GPU). Bateria mantém apenas um atalho para o hub.
+- **Validação visual:** build da UI OK; 9 páginas renderizadas offscreen em
+  1440×900 sem avisos QML, com dados reais do daemon; 6 capturas atualizadas em
+  `docs/img/` (Visão geral, GPU e MUX, Desempenho, GameVisual, Áudio e Tela e
+  brilho) e linkadas no README. Falta a revisão visual do usuário lado a lado
+  com o Armoury Crate e o teste das interações em uso real.
+
 ## Atualizações de integração/UI/Flatpak (2026-12-29)
 
 - Daemon sincroniza cardwire (sem erro cru quando parado), asusctl/asusd/EPD/

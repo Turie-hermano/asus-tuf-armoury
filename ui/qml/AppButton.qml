@@ -5,11 +5,10 @@ C.Button {
     id: btn
     property string variant: "ghost"   // primary | ghost | danger | quiet
     property string glyph: ""
-    implicitHeight: 34
-    implicitWidth: Math.max(92, contentText.implicitWidth + 30)
-    font.pixelSize: 12
+    implicitHeight: 38
+    implicitWidth: Math.max(96, contentText.implicitWidth + 30)
+    font.pixelSize: 13
     font.weight: Font.DemiBold
-    font.letterSpacing: 0.2
     hoverEnabled: true
     opacity: enabled ? 1.0 : 0.42
 
@@ -17,9 +16,9 @@ C.Button {
         id: contentText
         text: (btn.glyph.length > 0 ? btn.glyph + "  " : "") + btn.text
         color: {
-            if (btn.variant === "primary") return "#ffffff"
-            if (btn.variant === "danger") return "#ffd9de"
-            return "#dce4f0"
+            if (btn.variant === "primary") return "#FFFFFF"
+            if (btn.variant === "danger") return "#FFD5D8"
+            return "#E4E7ED"
         }
         font: btn.font
         horizontalAlignment: Text.AlignHCenter
@@ -28,15 +27,15 @@ C.Button {
     }
 
     background: Rectangle {
-        radius: 4
+        radius: 5
         color: {
-            if (!btn.enabled) return "#171a22"
-            if (btn.variant === "primary") return btn.down ? "#c91434" : (btn.hovered ? "#ff4d68" : "#ff2e4c")
-            if (btn.variant === "danger") return btn.down ? "#5a1520" : (btn.hovered ? "#4a121b" : "#341017")
-            if (btn.variant === "quiet") return btn.hovered ? "#1b1f2a" : "transparent"
-            return btn.down ? "#272d3b" : (btn.hovered ? "#222838" : "#1b202b")
+            if (!btn.enabled) return "#1B1D23"
+            if (btn.variant === "primary") return btn.down ? "#B71C13" : (btn.hovered ? "#F04438" : "#E2231A")
+            if (btn.variant === "danger") return btn.down ? "#5C1B1B" : (btn.hovered ? "#4A2020" : "#3A1B1D")
+            if (btn.variant === "quiet") return btn.hovered ? "#292C33" : "transparent"
+            return btn.down ? "#333742" : (btn.hovered ? "#30333C" : "#292C33")
         }
-        border.width: btn.variant === "primary" ? 0 : 1
-        border.color: btn.variant === "danger" ? "#7d2433" : (btn.hovered ? "#4a556d" : "#303748")
+        border.width: btn.visualFocus ? 2 : (btn.variant === "primary" ? 0 : 1)
+        border.color: btn.visualFocus ? "#FFFFFF" : (btn.variant === "danger" ? "#7E2A2D" : (btn.hovered ? "#555B69" : "#3B3F49"))
     }
 }
