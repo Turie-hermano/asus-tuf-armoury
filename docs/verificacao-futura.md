@@ -96,3 +96,20 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
   iGPU validada (0 Xid, 34 s, RTC+1); bloqueio com painel no MUX dGPU/Xid ainda
   a validar; fallback WMI; revisão visual da UI contra o Armoury Crate (a
   estética atual ainda não está suficientemente próxima).
+
+
+## Atualizações de integração/UI/Flatpak (2026-12-29)
+
+- Daemon sincroniza cardwire (sem erro cru quando parado), asusctl/asusd/EPD/
+  fan curves e Easy Effects (runtime/bypass/presets ativos em paralelo).
+- UI redesenhada no estilo Armoury Crate (paleta vermelho/preto, cartões
+  angulares, página GPU e MUX com Ultimate/Standard/Eco, textos simplificados);
+  dados técnicos crus ficam ocultos na seção Avançado da página Sistema.
+- Flatpak preparado: `io.github.turiehermano24_tech.TufControl.yml` +
+  `flatpak/` (desktop/metainfo/ícone/README). **Falta testar o build real**:
+  instalar `flatpak-builder` e `org.kde.Sdk//6.11`, gerar o bundle e validar
+  no sandbox a comunicação com o daemon do host, o `flatpak-spawn --host
+  pkexec` do helper e a abertura de logs; host precisa do backend/driver
+  instalados. Testar também a UI em uso real (clicar modos GPU, áudio, perfis e
+  confirmar que o estado externo alterado via cardwire/asusctl/easyeffects
+  aparece sincronizado em até ~12 s).

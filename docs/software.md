@@ -314,3 +314,25 @@ O Update Center da ASUS foi substituído por `checkupdates`, `paru -Qua` e
 
 `packaging/PKGBUILD` é um esqueleto experimental para Arch/CachyOS; a via
 suportada nesta fase é `./bin/asustuf-build-all` + `./bin/asustuf-control`.
+
+
+## Integrações sincronizadas e UI (2026-12-29)
+
+- `GetStatus` inclui `cardwire` detalhado (serviço/modo/bloqueio/energia/lsof,
+  sem erro cru quando `cardwired` está parado), `asusctl` (perfil ativo/AC/
+  bateria, `platform_profile`, EPP, PPD, fan curves, flags do `asusd.ron`) e
+  `audio` com runtime do Easy Effects (bypass/efeitos, presets ativos de
+  saída/entrada; consultas em paralelo). A UI sincroniza no timer e após cada
+  ação.
+- A página **GPU e MUX** segue o estilo Armoury Crate: três cartões grandes
+  (**Ultimate**, **Standard**, **Eco**), estado do painel/RTX, troca ao vivo,
+  Eco no boot e ações rápidas. Dados técnicos crus ficam na seção **Avançado**
+  (oculta por padrão) na página Sistema; a experiência padrão é simplificada
+  para usuários não avançados.
+- **Flatpak:** manifesto na raiz + metadados em `flatpak/` (UI no sandbox;
+  host fornece driver/helper/daemon via D-Bus + `flatpak-spawn --host pkexec`).
+  `backend.cpp` detecta Flatpak (`/.flatpak-info`), usa `/app/share/asustuf-armoury`
+  como raiz, inicia o daemon do host via `systemctl --user start asustufd.service`
+  se necessário e chama o helper com `flatpak-spawn --host pkexec`. Falta
+  instalar `flatpak-builder`/`org.kde.Sdk//6.11` para gerar o bundle neste
+  ambiente.

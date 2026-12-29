@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.turiehermano24_tech.TufControl</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>TUF Control</name>
+  <summary>Central de controle para ASUS TUF Gaming F15 FX507VV</summary>
+  <summary xml:lang="pt_BR">Central de controle para ASUS TUF Gaming F15 FX507VV</summary>
+  <description>
+    <p>Controle de GPU/MUX (Ultimate, Standard e Eco), GameVisual, perfis de energia, áudio, bateria, economia da RTX 4060 e atualizações do sistema.</p>
+    <p>Interface própria para Linux com estética inspirada no Armoury Crate. O driver de MUX e o backend privilegiado são instalados no sistema hospedeiro; o aplicativo Flatpak fornece a interface e se comunica com o serviço local.</p>
+  </description>
+  <launchable type="desktop-id">io.github.turiehermano24_tech.TufControl.desktop</launchable>
+  <provides>
+    <binary>asustuf-control</binary>
+  </provides>
+  <categories>
+    <category>System</category>
+    <category>Settings</category>
+  </categories>
+  <url type="homepage">https://github.com/turiehermano24-tech/asus-tuf-armoury</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-29"/>
+  </releases>
+</component>

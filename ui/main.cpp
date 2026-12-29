@@ -20,6 +20,7 @@ int main(int argc, char *argv[])
     QCoreApplication::setOrganizationName(QStringLiteral("asustuf"));
     QCoreApplication::setApplicationName(QStringLiteral("asustuf-control"));
     QGuiApplication::setApplicationDisplayName(QStringLiteral("TUF Control"));
+    QGuiApplication::setDesktopFileName(QStringLiteral("io.github.turiehermano24_tech.TufControl"));
     QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
 
     const QStringList args = QCoreApplication::arguments();

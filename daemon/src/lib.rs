@@ -1079,12 +1079,43 @@ pub fn wake_checks(read_running_dsdt: bool) -> Value {
 }
 
 pub fn cardwire_state() -> Value {
-    let (rc, out, err) = cmd_output("cardwire", &["get"]);
+    let svc = systemd_active("cardwired");
+    let nv_power = nvidia_power();
+    if svc != "active" {
+        // Sem daemon, `cardwire` CLI responde "Cannot communicate with cardwired";
+        // isso é estado normal quando o serviço está parado (opt-in), não erro.
+        return json!({
+            "available": false,
+            "service": svc,
+            "service_active": false,
+            "mode": Value::Null,
+            "mode_lower": Value::Null,
+            "available_modes": Value::Null,
+            "gpus": Value::Null,
+            "dgpu_id": Value::Null,
+            "dgpu_blocked": Value::Null,
+            "dgpu_power": Value::Null,
+            "dgpu_lsof": Value::Null,
+            "nvidia_power": nv_power,
+            "nvidia_block_config": Value::Null,
+            "battery_auto_switch": Value::Null,
+            "error": Value::Null,
+            "reason": "cardwired parado; o helper inicia o serviço ao aplicar um modo",
+            "synced": true,
+        });
+    }
+    let (rc, out, _err) = cmd_output("cardwire", &["get"]);
     if rc != 0 {
         return json!({
             "available": false,
-            "error": format!("cardwire get rc={rc}: {}{}", out.trim(), err.trim()),
-            "service": systemd_active("cardwired"),
+            "service": svc,
+            "service_active": true,
+            "mode": Value::Null,
+            "mode_lower": Value::Null,
+            "nvidia_power": nv_power,
+            "error": "cardwired ativo, mas o CLI cardwire não respondeu",
+            "reason": "timeout/falha de comunicação com o daemon cardwired",
+            "synced": false,
         });
     }
     let mode = out
@@ -1095,23 +1126,143 @@ pub fn cardwire_state() -> Value {
         .lines()
         .find(|l| l.starts_with("Available Mode:"))
         .map(|l| l.trim_start_matches("Available Mode:").trim().to_string());
-    let (lrc, lout, lerr) = cmd_output("cardwire", &["list", "--json"]);
+    let (lrc, lout, _lerr) = cmd_output("cardwire", &["list", "--json"]);
     let gpus: Value = if lrc == 0 {
-        serde_json::from_str(&lout).unwrap_or(Value::Null)
+        serde_json::from_str::<Value>(&lout).unwrap_or(Value::Null)
     } else {
-        json!({"error": format!("cardwire list rc={lrc}: {}", lerr.trim())})
+        Value::Null
     };
+    let mut dgpu_id: Option<String> = None;
+    let mut dgpu_blocked: Option<bool> = None;
+    if let Some(obj) = gpus.as_object() {
+        for (k, g) in obj {
+            let is_dgpu = g.get("discrete").and_then(|b| b.as_bool()) == Some(true)
+                || g.get("device_type").and_then(|s| s.as_str()) == Some("Discrete")
+                || g.get("pci").and_then(|s| s.as_str()).map(|s| s.contains("01:00.0")).unwrap_or(false)
+                || g.get("vendor").and_then(|s| s.as_str()).map(|s| s.to_ascii_lowercase().contains("nvidia")).unwrap_or(false);
+            if is_dgpu {
+                let id = g.get("id").map(|v| v.to_string().trim_matches('"').to_string())
+                    .unwrap_or_else(|| k.clone());
+                dgpu_id = Some(id);
+                dgpu_blocked = g.get("blocked").and_then(|b| b.as_bool());
+                break;
+            }
+        }
+    }
+    let mut dgpu_power: Option<String> = None;
+    let mut dgpu_lsof: Option<Value> = None;
+    if let Some(id) = dgpu_id.as_deref() {
+        let (prc, pout, _) = cmd_output("cardwire", &["gpu", id, "--power"]);
+        if prc == 0 {
+            dgpu_power = pout.lines().rev().find(|l| !l.trim().is_empty()).map(|s| s.trim().to_string());
+        }
+        let (frc, fout, _) = cmd_output("cardwire", &["gpu", id, "--lsof"]);
+        if frc == 0 {
+            let mut map = serde_json::Map::new();
+            let mut holders: Vec<String> = Vec::new();
+            for line in fout.lines() {
+                let Some((path, rest)) = line.trim().split_once(':') else { continue };
+                if !path.starts_with('/') { continue; }
+                let names: Vec<String> = rest
+                    .trim()
+                    .trim_start_matches('[')
+                    .trim_end_matches(']')
+                    .split(',')
+                    .map(|s| s.trim().trim_matches('"').to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                for n in &names {
+                    if !holders.contains(n) { holders.push(n.clone()); }
+                }
+                map.insert(path.to_string(), json!(names));
+            }
+            dgpu_lsof = Some(json!({"map": map, "holders": holders}));
+        }
+    }
     let nvidia_block_config = cmd_output("cardwire", &["config", "experimental-nvidia-block"]).1.trim().to_string();
     let battery_auto_switch = cmd_output("cardwire", &["config", "battery-auto-switch"]).1.trim().to_string();
     json!({
         "available": true,
-        "service": systemd_active("cardwired"),
+        "service": svc,
+        "service_active": true,
         "mode": mode,
+        "mode_lower": mode.as_ref().map(|m| m.to_ascii_lowercase()),
         "available_modes": available,
         "gpus": gpus,
-        "nvidia_power": nvidia_power(),
+        "dgpu_id": dgpu_id,
+        "dgpu_blocked": dgpu_blocked,
+        "dgpu_power": dgpu_power,
+        "dgpu_lsof": dgpu_lsof,
+        "nvidia_power": nv_power,
         "nvidia_block_config": nvidia_block_config,
         "battery_auto_switch": battery_auto_switch,
+        "error": Value::Null,
+        "synced": true,
+    })
+}
+
+/// Estado do asusctl/asusd/PPD/EPP/curvas para sincronizar com a UI e o status.
+pub fn asusctl_state() -> Value {
+    let (rc, out, err) = cmd_output("asusctl", &["profile", "get"]);
+    let mut active_profile = String::new();
+    let mut ac_profile = String::new();
+    let mut battery_profile = String::new();
+    if rc == 0 {
+        for line in out.lines() {
+            let t = line.trim();
+            if let Some(v) = t.strip_prefix("Active profile:") {
+                active_profile = v.trim().to_string();
+            } else if let Some(v) = t.strip_prefix("AC profile") {
+                ac_profile = v.trim().to_string();
+            } else if let Some(v) = t.strip_prefix("Battery profile") {
+                battery_profile = v.trim().to_string();
+            }
+        }
+    }
+    let epp = read_trim("/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference").unwrap_or_default();
+    let epp_avail = read_trim("/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_available_preferences").unwrap_or_default();
+    let (frc, fout, ferr) = cmd_output("asusctl", &["fan-curve", "--get-enabled"]);
+    let fan_lines: Vec<String> = fout.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+    let ron = fs::read_to_string("/etc/asusd/asusd.ron").unwrap_or_default();
+    let ron_flag = |key: &str| -> Option<bool> {
+        for line in ron.lines() {
+            let t = line.trim();
+            if let Some(rest) = t.strip_prefix(key) {
+                let rest = rest.trim_start_matches(|c: char| c == ':' || c.is_whitespace());
+                if rest.starts_with("true") { return Some(true); }
+                if rest.starts_with("false") { return Some(false); }
+            }
+        }
+        None
+    };
+    let platform_profile = read_trim("/sys/firmware/acpi/platform_profile");
+    let choices = read_trim("/sys/firmware/acpi/platform_profile_choices");
+    json!({
+        "ok": rc == 0,
+        "active_profile": if active_profile.is_empty() { Value::Null } else { json!(active_profile) },
+        "ac_profile": if ac_profile.is_empty() { Value::Null } else { json!(ac_profile) },
+        "battery_profile": if battery_profile.is_empty() { Value::Null } else { json!(battery_profile) },
+        "platform_profile": platform_profile,
+        "platform_profile_choices": choices,
+        "epp": epp,
+        "epp_available": epp_avail,
+        "ppd_profile": ppd_get(),
+        "asusd": systemd_active("asusd"),
+        "fan_curves": {
+            "ok": frc == 0,
+            "lines": fan_lines,
+            "error": if frc == 0 { String::new() } else { ferr.trim().to_string() },
+        },
+        "asusd_ron": {
+            "linked_epp": ron_flag("platform_profile_linked_epp"),
+            "change_on_battery": ron_flag("change_platform_profile_on_battery"),
+            "change_on_ac": ron_flag("change_platform_profile_on_ac"),
+            "profile_on_battery": ron.lines().find_map(|l| l.trim().strip_prefix("platform_profile_on_battery:")).map(|s| s.trim().trim_end_matches(',').to_string()),
+            "profile_on_ac": ron.lines().find_map(|l| l.trim().strip_prefix("platform_profile_on_ac:")).map(|s| s.trim().trim_end_matches(',').to_string()),
+        },
+        "raw": out.trim(),
+        "error": if rc == 0 { String::new() } else { err.trim().to_string() },
+        "synced": rc == 0,
     })
 }
 
@@ -1257,18 +1408,49 @@ fn flatpak_ee(args: &[&str]) -> (i32, String, String) {
 }
 
 pub fn audio_runtime() -> Value {
-    let (brc, bout, berr) = flatpak_ee(&["-b", "3"]);
-    let bypass_code = bout.trim().parse::<i32>().ok();
-    let (src, sout, _serr) = flatpak_ee(&["-s"]);
-    let (prc, pout, _perr) = flatpak_ee(&["-p"]);
     let mut v = audio_basic();
+    let running = v["running"].as_bool().unwrap_or(false);
+    if !running {
+        v["bypass_code"] = Value::Null;
+        v["bypass_rc"] = json!(-1);
+        v["bypass_error"] = json!("Easy Effects parado");
+        v["effects_enabled"] = json!(false);
+        v["last_loaded"] = json!("");
+        v["active_output_preset"] = Value::Null;
+        v["active_input_preset"] = Value::Null;
+        v["presets_cli"] = json!("");
+        v["synced"] = json!(true);
+        return v;
+    }
+    // Consulta em paralelo (flatpak run leva ~0,2 s cada)
+    let h_b = std::thread::spawn(|| flatpak_ee(&["-b", "3"]));
+    let h_s = std::thread::spawn(|| flatpak_ee(&["-s"]));
+    let h_p = std::thread::spawn(|| flatpak_ee(&["-p"]));
+    let (brc, bout, berr) = h_b.join().unwrap_or((-1, String::new(), "thread falhou".into()));
+    let (src, sout, _serr) = h_s.join().unwrap_or((-1, String::new(), String::new()));
+    let (prc, pout, _perr) = h_p.join().unwrap_or((-1, String::new(), String::new()));
+    let bypass_code = bout.trim().parse::<i32>().ok();
+    let last_loaded = if src == 0 { sout.trim().to_string() } else { String::new() };
+    let mut active_output: Option<String> = None;
+    let mut active_input: Option<String> = None;
+    for line in last_loaded.lines() {
+        let t = line.trim();
+        if let Some(v) = t.strip_prefix("output:") {
+            active_output = Some(v.trim().to_string());
+        } else if let Some(v) = t.strip_prefix("input:") {
+            active_input = Some(v.trim().to_string());
+        }
+    }
     v["bypass_code"] = json!(bypass_code);
     v["bypass_rc"] = json!(brc);
     v["bypass_error"] = json!(if brc != 0 { berr.trim() } else { "" });
     // 2 = efeitos ativos (sem bypass); 1 = bypass ativo
     v["effects_enabled"] = json!(bypass_code == Some(2));
-    v["last_loaded"] = json!(if src == 0 { sout.trim() } else { "" });
+    v["last_loaded"] = json!(last_loaded);
+    v["active_output_preset"] = active_output.map(|s| json!(s)).unwrap_or(Value::Null);
+    v["active_input_preset"] = active_input.map(|s| json!(s)).unwrap_or(Value::Null);
     v["presets_cli"] = json!(if prc == 0 { pout.trim() } else { "" });
+    v["synced"] = json!(brc == 0 && src == 0);
     v
 }
 
@@ -1430,7 +1612,8 @@ pub fn ppd_get() -> Option<String> {
 pub fn status_snapshot(root: &Path, read_running_dsdt: bool) -> Value {
     let abi = module_abi(root);
     let driver = nvidia_driver_version();
-    let audio = audio_basic();
+    let audio = audio_runtime();
+    let asusctl = asusctl_state();
     let batt = battery_info();
     let timestamp_epoch = now_epoch();
     let on_ac = batt["on_ac"].clone();
@@ -1465,7 +1648,9 @@ pub fn status_snapshot(root: &Path, read_running_dsdt: bool) -> Value {
             "ppd_profile": ppd_get(),
             "platform_profile": read_trim("/sys/firmware/acpi/platform_profile"),
             "platform_profile_choices": read_trim("/sys/firmware/acpi/platform_profile_choices"),
+            "epp": read_trim("/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference"),
         },
+        "asusctl": asusctl,
         "cardwire": cardwire_state(),
         "eco_boot": eco_status(root),
         "policy_auto": policy_auto_status(root),

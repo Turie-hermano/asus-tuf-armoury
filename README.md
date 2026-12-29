@@ -128,3 +128,39 @@ como desfazer estão em [docs/software.md](docs/software.md).
   a fonte → tudo na bateria, incluindo driver/MUX/brilho/GameVisual/suspensão/
   cardwire) está em `bin/asustuf-final-hardware-test` e
   [docs/final-hardware-test.md](docs/final-hardware-test.md).
+
+## Integrações sincronizadas (cardwire, asusctl, Easy Effects)
+
+O daemon `asustufd` (método D-Bus `GetStatus`) expõe um snapshot único e
+sincronizado usado pela UI:
+
+- **cardwire:** serviço, modo atual (`Ultra/Standard/Eco`), bloqueio da dGPU,
+  estado de energia (`D3cold`/`D0`), seguradores e configs; com o
+  `cardwired` parado o status é tratado como estado normal ("parado"), sem
+  expor o erro cru `Cannot communicate with cardwired`; o helper inicia o
+  serviço ao aplicar um modo;
+- **asusctl/asusd:** perfil ativo/AC/bateria, `platform_profile`, EPP, PPD,
+  curvas de ventoinha e flags do `asusd.ron`;
+- **Easy Effects:** processo, bypass global, presets ativos de saída/entrada
+  (`Dolby Balanced`, `Cancelamento de ruído` etc.), listas de presets e
+  autoload; as consultas `flatpak run --command=easyeffects` rodam em paralelo
+  no daemon.
+
+A UI atualiza o snapshot periodicamente e após cada ação; a página **GPU e
+MUX** foi redesenhada no estilo Armoury Crate com os três modos grandes
+(**Ultimate**, **Standard**, **Eco**), estado do painel/RTX e explicações
+básicas. Dados técnicos crus (atributos, ABI, PIDs, JSON) ficam ocultos por
+padrão na seção **Avançado** da página Sistema (para suporte), mantendo todos
+os recursos e uma experiência mais simples.
+
+## Flatpak
+
+O manifesto Flatpak está na raiz (`io.github.turiehermano24_tech.TufControl.yml`)
+e os metadados em `flatpak/` (desktop, metainfo, ícone e instruções em
+[flatpak/README.md](flatpak/README.md)). O Flatpak fornece a **interface**; o
+driver, o helper root e o daemon `asustufd` ficam instalados no **host** e são
+acessados via D-Bus de sessão (`org.asustuf.Control`) + `flatpak-spawn --host
+pkexec`. O manifesto foi preparado/validado estaticamente; falta
+`flatpak-builder` + `org.kde.Sdk//6.11` instalados para gerar o bundle neste
+ambiente.
+

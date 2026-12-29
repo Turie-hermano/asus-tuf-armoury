@@ -1,0 +1,41 @@
+app-id: io.github.turiehermano24_tech.TufControl
+runtime: org.kde.Platform
+runtime-version: '6.11'
+sdk: org.kde.Sdk
+command: asustuf-control
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Comunicação com o daemon/helper hospedeiros (asustufd no host)
+  - --talk-name=org.asustuf.Control
+  - --talk-name=org.freedesktop.Flatpak
+  - --env=ASUSTUF_HOST_ROOT=/usr/local/lib/asustuf-armoury
+modules:
+  - name: asustuf-armoury
+    buildsystem: simple
+    build-commands:
+      - mkdir -p build/ui-obj build/ui-moc
+      - qmake6 ui/asustuf-control.pro -o build/ui-obj/Makefile
+      - make -C build/ui-obj -j${FLATPAK_BUILDER_N_JOBS:-2}
+      - install -Dm755 build/asustuf-control /app/bin/asustuf-control
+      - install -d /app/share/asustuf-armoury
+      - cp -a ui /app/share/asustuf-armoury/ui
+      - cp -a gamevisual /app/share/asustuf-armoury/gamevisual
+      - install -Dm644 flatpak/io.github.turiehermano24_tech.TufControl.desktop /app/share/applications/io.github.turiehermano24_tech.TufControl.desktop
+      - install -Dm644 flatpak/io.github.turiehermano24_tech.TufControl.metainfo.xml /app/share/metainfo/io.github.turiehermano24_tech.TufControl.metainfo.xml
+      - install -Dm644 flatpak/icon.svg /app/share/icons/hicolor/scalable/apps/io.github.turiehermano24_tech.TufControl.svg
+    sources:
+      - type: dir
+        path: .
+        skip:
+          - .git
+          - .gitmodules
+          - .gitignore
+          - driver
+          - results
+          - build
+          - daemon/target
+          - docs/img
+          - data

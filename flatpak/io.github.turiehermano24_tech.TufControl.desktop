@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=TUF Control
+Name[pt_BR]=TUF Control
+Comment=Central de controle Linux para ASUS TUF Gaming F15 FX507VV
+Comment[pt_BR]=Central de controle Linux para ASUS TUF Gaming F15 FX507VV
+Exec=asustuf-control
+Icon=io.github.turiehermano24_tech.TufControl
+Terminal=false
+Categories=System;Settings;Monitor;
+Keywords=ASUS;TUF;GPU;MUX;GameVisual;Fan;Audio;
+StartupNotify=true
+StartupWMClass=io.github.turiehermano24_tech.TufControl

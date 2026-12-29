@@ -16,12 +16,21 @@
 #include <QVariantList>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QThread>
+
+static bool isFlatpak()
+{
+    return QFileInfo::exists(QStringLiteral("/.flatpak-info"))
+        || !qEnvironmentVariable("FLATPAK_ID").isEmpty();
+}
 
 static QString findRoot()
 {
     const QString env = qEnvironmentVariable("ASUSTUF_ROOT");
     if (!env.isEmpty() && QFileInfo::exists(env + "/gamevisual/index.json"))
         return QDir(env).canonicalPath();
+    if (isFlatpak() && QFileInfo::exists(QStringLiteral("/app/share/asustuf-armoury/gamevisual/index.json")))
+        return QStringLiteral("/app/share/asustuf-armoury");
     QDir dir(QCoreApplication::applicationDirPath());
     for (int i = 0; i < 5; ++i) {
         if (QFileInfo::exists(dir.absoluteFilePath("gamevisual/index.json")))
@@ -49,24 +58,58 @@ QString Backend::errorJson(const QString &message) const
     return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
 }
 
+static void tryStartHostDaemon(const QString &root)
+{
+    if (isFlatpak()) {
+        const QString spawn = QStandardPaths::findExecutable(QStringLiteral("flatpak-spawn"));
+        if (spawn.isEmpty())
+            return;
+        QProcess p;
+        p.start(spawn, {QStringLiteral("--host"), QStringLiteral("systemctl"),
+                        QStringLiteral("--user"), QStringLiteral("start"), QStringLiteral("asustufd.service")});
+        p.waitForFinished(4000);
+        return;
+    }
+    const QString daemon = root + QStringLiteral("/daemon/target/release/asustufd");
+    if (QFileInfo::exists(daemon))
+        QProcess::startDetached(daemon, {QStringLiteral("--root"), root});
+}
+
 QString Backend::callDaemon(const QString &method, const QVariantList &args, int timeoutMs)
 {
-    QDBusInterface iface(QStringLiteral("org.asustuf.Control"),
-                         QStringLiteral("/org/asustuf/Control"),
-                         QStringLiteral("org.asustuf.Control"),
-                         QDBusConnection::sessionBus());
-    iface.setTimeout(timeoutMs);
-    QDBusMessage msg = iface.callWithArgumentList(QDBus::Block, method, args);
-    if (msg.type() == QDBusMessage::ErrorMessage) {
-        return errorJson(QStringLiteral("daemon indisponível (%1): %2")
-                             .arg(method, msg.errorMessage()));
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        QDBusInterface iface(QStringLiteral("org.asustuf.Control"),
+                             QStringLiteral("/org/asustuf/Control"),
+                             QStringLiteral("org.asustuf.Control"),
+                             QDBusConnection::sessionBus());
+        iface.setTimeout(timeoutMs);
+        QDBusMessage msg = iface.callWithArgumentList(QDBus::Block, method, args);
+        if (msg.type() != QDBusMessage::ErrorMessage) {
+            if (msg.arguments().isEmpty())
+                return errorJson(QStringLiteral("resposta vazia do daemon em %1").arg(method));
+            const QString s = msg.arguments().constFirst().toString();
+            if (s.trimmed().isEmpty())
+                return errorJson(QStringLiteral("resposta vazia do daemon em %1").arg(method));
+            return s;
+        }
+        if (attempt == 0) {
+            tryStartHostDaemon(m_root);
+            for (int i = 0; i < 8; ++i) {
+                QThread::msleep(150);
+                QDBusInterface check(QStringLiteral("org.asustuf.Control"),
+                                     QStringLiteral("/org/asustuf/Control"),
+                                     QStringLiteral("org.asustuf.Control"),
+                                     QDBusConnection::sessionBus());
+                if (check.isValid())
+                    break;
+            }
+            continue;
+        }
+        return errorJson(isFlatpak()
+                             ? QStringLiteral("Serviço hospedeiro indisponível. Instale o backend do TUF Control no host (helper/daemon + driver) e execute: systemctl --user enable --now asustufd.service")
+                             : QStringLiteral("daemon indisponível (%1): %2").arg(method, msg.errorMessage()));
     }
-    if (msg.arguments().isEmpty())
-        return errorJson(QStringLiteral("resposta vazia do daemon em %1").arg(method));
-    const QString s = msg.arguments().constFirst().toString();
-    if (s.trimmed().isEmpty())
-        return errorJson(QStringLiteral("resposta vazia do daemon em %1").arg(method));
-    return s;
+    return errorJson(QStringLiteral("daemon indisponível"));
 }
 
 QString Backend::status()
@@ -133,12 +176,13 @@ QString Backend::setAudioBypass(bool bypass)
 
 QString Backend::runHelper(const QStringList &args)
 {
-    const QString helper = m_root + "/daemon/target/release/asustuf-helper";
-    if (!QFileInfo::exists(helper))
+    const bool flatpak = isFlatpak();
+    const QString hostRoot = flatpak
+        ? qEnvironmentVariable("ASUSTUF_HOST_ROOT", QStringLiteral("/usr/local/lib/asustuf-armoury"))
+        : m_root;
+    const QString helper = hostRoot + QStringLiteral("/daemon/target/release/asustuf-helper");
+    if (!flatpak && !QFileInfo::exists(helper))
         return errorJson(QStringLiteral("helper não compilado: %1 (rode bin/asustuf-build-all)").arg(helper));
-    const QString pkexec = QStandardPaths::findExecutable(QStringLiteral("pkexec"));
-    if (pkexec.isEmpty())
-        return errorJson(QStringLiteral("pkexec não encontrado"));
     QString user = qEnvironmentVariable("ASUSTUF_USER");
     if (user.isEmpty())
         user = qEnvironmentVariable("USER");
@@ -146,16 +190,29 @@ QString Backend::runHelper(const QStringList &args)
         user = QStringLiteral("turie");
 
     QStringList envArgs;
-    envArgs << QStringLiteral("ASUSTUF_ROOT=") + m_root
+    envArgs << QStringLiteral("ASUSTUF_ROOT=") + hostRoot
             << QStringLiteral("ASUSTUF_USER=") + user
             << QStringLiteral("ASUSTUF_HOME=") + QDir::homePath()
+            << QStringLiteral("ASUSTUF_DRIVER_ROOT=") + hostRoot + QStringLiteral("/driver")
             << QStringLiteral("PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
     QStringList prog;
-    prog << QStringLiteral("/usr/bin/env") << envArgs << helper << args;
+    QString launcher;
+    if (flatpak) {
+        launcher = QStandardPaths::findExecutable(QStringLiteral("flatpak-spawn"));
+        if (launcher.isEmpty())
+            return errorJson(QStringLiteral("flatpak-spawn não encontrado; execute: flatpak run --command=flatpak-spawn ..."));
+        prog << launcher << QStringLiteral("--host") << QStringLiteral("/usr/bin/pkexec")
+             << QStringLiteral("/usr/bin/env") << envArgs << helper << args;
+    } else {
+        launcher = QStandardPaths::findExecutable(QStringLiteral("pkexec"));
+        if (launcher.isEmpty())
+            return errorJson(QStringLiteral("pkexec não encontrado"));
+        prog << QStringLiteral("/usr/bin/env") << envArgs << helper << args;
+    }
 
     QProcess proc;
     proc.setProcessChannelMode(QProcess::SeparateChannels);
-    proc.start(pkexec, prog);
+    proc.start(launcher, prog);
     if (!proc.waitForStarted(5000))
         return errorJson(QStringLiteral("falha ao iniciar pkexec: %1").arg(proc.errorString()));
     if (!proc.waitForFinished(240000)) {
@@ -181,6 +238,15 @@ QString Backend::runHelper(const QStringList &args)
 QString Backend::openLogs()
 {
     const QString path = QStringLiteral("/var/log/asustuf-lab/latest");
+    if (isFlatpak()) {
+        const QString spawn = QStandardPaths::findExecutable(QStringLiteral("flatpak-spawn"));
+        if (!spawn.isEmpty())
+            QProcess::startDetached(spawn, {QStringLiteral("--host"), QStringLiteral("xdg-open"), path});
+        QJsonObject o;
+        o.insert(QStringLiteral("ok"), true);
+        o.insert(QStringLiteral("path"), path);
+        return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+    }
     if (!QFileInfo::exists(path))
         return errorJson(QStringLiteral("nenhum log de laboratório em %1").arg(path));
     QDesktopServices::openUrl(QUrl::fromLocalFile(path));

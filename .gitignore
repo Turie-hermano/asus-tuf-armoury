@@ -21,3 +21,9 @@ Thumbs.db
 *~
 .vscode/
 .idea/
+
+# Flatpak build artifacts
+/.flatpak-builder/
+/build-flatpak/
+/repo/
+*.flatpak
