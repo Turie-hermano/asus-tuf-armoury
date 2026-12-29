@@ -1,6 +1,6 @@
 # Armoury recriado / TUF Control — pacote de SOFTWARE.
 # O driver de MUX (módulo asustufmux + scripts asustuf-mux-*) vem do pacote
-# obrigatório `asus-tuf-control` (repo github.com/turiehermano24-tech/asus-tuf-control).
+# obrigatório `asus-tuf-control` (repo github.com/Turie-hermano/asus-tuf-control).
 # Esqueleto experimental; não testado com makepkg completo neste ambiente.
 
 pkgname=asus-tuf-armoury
@@ -8,7 +8,7 @@ pkgver=0.1.0
 pkgrel=1
 pkgdesc="Armoury recriado / TUF Control para ASUS TUF FX507VV (software; requer driver asus-tuf-control)"
 arch=('x86_64')
-url="https://github.com/turiehermano24-tech/asus-tuf-armoury"
+url="https://github.com/Turie-hermano/asus-tuf-armoury"
 license=('MIT')
 depends=('asus-tuf-control' 'cardwire' 'asusctl' 'power-profiles-daemon' 'flatpak'
          'kscreen' 'python' 'python-dbus' 'qt6-declarative' 'kirigami' 'lcms2'
@@ -17,7 +17,7 @@ makedepends=('rust' 'gcc' 'pkgconf' 'qt6-base' 'qt6-tools' 'git')
 optdepends=('nvidia-open: módulos open da NVIDIA'
             'linux-cachyos-headers: headers para o driver no CachyOS'
             'linux-headers: headers para o driver no Arch')
-source=("git+https://github.com/turiehermano24-tech/asus-tuf-armoury.git#branch=main")
+source=("git+https://github.com/Turie-hermano/asus-tuf-armoury.git#branch=main")
 sha256sums=('SKIP')
 
 build() {

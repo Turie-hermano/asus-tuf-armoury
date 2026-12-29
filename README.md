@@ -1,5 +1,7 @@
 # asus-tuf-armoury
 
+Projeto pessoal desenvolvido com assistência de IA, validado em hardware próprio.
+
 **Armoury recriado / TUF Control** — central de controle Linux para o
 **ASUS TUF Gaming F15 FX507VV** (Qt6/QML + Kirigami, daemon D-Bus em Rust,
 helper privilegiado, GameVisual real, áudio, bateria/política, brilho por modo
@@ -7,8 +9,19 @@ do MUX, wake e atualizações).
 
 Este repositório é o **software**. O driver de MUX ao vivo (módulo de kernel
 `asustufmux` + preflight/status/switch + fallback WMI) vive no repositório
-obrigatório **[asus-tuf-control](https://github.com/turiehermano24-tech/asus-tuf-control)**,
+obrigatório **[asus-tuf-control](https://github.com/Turie-hermano/asus-tuf-control)**,
 incluído aqui como submódulo em `driver/`.
+
+
+## Capturas da interface
+
+| Visão geral | GPU e MUX |
+|---|---|
+| ![Visão geral](docs/img/tuf-control-visao-geral.png) | ![GPU e MUX](docs/img/tuf-control-gpu-mux.png) |
+
+| GameVisual | Áudio |
+|---|---|
+| ![GameVisual](docs/img/tuf-control-gamevisual.png) | ![Áudio](docs/img/tuf-control-audio.png) |
 
 ## Dependência obrigatória: driver `asus-tuf-control`
 
@@ -24,7 +37,7 @@ incluído aqui como submódulo em `driver/`.
 - Para inicializar o clone com o driver:
 
 ```bash
-git clone --recurse-submodules https://github.com/turiehermano24-tech/asus-tuf-armoury.git
+git clone --recurse-submodules https://github.com/Turie-hermano/asus-tuf-armoury.git
 # ou, se já clonou:
 git submodule update --init --recursive
 ```
@@ -155,7 +168,7 @@ os recursos e uma experiência mais simples.
 
 ## Flatpak
 
-O manifesto Flatpak está na raiz (`io.github.turiehermano24_tech.TufControl.yml`)
+O manifesto Flatpak está na raiz (`io.github.Turie_hermano.TufControl.yml`)
 e os metadados em `flatpak/` (desktop, metainfo, ícone e instruções em
 [flatpak/README.md](flatpak/README.md)). O Flatpak fornece a **interface**; o
 driver, o helper root e o daemon `asustufd` ficam instalados no **host** e são

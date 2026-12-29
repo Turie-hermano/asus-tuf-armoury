@@ -30,16 +30,16 @@ Requisitos de build: `flatpak`, `flatpak-builder`, runtime/SDK
 ```bash
 flatpak install --user flathub org.kde.Platform//6.11 org.kde.Sdk//6.11
 flatpak-builder --user --install --force-clean build-flatpak \
-  io.github.turiehermano24_tech.TufControl.yml
-flatpak run io.github.turiehermano24_tech.TufControl
+  io.github.Turie_hermano.TufControl.yml
+flatpak run io.github.Turie_hermano.TufControl
 ```
 
 `flatpak-builder` não está instalado nesta máquina no momento; o manifesto foi
 preparado e validado estaticamente. Para instalar apenas o bundle gerado:
 
 ```bash
-flatpak-builder --repo=repo --force-clean build-flatpak io.github.turiehermano24_tech.TufControl.yml
-flatpak build-bundle repo TufControl.flatpak io.github.turiehermano24_tech.TufControl
+flatpak-builder --repo=repo --force-clean build-flatpak io.github.Turie_hermano.TufControl.yml
+flatpak build-bundle repo TufControl.flatpak io.github.Turie_hermano.TufControl
 flatpak install --user TufControl.flatpak
 ```
 
@@ -53,7 +53,7 @@ systemctl --user enable --now asustufd.service   # se o pacote estiver instalado
 # ou: nohup ~/Documentos/asus-tuf-armoury/daemon/target/release/asustufd --root ~/Documentos/asus-tuf-armoury &
 flatpak override --user \
   --env=ASUSTUF_HOST_ROOT=$HOME/Documentos/asus-tuf-armoury \
-  io.github.turiehermano24_tech.TufControl
+  io.github.Turie_hermano.TufControl
 ```
 
 O helper é chamado como root via `flatpak-spawn --host pkexec /usr/bin/env

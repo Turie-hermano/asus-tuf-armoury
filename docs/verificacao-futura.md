@@ -105,7 +105,7 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
 - UI redesenhada no estilo Armoury Crate (paleta vermelho/preto, cartões
   angulares, página GPU e MUX com Ultimate/Standard/Eco, textos simplificados);
   dados técnicos crus ficam ocultos na seção Avançado da página Sistema.
-- Flatpak preparado: `io.github.turiehermano24_tech.TufControl.yml` +
+- Flatpak preparado: `io.github.Turie_hermano.TufControl.yml` +
   `flatpak/` (desktop/metainfo/ícone/README). **Falta testar o build real**:
   instalar `flatpak-builder` e `org.kde.Sdk//6.11`, gerar o bundle e validar
   no sandbox a comunicação com o daemon do host, o `flatpak-spawn --host

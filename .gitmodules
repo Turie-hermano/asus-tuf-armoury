@@ -1,4 +1,4 @@
 [submodule "driver"]
 	path = driver
-	url = https://github.com/turiehermano24-tech/asus-tuf-control.git
+	url = https://github.com/Turie-hermano/asus-tuf-control.git
 	branch = asus-tuf-fx507vv

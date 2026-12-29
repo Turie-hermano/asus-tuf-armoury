@@ -1,4 +1,4 @@
-app-id: io.github.turiehermano24_tech.TufControl
+app-id: io.github.Turie_hermano.TufControl
 runtime: org.kde.Platform
 runtime-version: '6.11'
 sdk: org.kde.Sdk
@@ -23,9 +23,9 @@ modules:
       - install -d /app/share/asustuf-armoury
       - cp -a ui /app/share/asustuf-armoury/ui
       - cp -a gamevisual /app/share/asustuf-armoury/gamevisual
-      - install -Dm644 flatpak/io.github.turiehermano24_tech.TufControl.desktop /app/share/applications/io.github.turiehermano24_tech.TufControl.desktop
-      - install -Dm644 flatpak/io.github.turiehermano24_tech.TufControl.metainfo.xml /app/share/metainfo/io.github.turiehermano24_tech.TufControl.metainfo.xml
-      - install -Dm644 flatpak/icon.svg /app/share/icons/hicolor/scalable/apps/io.github.turiehermano24_tech.TufControl.svg
+      - install -Dm644 flatpak/io.github.Turie_hermano.TufControl.desktop /app/share/applications/io.github.Turie_hermano.TufControl.desktop
+      - install -Dm644 flatpak/io.github.Turie_hermano.TufControl.metainfo.xml /app/share/metainfo/io.github.Turie_hermano.TufControl.metainfo.xml
+      - install -Dm644 flatpak/icon.svg /app/share/icons/hicolor/scalable/apps/io.github.Turie_hermano.TufControl.svg
     sources:
       - type: dir
         path: .

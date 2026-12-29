@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.turiehermano24_tech.TufControl</id>
+  <id>io.github.Turie_hermano.TufControl</id>
   <metadata_license>MIT</metadata_license>
   <project_license>MIT</project_license>
   <name>TUF Control</name>
@@ -10,7 +10,7 @@
     <p>Controle de GPU/MUX (Ultimate, Standard e Eco), GameVisual, perfis de energia, áudio, bateria, economia da RTX 4060 e atualizações do sistema.</p>
     <p>Interface própria para Linux com estética inspirada no Armoury Crate. O driver de MUX e o backend privilegiado são instalados no sistema hospedeiro; o aplicativo Flatpak fornece a interface e se comunica com o serviço local.</p>
   </description>
-  <launchable type="desktop-id">io.github.turiehermano24_tech.TufControl.desktop</launchable>
+  <launchable type="desktop-id">io.github.Turie_hermano.TufControl.desktop</launchable>
   <provides>
     <binary>asustuf-control</binary>
   </provides>
@@ -18,7 +18,7 @@
     <category>System</category>
     <category>Settings</category>
   </categories>
-  <url type="homepage">https://github.com/turiehermano24-tech/asus-tuf-armoury</url>
+  <url type="homepage">https://github.com/Turie-hermano/asus-tuf-armoury</url>
   <content_rating type="oars-1.1"/>
   <releases>
     <release version="0.1.0" date="2026-12-29"/>
