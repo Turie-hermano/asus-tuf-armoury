@@ -4,8 +4,11 @@
 #include <QDBusConnection>
 #include <QDBusInterface>
 #include <QDBusMessage>
+#include <QDBusPendingCall>
+#include <QDBusPendingCallWatcher>
 #include <QDBusVariant>
 #include <QDesktopServices>
+#include <QEventLoop>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -17,6 +20,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QThread>
+#include <QTimer>
 
 static bool isFlatpak()
 {
@@ -88,7 +92,32 @@ QString Backend::callDaemon(const QString &method, const QVariantList &args, int
                              QStringLiteral("org.asustuf.Control"),
                              QDBusConnection::sessionBus());
         iface.setTimeout(timeoutMs);
-        QDBusMessage msg = iface.callWithArgumentList(QDBus::Block, method, args);
+        QDBusPendingCall pending = iface.asyncCallWithArgumentList(method, args);
+        QDBusMessage msg;
+        bool timedOut = false;
+        if (pending.isError()) {
+            msg = QDBusMessage::createError(pending.error());
+        } else if (pending.isFinished()) {
+            msg = pending.reply();
+        } else {
+            QEventLoop loop;
+            QTimer timer;
+            timer.setSingleShot(true);
+            timer.setInterval(timeoutMs);
+            QDBusPendingCallWatcher watcher(pending);
+            QObject::connect(&watcher, &QDBusPendingCallWatcher::finished, &loop, &QEventLoop::quit);
+            QObject::connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
+            timer.start();
+            loop.exec();
+            if (pending.isFinished()) {
+                msg = pending.reply();
+            } else {
+                timedOut = true;
+            }
+        }
+        if (timedOut) {
+            return errorJson(QStringLiteral("tempo esgotado aguardando o daemon em %1 (%2 ms)").arg(method).arg(timeoutMs));
+        }
         if (msg.type() != QDBusMessage::ErrorMessage) {
             if (msg.arguments().isEmpty())
                 return errorJson(QStringLiteral("resposta vazia do daemon em %1").arg(method));
@@ -252,8 +281,21 @@ QString Backend::runHelper(const QStringList &args)
     proc.start(launcher, prog);
     if (!proc.waitForStarted(5000))
         return errorJson(QStringLiteral("falha ao iniciar pkexec: %1").arg(proc.errorString()));
-    if (!proc.waitForFinished(240000)) {
+    bool helperTimedOut = false;
+    QEventLoop helperLoop;
+    QTimer helperTimer;
+    helperTimer.setSingleShot(true);
+    helperTimer.setInterval(240000);
+    QObject::connect(&proc, &QProcess::finished, &helperLoop, &QEventLoop::quit);
+    QObject::connect(&helperTimer, &QTimer::timeout, [&]() {
+        helperTimedOut = true;
         proc.kill();
+        helperLoop.quit();
+    });
+    helperTimer.start();
+    if (proc.state() != QProcess::NotRunning)
+        helperLoop.exec();
+    if (helperTimedOut) {
         proc.waitForFinished(2000);
         return errorJson(QStringLiteral("tempo esgotado aguardando o helper (autenticação ou operação)"));
     }

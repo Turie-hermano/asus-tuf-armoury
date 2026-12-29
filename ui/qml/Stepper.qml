@@ -7,7 +7,6 @@ Item {
     property int value: 0
     property int minimum: 0
     property int maximum: 6
-    property bool enabled: true
     signal changed(int newValue)
 
     implicitWidth: 240

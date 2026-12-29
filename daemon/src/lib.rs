@@ -2065,13 +2065,49 @@ pub fn ppd_get() -> Option<String> {
 
 /// Snapshot completo do sistema. `read_running_dsdt` só funciona como root.
 pub fn status_snapshot(root: &Path, read_running_dsdt: bool) -> Value {
+    // status_snapshot é chamado pela UI a cada atualização; várias leituras
+    // dependem de subprocessos lentos (Easy Effects/Flatpak, asusctl,
+    // kscreen-doctor, scripts Python). Execute os grupos independentes em
+    // paralelo para não segurar a UI por ~2 s.
+    let h_audio = std::thread::spawn(audio_runtime);
+    let h_asus = std::thread::spawn(asusctl_state);
+    let root_a = root.to_path_buf();
+    let h_core = std::thread::spawn(move || {
+        (
+            cardwire_state(),
+            eco_status(&root_a),
+            policy_auto_status(&root_a),
+            wake_checks(read_running_dsdt),
+            monitoring(),
+        )
+    });
+    let root_b = root.to_path_buf();
+    let h_brightness = { let r = root_b.clone(); std::thread::spawn(move || brightness_state(&r)) };
+    let h_gamevisual = { let r = root_b.clone(); std::thread::spawn(move || gamevisual_status(&r)) };
+    let h_keyrgb = { let r = root_b.clone(); std::thread::spawn(move || keyboard_rgb_state(&r)) };
+    let h_cpucores = { let r = root_b.clone(); std::thread::spawn(move || cpu_cores_state(&r)) };
+    let h_display = { let r = root_b.clone(); std::thread::spawn(move || display_mode_state(&r)) };
+    let h_syscfg = std::thread::spawn(system_config_state);
+
     let abi = module_abi(root);
     let driver = nvidia_driver_version();
-    let audio = audio_runtime();
-    let asusctl = asusctl_state();
     let batt = battery_info();
     let timestamp_epoch = now_epoch();
     let on_ac = batt["on_ac"].clone();
+    let attrs = asus_attrs();
+    let ppd = ppd_get();
+
+    let audio = h_audio.join().unwrap_or_else(|_| json!({"ok": false, "error": "audio thread falhou"}));
+    let asusctl = h_asus.join().unwrap_or_else(|_| json!({"ok": false, "error": "asusctl thread falhou"}));
+    let (cardwire, eco_boot, policy_auto, wake, monitoring_val) = h_core.join().unwrap_or_else(|_| (
+        json!({"ok": false, "error": "core thread falhou"}), Value::Null, Value::Null, Value::Null, Value::Null));
+    let brightness = h_brightness.join().unwrap_or(Value::Null);
+    let gamevisual = h_gamevisual.join().unwrap_or(Value::Null);
+    let keyboard_rgb = h_keyrgb.join().unwrap_or(Value::Null);
+    let cpu_cores = h_cpucores.join().unwrap_or(Value::Null);
+    let display = h_display.join().unwrap_or(Value::Null);
+    let system_config = h_syscfg.join().unwrap_or(Value::Null);
+
     let ee_running = audio["running"].clone();
     json!({
         "ok": true,
@@ -2096,30 +2132,30 @@ pub fn status_snapshot(root: &Path, read_running_dsdt: bool) -> Value {
             "asustufmux_proc": Path::new("/proc/asustufmux").exists(),
             "kwin_pid": kwin_pid(),
         },
-        "asus_attrs": asus_attrs(),
+        "asus_attrs": attrs,
         "power": {
             "on_ac": on_ac,
             "battery": batt,
-            "ppd_profile": ppd_get(),
+            "ppd_profile": ppd,
             "platform_profile": read_trim("/sys/firmware/acpi/platform_profile"),
             "platform_profile_choices": read_trim("/sys/firmware/acpi/platform_profile_choices"),
             "epp": read_trim("/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference"),
         },
         "asusctl": asusctl,
-        "cardwire": cardwire_state(),
-        "eco_boot": eco_status(root),
-        "policy_auto": policy_auto_status(root),
-        "brightness": brightness_state(root),
-        "gamevisual": gamevisual_status(root),
+        "cardwire": cardwire,
+        "eco_boot": eco_boot,
+        "policy_auto": policy_auto,
+        "brightness": brightness,
+        "gamevisual": gamevisual,
         "audio": audio,
-        "keyboard_rgb": keyboard_rgb_state(root),
-        "cpu_cores": cpu_cores_state(root),
-        "display": display_mode_state(root),
+        "keyboard_rgb": keyboard_rgb,
+        "cpu_cores": cpu_cores,
+        "display": display,
         "eco_refresh": eco_refresh_state(),
-        "system_config": system_config_state(),
+        "system_config": system_config,
         "manual_mode": manual_mode_state(),
-        "wake": wake_checks(read_running_dsdt),
-        "monitoring": monitoring(),
+        "wake": wake,
+        "monitoring": monitoring_val,
         "services": {
             "asusd": systemd_active("asusd"),
             "power-profiles-daemon": systemd_active("power-profiles-daemon"),
