@@ -46,10 +46,11 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
    hybrid/integrated + perfil de boot).
 5. **Driver `asus-tuf-control`** — o submódulo `driver/` agora aponta para
    `d5558c1`: inclui hook de suspensão `asustuf-mux-suspend-guard` (Xid 31/154),
-   limite de 1 ciclo por boot via `/run/asustuf-mux/live-switch.state`
-   (override `ASUSTUF_MUX_ALLOW_MULTI=1` só para laboratório) e udev `change`
-   único após `connected` (mitigação Xid 13). Validar em hardware: 1 ciclo sem
-   Xid 13; 2º ciclo recusado; suspensão bloqueada após MUX ao vivo e liberada
+   limite de 1 ciclo completo por boot (ida+volta = até 2 trocas, ex.: `dgpu` e
+   `igpu`) via `/run/asustuf-mux/live-switch.state` (override
+   `ASUSTUF_MUX_ALLOW_MULTI=1` só para laboratório) e udev `change` único após
+   `connected` (mitigação Xid 13). Validar em hardware: 1 ciclo (ida+volta) sem
+   Xid 13; 3ª troca/2º ciclo recusado; suspensão bloqueada após MUX ao vivo e liberada
    após reboot; fallback WMI; `makepkg`/DKMS real. O laboratório noturno que
    roda múltiplos ciclos precisa exportar/encaminhar `ASUSTUF_MUX_ALLOW_MULTI=1`
    (e o teste final deve continuar com 1 ciclo por boot).
