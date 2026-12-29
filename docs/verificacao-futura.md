@@ -55,3 +55,38 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
    (e o teste final deve continuar com 1 ciclo por boot).
 6. **Testes estáticos** — manter `asustuf-final-test --static` e self-tests
    passando após as mudanças do outro agente.
+
+## Verificado em 2026-12-29 (sem reboot, com sudo temporário)
+
+- **Build completo:** `bin/asustuf-build-all` OK (ferramentas C, daemon/helper
+  Rust release, UI Qt6/QML+Kirigami). `make -C driver/kernel` OK no kernel
+  `7.4.0-3-cachyos`; `modinfo` confirma `allow_switch` e vermagic.
+- **Testes estáticos/self-tests:** `cargo test` 7/7; self-tests de
+  `asustuf-brightness` (11), `eco-boot` (13), `battery-test` (8),
+  `night-lab` (31), `quiet-wake-test` (10), `final-hardware-test` (30),
+  `final-test` (22), `policy-daemon` (22); `final-test --static` 21 PASS.
+- **Preflight read-only (root):** PASS no driver atualizado (`d5558c1`),
+  `muxDisplayMask=0x00000800`, display eDP `DYNAMIC(switchable)`,
+  `muxStatus=0x11` (INTEGRATED_GPU), módulo descarregado ao final.
+- **Guard de suspensão (driver):** testado com estado temporário: bloqueia
+  (`rc=1`) com `/run/asustuf-mux/live-switch.state` e permite (`rc=0`) sem ele;
+  hook instalado pelo `PKGBUILD` (instalação real ainda pendente de teste em
+  hardware/pacote).
+- **Eco no boot (root, sem reboot):** `asustuf-helper eco enable` real aplicou
+  patch em `/etc/asusd/asusd.ron` (reload inotify confirmado no journal:
+  `asusd.ron updated externally`), criou/habilitou
+  `asustuf-eco-profile.service` e drop-ins; `eco status` mostrou
+  `fully_applied=true` e `asusd_guard.ok=true`; `eco apply-boot-profile`
+  executou (na ocasião com carregador conectado: aplicou `performance` +
+  EPP `balance_performance` em 16 CPUs); `eco disable` removeu estado/unit/
+  drop-ins, restaurou `cardwired` disabled/inactive, `eco status` voltou a
+  `enabled=false`. Estado basal restaurado manualmente após o teste: bytes de
+  `/etc/asusd/asusd.ron` iguais ao backup (sha256 `2e6943bf…`), perfil
+  `balanced`, EPP `balance_power`, atributos `80/25/40/70/1`, `nvidia-powerd`
+  ativo.
+- **Ainda não validado (fica para o teste de uso real/reboot):** boot Eco real
+  com `asustuf-eco-profile.service` antes do cardwired/display manager;
+  `policy --execute` em D3cold (early-return/`d3cold_preservado` sem wake e sem
+  NVRM assert); troca explícita Quiet sem assert; MUX ao vivo com udev único
+  (Xid 13); recusa do 2º ciclo; suspensão bloqueada após MUX e liberada após
+  reboot; fallback WMI; revisão visual da UI contra o Armoury Crate.
