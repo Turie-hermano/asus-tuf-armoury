@@ -85,6 +85,7 @@ Kirigami.ApplicationWindow {
     readonly property var ecoRefresh: status.eco_refresh || ({})
     readonly property var systemConfig: status.system_config || ({})
     readonly property var manualMode: status.manual_mode || ({})
+    readonly property var nvidiaTelemetry: status.nvidia_telemetry || ({})
     readonly property var edp: gpu.edp_connectors || []
     readonly property var bat: (power.battery && power.battery.batteries && power.battery.batteries.length > 0) ? power.battery.batteries[0] : ({})
     readonly property string muxState: gpu.panel_mux || "unknown"
@@ -350,6 +351,10 @@ Kirigami.ApplicationWindow {
                 if (which === "gpu" && ((name.indexOf("nvidia") >= 0 || name.indexOf("amdgpu") >= 0) || label.indexOf("gpu") >= 0))
                     return Number(ts[j].celsius);
             }
+        }
+        if (which === "gpu") {
+            var nt = g(root.nvidiaTelemetry, "temperature_c", null);
+            if (nt !== null && root.nvidiaTelemetry.available === true) return Number(nt);
         }
         return null;
     }

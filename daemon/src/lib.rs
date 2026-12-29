@@ -1283,6 +1283,38 @@ pub fn fan_curves_for_profile(profile: &str) -> Value {
     })
 }
 
+pub fn nvidia_telemetry() -> Value {
+    let power = nvidia_power();
+    let state = power.get("power_state").and_then(|v| v.as_str()).unwrap_or("");
+    let runtime = power.get("runtime_status").and_then(|v| v.as_str()).unwrap_or("");
+    if state.eq_ignore_ascii_case("d3cold") || runtime.eq_ignore_ascii_case("suspended") {
+        return json!({"ok": false, "available": false, "reason": "dGPU em economia/suspensa; leitura não consultada para não acordá-la"});
+    }
+    let (rc, out, err) = cmd_output(
+        "timeout",
+        &["2", "nvidia-smi", "--query-gpu=temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw", "--format=csv,noheader,nounits"],
+    );
+    if rc != 0 {
+        return json!({"ok": false, "available": false, "error": format!("nvidia-smi rc={rc}: {}", err.trim())});
+    }
+    let line = out.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+    let f: Vec<&str> = line.split(',').map(|x| x.trim()).collect();
+    let num = |i: usize| -> Value {
+        f.get(i).and_then(|s| s.parse::<f64>().ok()).map(|v| json!((v * 10.0).round() / 10.0)).unwrap_or(Value::Null)
+    };
+    json!({
+        "ok": f.len() >= 5 && f[0].parse::<f64>().is_ok(),
+        "available": f.len() >= 5 && f[0].parse::<f64>().is_ok(),
+        "temperature_c": num(0),
+        "utilization_pct": num(1),
+        "memory_used_mb": num(2),
+        "memory_total_mb": num(3),
+        "power_w": num(4),
+        "nvidia_power_state": state,
+        "nvidia_runtime_status": runtime,
+    })
+}
+
 pub fn asusctl_state() -> Value {
     let (rc, out, err) = cmd_output("asusctl", &["profile", "get"]);
     let mut active_profile = String::new();
@@ -2071,6 +2103,7 @@ pub fn status_snapshot(root: &Path, read_running_dsdt: bool) -> Value {
     // paralelo para não segurar a UI por ~2 s.
     let h_audio = std::thread::spawn(audio_runtime);
     let h_asus = std::thread::spawn(asusctl_state);
+    let h_nv = std::thread::spawn(nvidia_telemetry);
     let root_a = root.to_path_buf();
     let h_core = std::thread::spawn(move || {
         (
@@ -2099,6 +2132,7 @@ pub fn status_snapshot(root: &Path, read_running_dsdt: bool) -> Value {
 
     let audio = h_audio.join().unwrap_or_else(|_| json!({"ok": false, "error": "audio thread falhou"}));
     let asusctl = h_asus.join().unwrap_or_else(|_| json!({"ok": false, "error": "asusctl thread falhou"}));
+    let nvidia_telemetry_val = h_nv.join().unwrap_or(Value::Null);
     let (cardwire, eco_boot, policy_auto, wake, monitoring_val) = h_core.join().unwrap_or_else(|_| (
         json!({"ok": false, "error": "core thread falhou"}), Value::Null, Value::Null, Value::Null, Value::Null));
     let brightness = h_brightness.join().unwrap_or(Value::Null);
@@ -2142,6 +2176,7 @@ pub fn status_snapshot(root: &Path, read_running_dsdt: bool) -> Value {
             "epp": read_trim("/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference"),
         },
         "asusctl": asusctl,
+        "nvidia_telemetry": nvidia_telemetry_val,
         "cardwire": cardwire,
         "eco_boot": eco_boot,
         "policy_auto": policy_auto,
