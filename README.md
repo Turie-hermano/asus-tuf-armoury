@@ -198,7 +198,7 @@ A página **Definições do sistema** (acessível pelo notebook na Visão geral 
 - **Configuração do sistema:** núcleos P-Core/E-Core online, touchpad (KWin D-Bus), atalho da Tecla AC (em integração), suspensão assistida opt-in (`suspend-then-hibernate` do systemd), sincronização do modo de energia (política automática AC↔bateria) e 60 Hz somente no modo Eco.
 - **Memória:** processos do usuário que não são do sistema, com seleção e botão **Liberar** (SIGTERM com confirmação e proteção de processos críticos).
 - **Desempenho da GPU:** modos Ultimate, Standard, Eco e Otimizado + processos usando a RTX 4060.
-- **Iluminação:** efeitos do RGB do teclado (Estático, Intermitente, Estroboscópio e Ciclo de cor), cor, tempo, brilho 0–3 via interface sysfs do `asus-nb-wmi`; o brilho da tela continua separado em Exibição → Tela e brilho.
+- **Iluminação:** efeitos do RGB do teclado (Estático, Intermitente, Estroboscópio e Ciclo de cor), cor escolhida em círculo de cores + brilho da cor, tempo e brilho do teclado 0–3 via interface sysfs do `asus-nb-wmi`; o brilho da tela continua separado em Exibição → Tela e brilho.
 - **Áudio:** Easy Effects (presets de alto-falantes e microfone, bypass) migrado para dentro do notebook.
 - **Monitor de recursos:** histórico local de CPU/RAM, temperaturas, ventoinhas, estado da GPU, memória/armazenamento e atalhos de diagnóstico.
 
@@ -221,8 +221,10 @@ TUF Control: **Fundo**, **Texto** e **Detalhes** (botões, seleção, ícones at
 e indicadores). O restante da paleta (painéis, bordas, textos secundários e
 estados de foco/erro) é derivado automaticamente dessas cores, com ajuste para
 temas claros e escuros. Há paletas prontas (Padrão, Meia-noite, Floresta,
-Vinho, Sépia e Papel), cores sugeridas, controles R/G/B e campo hexadecimal
-com pré-visualização imediata em todas as telas.
+Vinho, Sépia e Papel), cores sugeridas e um seletor visual com **círculo de
+cores** (tom/saturação) + **barra de brilho**, sem exigir códigos
+hexadecimais, com pré-visualização imediata em todas as telas. O mesmo
+seletor é usado na cor do RGB do teclado em Notebook → Iluminação.
 
 O tema atual (escuro + âmbar) é o **padrão** e permanece exatamente igual até
 que algo seja alterado; o botão **Restaurar padrão** volta a ele. As escolhas

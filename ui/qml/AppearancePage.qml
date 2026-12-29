@@ -3,8 +3,10 @@ import QtQuick.Controls as C
 import QtQuick.Layouts
 
 // Página Utilidades > Aparência: muda fundo, texto e detalhes do aplicativo.
-// O tema original (escuro âmbar) é o padrão; as escolhas são salvas pelo
-// objeto Theme (QSettings) e aplicadas na hora em toda a interface.
+// O seletor usa círculo de cores (matiz/saturação) + barra de brilho, sem exigir
+// que o usuário saiba códigos hexadecimais. O tema original (escuro âmbar) é o
+// padrão; as escolhas são salvas pelo objeto Theme (QSettings) e aplicadas na
+// hora em toda a interface.
 Item {
     id: page
     property var app: null
@@ -27,8 +29,6 @@ Item {
     readonly property var accentSwatches: ["#FFB000", "#5AA9FF", "#5FD38D", "#FF6B8A", "#B86E00", "#E0A84A", "#B388FF", "#4DD0E1", "#FF7A59", "#F05A62", "#C7D2FE", "#E6E6E6"]
 
     property string editing: "bg"
-    property string hexDraft: theme.bg
-    property bool hexError: false
 
     function colorFor(slot) {
         if (slot === "bg") return String(theme.bg).toUpperCase();
@@ -44,79 +44,30 @@ Item {
         if (slot === "text") return textSwatches;
         return accentSwatches;
     }
-    function validHex(v) {
-        var t = String(v || "").trim().toUpperCase();
-        if (t.length > 0 && t.charAt(0) !== "#") t = "#" + t;
-        return /^#[0-9A-F]{6}$/.test(t) ? t : "";
-    }
-    function applySlot(slot, hex) {
-        var c = validHex(hex);
-        if (c === "") return false;
+    function applyThemeHex(hex, commit) {
+        var c = String(hex || "").toUpperCase();
+        if (!/^#[0-9A-F]{6}$/.test(c)) return false;
         var b = String(theme.bg).toUpperCase();
         var t = String(theme.text).toUpperCase();
         var a = String(theme.accent).toUpperCase();
-        if (slot === "bg") b = c; else if (slot === "text") t = c; else a = c;
-        theme.setColors(b, t, a);
-        if (slot === editing) {
-            hexDraft = c;
-            hexError = false;
-            hexInput.text = c;
-        }
-        return true;
-    }
-    function channelValue(slot, channel) {
-        var hex = colorFor(slot).replace("#", "");
-        var idx = channel === "r" ? 0 : (channel === "g" ? 2 : 4);
-        return parseInt(hex.substr(idx, 2), 16);
-    }
-    function applyChannel(slot, channel, value, commit) {
-        var arr = colorFor(slot).replace("#", "").match(/../g);
-        var byte = Math.max(0, Math.min(255, Math.round(value))).toString(16).toUpperCase();
-        if (byte.length < 2) byte = "0" + byte;
-        if (channel === "r") arr[0] = byte;
-        else if (channel === "g") arr[1] = byte;
-        else arr[2] = byte;
-        var c = "#" + arr.join("");
-        var b = String(theme.bg).toUpperCase();
-        var t = String(theme.text).toUpperCase();
-        var a = String(theme.accent).toUpperCase();
-        if (slot === "bg") b = c; else if (slot === "text") t = c; else a = c;
+        if (editing === "bg") b = c;
+        else if (editing === "text") t = c;
+        else a = c;
         if (commit === true) theme.setColors(b, t, a);
         else theme.previewColors(b, t, a);
+        return true;
     }
     function selectSlot(slot) {
         editing = slot;
-        hexDraft = colorFor(slot);
-        hexError = false;
-        hexInput.text = hexDraft;
     }
     function applyPreset(p) {
         theme.setColors(p.bg, p.text, p.accent);
-        hexDraft = colorFor(editing);
-        hexError = false;
-        hexInput.text = hexDraft;
-    }
-    function labelOn(hex) {
-        var h = String(hex || "").replace("#", "");
-        if (h.length !== 6) return "#FFFFFF";
-        var r = parseInt(h.substr(0, 2), 16), g = parseInt(h.substr(2, 2), 16), b = parseInt(h.substr(4, 2), 16);
-        return (0.299 * r + 0.587 * g + 0.114 * b) > 145 ? "#141414" : "#FFFFFF";
     }
     function presetActive(p) {
         return String(theme.bg).toUpperCase() === p.bg
             && String(theme.text).toUpperCase() === p.text
             && String(theme.accent).toUpperCase() === p.accent;
     }
-
-    Connections {
-        target: theme
-        function onChanged() {
-            page.hexDraft = page.colorFor(page.editing);
-            hexInput.text = page.hexDraft;
-            page.hexError = false;
-        }
-    }
-    Component.onCompleted: hexDraft = colorFor(editing)
 
     C.ScrollView {
         anchors.fill: parent
@@ -147,7 +98,7 @@ Item {
                         text: "Restaurar padrão"
                         variant: "ghost"
                         enabled: !theme.isDefault
-                        onClicked: { theme.resetColors(); page.hexDraft = page.colorFor(page.editing); page.hexError = false; }
+                        onClicked: theme.resetColors()
                     }
                 }
             }
@@ -202,7 +153,7 @@ Item {
                         id: slotCard
                         readonly property bool active: page.editing === modelData.key
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 104
+                        Layout.preferredHeight: 100
                         radius: 2
                         color: active ? theme.accentSelected : (slotMouse.containsMouse ? theme.surfaceHover2 : theme.panel)
                         border.color: active ? theme.accentBorder : theme.border
@@ -215,10 +166,9 @@ Item {
                                 border.color: theme.borderStrong; border.width: 1
                             }
                             ColumnLayout {
-                                Layout.fillWidth: true; spacing: 2
+                                Layout.fillWidth: true; spacing: 3
                                 Text { text: modelData.title; color: theme.text; font.pixelSize: 14; font.weight: Font.DemiBold }
                                 Text { text: modelData.desc; color: theme.text2; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true; lineHeight: 1.15 }
-                                Text { text: page.colorFor(modelData.key); color: theme.muted; font.family: "monospace"; font.pixelSize: 11 }
                             }
                             Text { text: active ? "EDITANDO" : "ALTERAR"; color: active ? theme.accent : theme.muted; font.pixelSize: 10; font.weight: Font.DemiBold; font.letterSpacing: 0.4 }
                         }
@@ -236,127 +186,14 @@ Item {
             Card {
                 Layout.fillWidth: true
                 title: "Editar cor — " + page.slotTitle(page.editing)
-                subtitle: "Escolha uma sugestão, use os controles R/G/B ou digite o código hexadecimal"
-                RowLayout {
+                subtitle: "Arraste no círculo para escolher o tom e na barra para ajustar o brilho"
+                ColorWheelPicker {
                     Layout.fillWidth: true
-                    spacing: 16
-                    Rectangle {
-                        Layout.preferredWidth: 92; Layout.preferredHeight: 92; radius: 2
-                        color: page.colorFor(page.editing)
-                        border.color: theme.borderStrong; border.width: 1
-                        Text {
-                            anchors.bottom: parent.bottom; anchors.right: parent.right; anchors.margins: 6
-                            text: page.colorFor(page.editing)
-                            color: page.labelOn(page.colorFor(page.editing)); font.family: "monospace"; font.pixelSize: 10; font.weight: Font.DemiBold
-                        }
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true; spacing: 7
-                        Text { text: "Cores sugeridas"; color: theme.text2; font.pixelSize: 11 }
-                        Flow {
-                            Layout.fillWidth: true; spacing: 6
-                            Repeater {
-                                model: page.swatchesFor(page.editing)
-                                delegate: Rectangle {
-                                    width: 26; height: 26; radius: 2
-                                    color: modelData
-                                    border.color: page.colorFor(page.editing) === String(modelData).toUpperCase() ? theme.accent : theme.borderStrong
-                                    border.width: page.colorFor(page.editing) === String(modelData).toUpperCase() ? 2 : 1
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: page.applySlot(page.editing, modelData)
-                                    }
-                                }
-                            }
-                        }
-                        RowLayout {
-                            spacing: 8
-                            Text { text: "Hex"; color: theme.text2; font.pixelSize: 12 }
-                            Rectangle {
-                                Layout.preferredWidth: 112; Layout.preferredHeight: 32; radius: 2
-                                color: theme.input
-                                border.color: page.hexError ? theme.red : (hexInput.activeFocus ? theme.accent : theme.borderHover)
-                                border.width: 1
-                                TextInput {
-                                    id: hexInput
-                                    anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
-                                    verticalAlignment: TextInput.AlignVCenter
-                                    color: theme.text; font.pixelSize: 12; font.family: "monospace"
-                                    text: page.hexDraft
-                                    maximumLength: 7
-                                    selectByMouse: true
-                                    onTextEdited: { page.hexDraft = text; page.hexError = false; }
-                                    onEditingFinished: {
-                                        var c = page.validHex(text);
-                                        if (c !== "") {
-                                            page.applySlot(page.editing, c);
-                                            page.hexDraft = page.colorFor(page.editing);
-                                            hexInput.text = page.hexDraft;
-                                            page.hexError = false;
-                                        } else {
-                                            page.hexError = true;
-                                            page.hexDraft = page.colorFor(page.editing);
-                                            hexInput.text = page.hexDraft;
-                                        }
-                                    }
-                                }
-                            }
-                            Text {
-                                visible: page.hexError
-                                text: "Use #RRGGBB"; color: theme.red; font.pixelSize: 11
-                            }
-                        }
-                    }
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true; spacing: 6
-                    Repeater {
-                        model: [{ key: "r", label: "Vermelho" }, { key: "g", label: "Verde" }, { key: "b", label: "Azul" }]
-                        delegate: RowLayout {
-                            Layout.fillWidth: true; spacing: 10
-                            Text { text: modelData.label; color: theme.text2; font.pixelSize: 11; Layout.preferredWidth: 64 }
-                            Item {
-                                id: channelSlider
-                                Layout.fillWidth: true; Layout.preferredHeight: 26
-                                readonly property real ratio: page.channelValue(page.editing, modelData.key) / 255
-                                function valAt(x) {
-                                    return Math.max(0, Math.min(255, Math.round(Math.max(0, Math.min(1, x / width)) * 255)));
-                                }
-                                Rectangle {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: parent.width; height: 5; radius: 2
-                                    color: theme.sunken; border.color: theme.lineStrong; border.width: 1
-                                }
-                                Rectangle {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: parent.width * channelSlider.ratio; height: 5; radius: 2
-                                    color: theme.accent
-                                }
-                                Rectangle {
-                                    x: Math.max(0, Math.min(channelSlider.width - width, channelSlider.width * channelSlider.ratio - width / 2))
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 14; height: 14; radius: 2
-                                    color: theme.text
-                                    border.color: theme.accent; border.width: 2
-                                }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onPressed: (mouse) => page.applyChannel(page.editing, modelData.key, channelSlider.valAt(mouse.x), false)
-                                    onPositionChanged: (mouse) => { if (pressed) page.applyChannel(page.editing, modelData.key, channelSlider.valAt(mouse.x), false); }
-                                    onReleased: theme.commitColors()
-                                    onCanceled: theme.commitColors()
-                                }
-                            }
-                            Text {
-                                text: String(page.channelValue(page.editing, modelData.key))
-                                color: theme.text; font.family: "monospace"; font.pixelSize: 11
-                                horizontalAlignment: Text.AlignRight
-                                Layout.preferredWidth: 30
-                            }
-                        }
-                    }
+                    colorValue: page.colorFor(page.editing)
+                    swatches: page.swatchesFor(page.editing)
+                    wheelSize: 216
+                    onEdited: function(hex) { page.applyThemeHex(hex, false); }
+                    onCommitted: function(hex) { page.applyThemeHex(hex, true); }
                 }
                 Text {
                     Layout.fillWidth: true

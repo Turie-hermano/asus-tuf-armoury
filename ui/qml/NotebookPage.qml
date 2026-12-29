@@ -182,7 +182,7 @@ Item {
         if (resetDefault) { nb.lightMode = "static"; nb.lightColor = "#FFB000"; nb.lightSpeed = "normal"; nb.lightBrightness = 2; }
         var hex = String(nb.lightColor || "#FFB000").replace("#", "").toUpperCase();
         if (!/^[0-9A-F]{6}$/.test(hex)) {
-            app.showToast("Iluminação do teclado", false, "Cor inválida: use o formato #RRGGBB.");
+            app.showToast("Iluminação do teclado", false, "Cor inválida. Escolha a cor novamente no seletor.");
             return;
         }
         app.runHelper("Iluminação do teclado", [
@@ -750,40 +750,16 @@ Item {
                             Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; Layout.preferredWidth: 45
                             title: nb.modeLabel(nb.lightMode)
                             subtitle: "Ajustes do efeito selecionado"
-                            Text { text: "Cor"; color: theme.text2; font.pixelSize: 12; visible: nb.lightMode !== "cycle" }
-                            Flow {
-                                Layout.fillWidth: true; spacing: 6; visible: nb.lightMode !== "cycle"
-                                Repeater {
-                                    model: ["#FFB000", "#FF3B30", "#34C759", "#00C7FF", "#5E5CE6", "#FF2D95", "#FFFFFF"]
-                                    delegate: Rectangle {
-                                        width: 28; height: 28; radius: 2
-                                        color: modelData
-                                        border.color: String(nb.lightColor).toUpperCase() === String(modelData).toUpperCase() ? "#FFFFFF" : theme.borderStrong
-                                        border.width: String(nb.lightColor).toUpperCase() === String(modelData).toUpperCase() ? 2 : 1
-                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: nb.lightColor = modelData }
-                                    }
-                                }
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true; spacing: 8; visible: nb.lightMode !== "cycle"
-                                Text { text: "Hex"; color: theme.text2; font.pixelSize: 12 }
-                                Rectangle {
-                                    Layout.preferredWidth: 110; Layout.preferredHeight: 32; color: theme.well; border.color: theme.borderHover; border.width: 1; radius: 2
-                                    TextInput {
-                                        id: hexInput
-                                        anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
-                                        verticalAlignment: TextInput.AlignVCenter
-                                        color: theme.text; font.pixelSize: 12
-                                        text: String(nb.lightColor || "#FFB000").toUpperCase()
-                                        maximumLength: 7
-                                        onEditingFinished: {
-                                            var t = text.trim();
-                                            if (t.length > 0 && t.charAt(0) !== "#") t = "#" + t;
-                                            nb.lightColor = t.toUpperCase();
-                                        }
-                                    }
-                                }
-                                Item { Layout.fillWidth: true }
+                            ColorWheelPicker {
+                                Layout.fillWidth: true
+                                visible: nb.lightMode !== "cycle"
+                                colorValue: nb.lightColor
+                                swatches: ["#FFB000", "#FF3B30", "#34C759", "#00C7FF", "#5E5CE6", "#FF2D95", "#FFFFFF"]
+                                brightnessLabel: "Brilho da cor"
+                                hintText: "Escolha o tom e o brilho da cor. O brilho geral do teclado fica nos botões 0–3 abaixo."
+                                wheelSize: 176
+                                onEdited: function(hex) { nb.lightColor = hex; }
+                                onCommitted: function(hex) { nb.lightColor = hex; }
                             }
                             Text { text: "Tempo"; color: theme.text2; font.pixelSize: 12; visible: nb.lightMode !== "static" }
                             RowLayout {

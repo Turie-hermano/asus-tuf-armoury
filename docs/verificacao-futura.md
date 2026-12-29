@@ -190,7 +190,11 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
 
 - **Nova página Utilidades → Aparência:** troca de fundo, texto e detalhes com
   paleta derivada automaticamente (`ui/theme.h`/`ui/theme.cpp`), 6 paletas
-  prontas, cores sugeridas, sliders R/G/B com preview ao vivo e campo hex.
+  prontas, cores sugeridas e seletor visual reutilizável
+  (`ui/qml/ColorWheelPicker.qml`) com círculo de cores + barra de brilho, sem
+  exigir código hexadecimal (mostra o hex só como leitura; grava ao soltar).
+  O mesmo seletor foi aplicado à cor do RGB do teclado em Notebook →
+  Iluminação (substituindo o campo hex), com o brilho do teclado 0–3 separado.
   Persistência em `~/.config/asustuf/asustuf-control.conf` (`[appearance]`).
   Tema padrão continua sendo o escuro âmbar original (valores derivados
   idênticos aos anteriores, conferido por teste unitário); Restaurar padrão
@@ -199,7 +203,8 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
   `theme.changed`); em tema personalizado os ícones simbólicos do KDE (que
   seguem a cor escolhida) substituem os SVGs originais locais. Tema claro
   "Papel" e escuro "Meia-noite" validados visualmente offscreen, sem avisos
-  QML, junto com as 8 páginas e o diálogo manual (3 abas).
+  QML, junto com as 8 páginas, o diálogo manual (3 abas) e Iluminação
+  (Estático) com o seletor circular.
 - **Validação:** Theme testado (defaults exatos, derivação, preview/commit,
   recarga e reset); `build-all` OK; `install-host` sincronizado (agora copia
   `ui/theme.cpp`/`theme.h`); `cargo test` 17/17; `asustuf-final-test --static`
