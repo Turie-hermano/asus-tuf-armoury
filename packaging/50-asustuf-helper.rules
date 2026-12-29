@@ -1,0 +1,17 @@
+/* TUF Control — permite executar o helper root instalado via pkexec sem pedir
+ * senha para usuários locais ativos do grupo wheel. O caminho é fixo no helper
+ * instalado em /usr/local/lib/asustuf-armoury (root-owned); nunca permita
+ * caminhos em diretórios graváveis pelo usuário. */
+polkit.addRule(function(action, subject) {
+    if (action.id !== "org.freedesktop.policykit.exec") {
+        return;
+    }
+    if (!subject.local || !subject.active || !subject.isInGroup("wheel")) {
+        return;
+    }
+    var program = action.lookup("program");
+    if (program === "/usr/local/lib/asustuf-armoury/daemon/target/release/asustuf-helper" ||
+        program === "/usr/local/bin/asustuf-helper") {
+        return polkit.Result.YES;
+    }
+});

@@ -31,6 +31,9 @@ int main(int argc, char *argv[])
     const int page = (pageIdx >= 0 && pageIdx + 1 < args.size()) ? args.at(pageIdx + 1).toInt() : 0;
     const int tabIdx = args.indexOf(QStringLiteral("--tab"));
     const int tab = (tabIdx >= 0 && tabIdx + 1 < args.size()) ? args.at(tabIdx + 1).toInt() : 0;
+    const bool openManual = args.contains(QStringLiteral("--manual-dialog"));
+    const int mtabIdx = args.indexOf(QStringLiteral("--manual-tab"));
+    const int mtab = (mtabIdx >= 0 && mtabIdx + 1 < args.size()) ? args.at(mtabIdx + 1).toInt() : -1;
 
     Backend backend;
     QQmlApplicationEngine engine;
@@ -57,7 +60,7 @@ int main(int argc, char *argv[])
 
     if (!shotPath.isEmpty()) {
         QQuickWindow *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
-        QTimer::singleShot(1200, &app, [window, page, tab, shotPath, &app]() {
+        QTimer::singleShot(1200, &app, [window, page, tab, openManual, mtab, shotPath, &app]() {
             if (window) {
                 if (page > 0) {
                     window->setProperty("currentPage", page);
@@ -68,7 +71,14 @@ int main(int argc, char *argv[])
                 if (page > 0 || tab > 0) {
                     QCoreApplication::processEvents();
                 }
-                QTimer::singleShot((page > 0 || tab > 0) ? 1400 : 200, &app, [window, shotPath, &app]() {
+                if (openManual) {
+                    QMetaObject::invokeMethod(window, "prepareManualDialog");
+                    if (mtab >= 0) {
+                        window->setProperty("manualTab", mtab);
+                        QCoreApplication::processEvents();
+                    }
+                }
+                QTimer::singleShot((page > 0 || tab > 0 || openManual) ? 1400 : 200, &app, [window, shotPath, &app]() {
                     if (window) {
                         const QImage img = window->grabWindow();
                         const bool ok = !img.isNull() && img.save(shotPath);

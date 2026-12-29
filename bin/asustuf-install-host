@@ -1,0 +1,84 @@
+#!/bin/sh
+# Instala o backend do TUF Control no sistema hospedeiro (root-owned) em
+# /usr/local/lib/asustuf-armoury + regra polkit do helper.
+#
+# Uso: ./bin/asustuf-build-all && sudo ./bin/asustuf-install-host
+#
+# É necessário para o Flatpak (o sandbox só tem a UI) e para o helper rodar via
+# pkexec sem pedir senha a cada ação (regra polkit para o caminho instalado).
+set -eu
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "ERRO: rode com sudo: sudo $0" >&2
+    exit 1
+fi
+if [ ! -x "$DIR/build/asustuf-control" ] || [ ! -x "$DIR/daemon/target/release/asustuf-helper" ] || [ ! -x "$DIR/daemon/target/release/asustufd" ]; then
+    echo "ERRO: backend não compilado. Rode primeiro: sh $DIR/bin/asustuf-build-all" >&2
+    exit 1
+fi
+
+DEST=/usr/local/lib/asustuf-armoury
+install -d "$DEST" "$DEST/bin" "$DEST/build" "$DEST/daemon/target/release" \
+    "$DEST/ui" "$DEST/gamevisual" "$DEST/tools" "$DEST/docs" "$DEST/driver/bin" "$DEST/driver/kernel"
+
+# Scripts e recursos (cópias root-owned; sem a pasta local de ícones originais)
+cp -a "$DIR/bin/." "$DEST/bin/"
+rm -rf "$DEST/bin/__pycache__"
+cp -a "$DIR/gamevisual/." "$DEST/gamevisual/"
+cp -a "$DIR/tools/." "$DEST/tools/"
+rm -rf "$DEST/tools/__pycache__"
+cp -a "$DIR/docs/." "$DEST/docs/"
+cp -a "$DIR/ui/qml" "$DEST/ui/"
+rm -rf "$DEST/ui/qml/icons-original" "$DEST/ui/qml/__pycache__"
+cp -a "$DIR/ui/asustuf-control.pro" "$DIR/ui/main.cpp" "$DIR/ui/backend.cpp" "$DIR/ui/backend.h" "$DEST/ui/"
+cp -a "$DIR/README.md" "$DIR/LICENSE" "$DEST/"
+
+install -m755 "$DIR/build/drm-lut" "$DIR/build/mk-icc" "$DIR/build/asustuf-control" "$DEST/build/"
+install -m755 "$DIR/daemon/target/release/asustuf-helper" "$DEST/daemon/target/release/asustuf-helper"
+install -m755 "$DIR/daemon/target/release/asustufd" "$DEST/daemon/target/release/asustufd"
+install -m755 "$DIR/bin/asustuf-keyboard-rgb" "$DIR/bin/asustuf-cpu-cores" "$DIR/bin/asustuf-display-mode" \
+    "$DIR/bin/asustuf-brightness" "$DEST/bin/"
+
+# Driver: scripts e módulo (quando o submódulo estiver presente)
+if [ -d "$DIR/driver/bin" ]; then
+    cp -a "$DIR/driver/bin/." "$DEST/driver/bin/"
+    cp -a "$DIR/driver/kernel/." "$DEST/driver/kernel/" 2>/dev/null || true
+    cp -a "$DIR/driver/README.md" "$DIR/driver/LICENSE" "$DEST/driver/" 2>/dev/null || true
+fi
+
+# Regra polkit: helper instalado pode rodar via pkexec sem senha para wheel local ativo.
+install -d /usr/share/polkit-1/rules.d
+install -m644 "$DIR/packaging/50-asustuf-helper.rules" /usr/share/polkit-1/rules.d/50-asustuf-helper.rules
+
+# Unidade de usuário do daemon (opcional; o Flatpak espera asustufd.service no host)
+if [ -f "$DIR/systemd/asustufd.service" ]; then
+    install -d /usr/lib/systemd/user
+    install -m644 "$DIR/systemd/asustufd.service" /usr/lib/systemd/user/asustufd.service
+fi
+
+# Wrappers em /usr/local/bin (não sobrescrevem binários alheios)
+for pair in \
+    "asustuf-control:$DEST/bin/asustuf-control" \
+    "asustuf-keyboard-rgb:$DEST/bin/asustuf-keyboard-rgb" \
+    "asustuf-cpu-cores:$DEST/bin/asustuf-cpu-cores" \
+    "asustuf-display-mode:$DEST/bin/asustuf-display-mode"; do
+    name="${pair%%:*}"
+    target="${pair#*:}"
+    if [ "$name" = "asustuf-control" ]; then
+        printf '#!/bin/sh\nexec %s "$@"\n' "$target" > "/usr/local/bin/$name"
+        chmod 755 "/usr/local/bin/$name"
+    else
+        ln -sf "$target" "/usr/local/bin/$name"
+    fi
+done
+ln -sf "$DEST/daemon/target/release/asustuf-helper" /usr/local/bin/asustuf-helper
+
+# Garante que o dono seja root e que usuários não possam alterar o helper/scripts.
+chown -R root:root "$DEST"
+chmod 755 "$DEST" "$DEST/bin" "$DEST/daemon" "$DEST/daemon/target" "$DEST/daemon/target/release" "$DEST/build" "$DEST/ui"
+chmod 644 /usr/share/polkit-1/rules.d/50-asustuf-helper.rules
+
+echo "OK: backend instalado em $DEST"
+echo "Regra polkit: /usr/share/polkit-1/rules.d/50-asustuf-helper.rules"
+echo "Daemon (host/Flatpak): systemctl --user enable --now asustufd.service"

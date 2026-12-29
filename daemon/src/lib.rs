@@ -1204,6 +1204,85 @@ pub fn cardwire_state() -> Value {
 }
 
 /// Estado do asusctl/asusd/PPD/EPP/curvas para sincronizar com a UI e o status.
+pub fn canonical_profile() -> String {
+    let p = read_trim("/sys/firmware/acpi/platform_profile").unwrap_or_default().to_ascii_lowercase();
+    match p.as_str() {
+        "quiet" => "Quiet".to_string(),
+        "performance" => "Performance".to_string(),
+        _ => "Balanced".to_string(),
+    }
+}
+
+fn parse_int_list(s: &str) -> Vec<i64> {
+    let start = s.find('(').map(|i| i + 1).unwrap_or(0);
+    let end = s.rfind(')').unwrap_or(s.len());
+    if start >= end || end > s.len() {
+        return Vec::new();
+    }
+    let inner = &s[start..end];
+    inner
+        .split(',')
+        .filter_map(|x| x.trim().parse::<i64>().ok())
+        .collect()
+}
+
+pub fn parse_fan_curves_output(out: &str) -> Value {
+    let mut curves = serde_json::Map::new();
+    let mut fan = String::new();
+    let mut pwm: Vec<i64> = Vec::new();
+    let mut temp: Vec<i64> = Vec::new();
+    let mut enabled = false;
+    let mut have = false;
+    let flush = |curves: &mut serde_json::Map<String, Value>, fan: &str, pwm: &[i64], temp: &[i64], enabled: bool| {
+        if fan.is_empty() || (pwm.is_empty() && temp.is_empty()) { return; }
+        let key = fan.to_ascii_lowercase();
+        curves.insert(key, json!({
+            "fan": fan,
+            "pwm": pwm,
+            "temp": temp,
+            "enabled": enabled,
+        }));
+    };
+    for line in out.lines() {
+        let t = line.trim();
+        if t.starts_with("fan:") {
+            fan = t.trim_start_matches("fan:").trim().trim_end_matches(',').trim().to_string();
+            pwm.clear();
+            temp.clear();
+            enabled = false;
+            have = true;
+        } else if t.starts_with("pwm:") {
+            pwm = parse_int_list(t.trim_start_matches("pwm:"));
+        } else if t.starts_with("temp:") {
+            temp = parse_int_list(t.trim_start_matches("temp:"));
+        } else if t.starts_with("enabled:") {
+            enabled = t.trim_start_matches("enabled:").trim().trim_end_matches(',').trim() == "true";
+        } else if (t == ")" || t == "),") && have {
+            flush(&mut curves, &fan, &pwm, &temp, enabled);
+            fan.clear();
+            pwm.clear();
+            temp.clear();
+            have = false;
+        }
+    }
+    Value::Object(curves)
+}
+
+pub fn fan_curves_for_profile(profile: &str) -> Value {
+    if !["Quiet", "Balanced", "Performance"].contains(&profile) {
+        return json!({"ok": false, "error": format!("perfil invalido: {profile}")});
+    }
+    let (rc, out, err) = cmd_output("asusctl", &["fan-curve", "--mod-profile", profile]);
+    let curves = parse_fan_curves_output(&out);
+    json!({
+        "ok": rc == 0 && curves.get("cpu").is_some() && curves.get("gpu").is_some(),
+        "profile": profile,
+        "curves": curves,
+        "stdout": out.trim(),
+        "stderr": err.trim(),
+    })
+}
+
 pub fn asusctl_state() -> Value {
     let (rc, out, err) = cmd_output("asusctl", &["profile", "get"]);
     let mut active_profile = String::new();
@@ -1255,6 +1334,7 @@ pub fn asusctl_state() -> Value {
             "lines": fan_lines,
             "error": if frc == 0 { String::new() } else { ferr.trim().to_string() },
         },
+        "fan_curves_profile": fan_curves_for_profile(&canonical_profile()),
         "asusd_ron": {
             "linked_epp": ron_flag("platform_profile_linked_epp"),
             "change_on_battery": ron_flag("change_platform_profile_on_battery"),
@@ -1519,12 +1599,44 @@ pub fn shortcut_state() -> Value {
 pub fn manual_mode_state() -> Value {
     let path = PathBuf::from("/var/lib/asustuf/manual-mode.json");
     let st = fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok());
-    let active = st.as_ref().and_then(|v| v.get("active")).and_then(|v| v.as_bool()).unwrap_or(false);
+    let current = canonical_profile();
+    let profiles = st.as_ref().and_then(|v| v.get("profiles"));
+    if let Some(profs) = profiles {
+        let cur = profs.get(&current).cloned().unwrap_or(Value::Null);
+        let active = cur.get("active").and_then(|v| v.as_bool()).unwrap_or(false);
+        return json!({
+            "ok": true,
+            "version": 2,
+            "active": active,
+            "current_profile": current,
+            "values": if active { cur.get("values").cloned().unwrap_or(Value::Null) } else { Value::Null },
+            "curves": if active { cur.get("curves").cloned().unwrap_or(Value::Null) } else { Value::Null },
+            "previous": cur.get("previous").cloned().unwrap_or(Value::Null),
+            "profiles": profs,
+            "path": path.to_string_lossy(),
+        });
+    }
+    let leg_active = st.as_ref().and_then(|v| v.get("active")).and_then(|v| v.as_bool()).unwrap_or(false);
+    let leg_values = st.as_ref().and_then(|v| v.get("values")).cloned().unwrap_or(Value::Null);
+    let leg_previous = st.as_ref().and_then(|v| v.get("previous")).cloned().unwrap_or(Value::Null);
+    let mut leg_profiles = serde_json::Map::new();
+    if leg_active {
+        leg_profiles.insert(current.clone(), json!({
+            "active": true,
+            "values": leg_values,
+            "curves": Value::Null,
+            "previous": {"attrs": leg_previous.clone(), "curves": Value::Null},
+        }));
+    }
     json!({
         "ok": true,
-        "active": active,
-        "values": st.as_ref().and_then(|v| v.get("values")).cloned().unwrap_or(Value::Null),
-        "previous": st.as_ref().and_then(|v| v.get("previous")).cloned().unwrap_or(Value::Null),
+        "version": 1,
+        "active": leg_active,
+        "current_profile": current,
+        "values": leg_values,
+        "curves": Value::Null,
+        "previous": leg_previous,
+        "profiles": Value::Object(leg_profiles),
         "path": path.to_string_lossy(),
     })
 }

@@ -31,6 +31,7 @@ sh -n bin/asustuf-build-ui
 sh -n bin/asustuf-build-all
 sh -n bin/asustuf-control
 sh -n bin/asustuf-night-run
+sh -n bin/asustuf-install-host
 # scripts do driver obrigatório (submódulo driver/ ou ASUSTUF_DRIVER_ROOT)
 DRIVER_DIR="${ASUSTUF_DRIVER_ROOT:-$DIR/driver}"
 for f in asustuf-mux-preflight asustuf-mux-status asustuf-mux-switch asustuf-mux-reboot-wmi; do

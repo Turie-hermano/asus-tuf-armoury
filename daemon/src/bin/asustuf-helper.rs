@@ -260,6 +260,10 @@ fn manual_snapshot_path() -> PathBuf {
     PathBuf::from("/var/lib/asustuf/manual-mode.json")
 }
 
+fn asusctl_success(rc: i32, out: &str, err: &str) -> bool {
+    rc == 0 && !out.contains("Error:") && !err.contains("Error:")
+}
+
 fn manual_restore_values(vals: &Value) -> Vec<Value> {
     let mut res = Vec::new();
     for (k, v) in [
@@ -270,10 +274,159 @@ fn manual_restore_values(vals: &Value) -> Vec<Value> {
     ] {
         if let Some(n) = vals.get(v).and_then(|x| x.as_i64()) {
             let (rc, out, err) = cmd_output("asusctl", &["armoury", "set", k, &n.to_string()]);
-            res.push(json!({"attr": k, "value": n, "ok": rc == 0, "stderr": err.trim(), "stdout": out.trim()}));
+            res.push(json!({"attr": k, "value": n, "ok": asusctl_success(rc, &out, &err), "stderr": err.trim(), "stdout": out.trim()}));
         }
     }
     res
+}
+
+fn manual_current_attrs() -> Value {
+    json!({
+        "pl1": manual_read_attr("ppt_pl1_spl").and_then(|s| s.parse::<i64>().ok()).unwrap_or(40),
+        "pl2": manual_read_attr("ppt_pl2_sppt").and_then(|s| s.parse::<i64>().ok()).unwrap_or(70),
+        "boost": manual_read_attr("nv_dynamic_boost").and_then(|s| s.parse::<i64>().ok()).unwrap_or(25),
+        "temp": manual_read_attr("nv_temp_target").and_then(|s| s.parse::<i64>().ok()).unwrap_or(80),
+    })
+}
+
+fn manual_csv_i64(s: &str) -> Vec<i64> {
+    s.split(',').filter_map(|x| x.trim().parse::<i64>().ok()).collect()
+}
+
+fn manual_curve_pwm(pcts: &[i64]) -> Vec<i64> {
+    pcts.iter().map(|p| ((*p).clamp(0, 100) as f64 * 255.0 / 100.0).round() as i64).collect()
+}
+
+fn manual_curve_pcts(raw_curve: &Value) -> Value {
+    let pwm: Vec<i64> = raw_curve.get("pwm").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
+    let temps: Vec<i64> = raw_curve.get("temp").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
+    let pcts: Vec<i64> = pwm.iter().map(|p| ((*p as f64) * 100.0 / 255.0).round() as i64).collect();
+    json!({
+        "enabled": raw_curve.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false),
+        "temps": temps,
+        "pcts": pcts,
+    })
+}
+
+fn manual_curves_to_pct(raw_curves: &Value) -> Value {
+    json!({
+        "cpu": manual_curve_pcts(&raw_curves["cpu"]),
+        "gpu": manual_curve_pcts(&raw_curves["gpu"]),
+    })
+}
+
+fn manual_validate_curve(label: &str, temps: &[i64], pcts: &[i64]) -> Result<(), String> {
+    if temps.len() != 8 || pcts.len() != 8 {
+        return Err(format!("{label}: a curva precisa ter exatamente 8 pontos"));
+    }
+    let mut prev_t = -1i64;
+    let mut prev_p = -1i64;
+    for i in 0..8 {
+        if !(30..=100).contains(&temps[i]) {
+            return Err(format!("{label} ponto {}: temperatura fora da faixa 30–100 °C", i + 1));
+        }
+        if !(0..=100).contains(&pcts[i]) {
+            return Err(format!("{label} ponto {}: ventoinha fora da faixa 0–100%", i + 1));
+        }
+        if temps[i] < prev_t {
+            return Err(format!("{label}: as temperaturas dos pontos não podem diminuir"));
+        }
+        if pcts[i] < prev_p {
+            return Err(format!("{label}: a velocidade da ventoinha não pode diminuir quando a temperatura sobe"));
+        }
+        prev_t = temps[i];
+        prev_p = pcts[i];
+    }
+    if pcts[7] != 100 {
+        return Err(format!("{label}: o último ponto deve estar em 100%"));
+    }
+    Ok(())
+}
+
+fn manual_apply_curve_raw(profile: &str, fan: &str, temps: &[i64], pwm: &[i64], enabled: bool) -> Value {
+    let data = temps.iter().zip(pwm.iter()).map(|(t, p)| format!("{t}c:{p}")).collect::<Vec<_>>().join(",");
+    let (rc1, o1, e1) = cmd_output("asusctl", &["fan-curve", "--mod-profile", profile, "--fan", fan, "--data", &data]);
+    thread::sleep(Duration::from_millis(180));
+    let en_s = if enabled { "true" } else { "false" };
+    let (rc2, o2, e2) = cmd_output("asusctl", &["fan-curve", "--mod-profile", profile, "--fan", fan, "--enable-fan-curve", en_s]);
+    json!({
+        "ok": asusctl_success(rc1, &o1, &e1) && asusctl_success(rc2, &o2, &e2),
+        "fan": fan,
+        "data": data,
+        "pwm": pwm,
+        "temps": temps,
+        "enabled": enabled,
+        "rc_data": rc1,
+        "rc_enable": rc2,
+        "stdout": o1.trim(),
+        "stderr": e1.trim(),
+        "stdout_enable": o2.trim(),
+        "stderr_enable": e2.trim(),
+    })
+}
+
+fn manual_apply_curve_pct(profile: &str, fan: &str, temps: &[i64], pcts: &[i64], enabled: bool) -> Value {
+    let pwm = manual_curve_pwm(pcts);
+    let mut r = manual_apply_curve_raw(profile, fan, temps, &pwm, enabled);
+    r["pcts"] = json!(pcts);
+    r
+}
+
+fn manual_restore_previous(profile: &str, previous: &Value) -> (Vec<Value>, Vec<Value>) {
+    let mut ares = Vec::new();
+    if let Some(attrs) = previous.get("attrs") {
+        if attrs.is_object() {
+            ares = manual_restore_values(attrs);
+        }
+    }
+    let mut cres = Vec::new();
+    if let Some(curves) = previous.get("curves") {
+        for fan in ["cpu", "gpu"] {
+            let fc = &curves[fan];
+            let temps: Vec<i64> = fc.get("temp").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
+            let pwm: Vec<i64> = fc.get("pwm").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
+            let en = fc.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false);
+            if temps.len() == 8 && pwm.len() == 8 {
+                cres.push(manual_apply_curve_raw(profile, fan, &temps, &pwm, en));
+            }
+        }
+    }
+    (ares, cres)
+}
+
+fn manual_tuning_set(enabled: bool) -> Value {
+    let (rc, out, err) = cmd_output("asusctl", &["profile", "tuning", if enabled { "true" } else { "false" }]);
+    json!({"ok": rc == 0, "enabled": enabled, "rc": rc, "stdout": out.trim(), "stderr": err.trim()})
+}
+
+fn manual_state_load_v2(path: &Path) -> Value {
+    let raw = fs::read_to_string(path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok());
+    match raw {
+        Some(v) if v.get("profiles").is_some() => v,
+        Some(v) if v.get("active").and_then(|x| x.as_bool()).unwrap_or(false) => {
+            // Migra o estado legado (v1, global) para um bloco do perfil atual.
+            let cur = canonical_profile();
+            let old_vals = v.get("values").cloned().unwrap_or(Value::Null);
+            let old_prev = v.get("previous").cloned().unwrap_or(Value::Null);
+            let mut prev_attrs = old_prev.clone();
+            if !prev_attrs.is_object() {
+                prev_attrs = manual_current_attrs();
+            }
+            let raw_cur = fan_curves_for_profile(&cur);
+            let prev_curves = if raw_cur["ok"] == true { raw_cur["curves"].clone() } else { Value::Null };
+            let curves = if raw_cur["ok"] == true { manual_curves_to_pct(&raw_cur["curves"]) } else { Value::Null };
+            let mut profiles = serde_json::Map::new();
+            profiles.insert(cur.clone(), json!({
+                "active": true,
+                "values": old_vals,
+                "curves": curves,
+                "previous": {"attrs": prev_attrs, "curves": prev_curves},
+                "updated_epoch": now_epoch(),
+            }));
+            json!({"version": 2, "profiles": Value::Object(profiles)})
+        }
+        _ => json!({"version": 2, "profiles": {}}),
+    }
 }
 
 fn manual_mode_cmd(rest: &[&str]) -> Value {
@@ -285,19 +438,63 @@ fn manual_mode_cmd(rest: &[&str]) -> Value {
             if let Err(e) = need_root("manual apply") {
                 return e;
             }
-            let mut pl1 = manual_read_attr("ppt_pl1_spl").and_then(|s| s.parse::<i64>().ok()).unwrap_or(40);
-            let mut pl2 = manual_read_attr("ppt_pl2_sppt").and_then(|s| s.parse::<i64>().ok()).unwrap_or(70);
-            let mut boost = manual_read_attr("nv_dynamic_boost").and_then(|s| s.parse::<i64>().ok()).unwrap_or(25);
-            let mut temp = manual_read_attr("nv_temp_target").and_then(|s| s.parse::<i64>().ok()).unwrap_or(80);
+            let profile = canonical_profile();
+            let mut state = manual_state_load_v2(&path);
+            if !state["profiles"].is_object() {
+                state["profiles"] = json!({});
+            }
+            let existing = state["profiles"].get(&profile).cloned().unwrap_or(Value::Null);
+            let existing_active = existing.get("active").and_then(|v| v.as_bool()).unwrap_or(false);
+            let current_attrs = manual_current_attrs();
+            let raw_cur = fan_curves_for_profile(&profile);
+            if raw_cur["ok"] != true {
+                return json!({"ok": false, "error": format!("não foi possível ler as curvas de ventoinha do perfil {profile}"), "detail": raw_cur});
+            }
+            let current_curves = manual_curves_to_pct(&raw_cur["curves"]);
+
+            let mut pl1 = existing_active.then(|| existing["values"]["pl1"].as_i64()).flatten()
+                .or_else(|| current_attrs["pl1"].as_i64()).unwrap_or(40);
+            let mut pl2 = existing_active.then(|| existing["values"]["pl2"].as_i64()).flatten()
+                .or_else(|| current_attrs["pl2"].as_i64()).unwrap_or(70);
+            let mut boost = existing_active.then(|| existing["values"]["boost"].as_i64()).flatten()
+                .or_else(|| current_attrs["boost"].as_i64()).unwrap_or(25);
+            let mut temp = existing_active.then(|| existing["values"]["temp"].as_i64()).flatten()
+                .or_else(|| current_attrs["temp"].as_i64()).unwrap_or(80);
+
+            let pick_curve = |fan: &str| -> Value {
+                if existing_active {
+                    let c = &existing["curves"][fan];
+                    if c.get("temps").and_then(|v| v.as_array()).map(|a| a.len() == 8).unwrap_or(false)
+                        && c.get("pcts").and_then(|v| v.as_array()).map(|a| a.len() == 8).unwrap_or(false) {
+                        return c.clone();
+                    }
+                }
+                current_curves[fan].clone()
+            };
+            let mut cpu_curve = pick_curve("cpu");
+            let mut gpu_curve = pick_curve("gpu");
+            let mut cpu_t_override: Option<Vec<i64>> = None;
+            let mut cpu_p_override: Option<Vec<i64>> = None;
+            let mut cpu_en_override: Option<bool> = None;
+            let mut gpu_t_override: Option<Vec<i64>> = None;
+            let mut gpu_p_override: Option<Vec<i64>> = None;
+            let mut gpu_en_override: Option<bool> = None;
+
             let mut i = 1;
             while i < rest.len() {
                 if i + 1 >= rest.len() { break; }
-                let val = rest[i + 1].parse::<i64>().ok();
+                let val = rest[i + 1];
                 match rest[i] {
-                    "--pl1" => if let Some(v) = val { pl1 = v; },
-                    "--pl2" => if let Some(v) = val { pl2 = v; },
-                    "--boost" => if let Some(v) = val { boost = v; },
-                    "--temp" => if let Some(v) = val { temp = v; },
+                    "--pl1" => if let Ok(v) = val.parse::<i64>() { pl1 = v; },
+                    "--pl2" => if let Ok(v) = val.parse::<i64>() { pl2 = v; },
+                    "--boost" => if let Ok(v) = val.parse::<i64>() { boost = v; },
+                    "--temp" => if let Ok(v) = val.parse::<i64>() { temp = v; },
+                    "--cpu-temps" => cpu_t_override = Some(manual_csv_i64(val)),
+                    "--cpu-pwm" => cpu_p_override = Some(manual_csv_i64(val)),
+                    "--cpu-enabled" => cpu_en_override = Some(val == "true" || val == "1"),
+                    "--gpu-temps" => gpu_t_override = Some(manual_csv_i64(val)),
+                    "--gpu-pwm" => gpu_p_override = Some(manual_csv_i64(val)),
+                    "--gpu-enabled" => gpu_en_override = Some(val == "true" || val == "1"),
                     _ => {}
                 }
                 i += 2;
@@ -311,57 +508,176 @@ fn manual_mode_cmd(rest: &[&str]) -> Value {
             if !(75..=87).contains(&temp) {
                 return json!({"ok": false, "error": "Temperatura alvo deve ficar entre 75 e 87 °C"});
             }
-            let prev = if path.is_file() {
-                fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok())
-                    .and_then(|v| v.get("previous").cloned())
-            } else {
-                None
-            };
-            let previous = prev.unwrap_or_else(|| json!({
-                "pl1": manual_read_attr("ppt_pl1_spl").and_then(|s| s.parse::<i64>().ok()).unwrap_or(pl1),
-                "pl2": manual_read_attr("ppt_pl2_sppt").and_then(|s| s.parse::<i64>().ok()).unwrap_or(pl2),
-                "boost": manual_read_attr("nv_dynamic_boost").and_then(|s| s.parse::<i64>().ok()).unwrap_or(boost),
-                "temp": manual_read_attr("nv_temp_target").and_then(|s| s.parse::<i64>().ok()).unwrap_or(temp),
-            }));
+
+            if let Some(t) = cpu_t_override { cpu_curve["temps"] = json!(t); }
+            if let Some(p) = cpu_p_override { cpu_curve["pcts"] = json!(p); }
+            if let Some(e) = cpu_en_override { cpu_curve["enabled"] = Value::Bool(e); }
+            if let Some(t) = gpu_t_override { gpu_curve["temps"] = json!(t); }
+            if let Some(p) = gpu_p_override { gpu_curve["pcts"] = json!(p); }
+            if let Some(e) = gpu_en_override { gpu_curve["enabled"] = Value::Bool(e); }
+            let cpu_temps: Vec<i64> = cpu_curve["temps"].as_array().map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
+            let cpu_pcts: Vec<i64> = cpu_curve["pcts"].as_array().map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
+            let gpu_temps: Vec<i64> = gpu_curve["temps"].as_array().map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
+            let gpu_pcts: Vec<i64> = gpu_curve["pcts"].as_array().map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
+            let cpu_en = cpu_curve["enabled"].as_bool().unwrap_or(false);
+            let gpu_en = gpu_curve["enabled"].as_bool().unwrap_or(false);
+            if let Err(e) = manual_validate_curve("CPU", &cpu_temps, &cpu_pcts) {
+                return json!({"ok": false, "error": e});
+            }
+            if let Err(e) = manual_validate_curve("GPU", &gpu_temps, &gpu_pcts) {
+                return json!({"ok": false, "error": e});
+            }
+            cpu_curve["enabled"] = Value::Bool(cpu_en);
+            gpu_curve["enabled"] = Value::Bool(gpu_en);
+
             let values = json!({"pl1": pl1, "pl2": pl2, "boost": boost, "temp": temp});
+            let curves = json!({
+                "cpu": {"enabled": cpu_en, "temps": cpu_temps, "pcts": cpu_pcts},
+                "gpu": {"enabled": gpu_en, "temps": gpu_temps, "pcts": gpu_pcts},
+            });
+            let previous = if existing.get("previous").and_then(|p| p.get("attrs")).map(|a| a.is_object()).unwrap_or(false) {
+                let mut p = existing["previous"].clone();
+                if p.get("curves").map(|c| c.is_object()).unwrap_or(false) == false {
+                    p["curves"] = raw_cur["curves"].clone();
+                }
+                p
+            } else {
+                json!({"attrs": current_attrs, "curves": raw_cur["curves"].clone()})
+            };
+
+            // O asusd exige tuning habilitado para aceitar asusctl armoury set.
+            // Habilitamos temporariamente para gravar os atributos, aplicamos as
+            // curvas e só então pausamos o tuning automático para o asusd não
+            // sobrescrever o modo manual em trocas de fonte/perfil.
+            let tuning_on_for_apply = manual_tuning_set(true);
+            thread::sleep(Duration::from_millis(120));
             let mut results = Vec::new();
             let mut all_ok = true;
             for (attr, val) in [("ppt_pl1_spl", pl1), ("ppt_pl2_sppt", pl2), ("nv_dynamic_boost", boost), ("nv_temp_target", temp)] {
                 let (rc, out, err) = cmd_output("asusctl", &["armoury", "set", attr, &val.to_string()]);
-                let ok = rc == 0;
+                let ok = asusctl_success(rc, &out, &err);
                 if !ok { all_ok = false; }
-                results.push(json!({"attr": attr, "value": val, "ok": ok, "stdout": out.trim(), "stderr": err.trim()}));
+                results.push(json!({"kind": "attr", "attr": attr, "value": val, "ok": ok, "stdout": out.trim(), "stderr": err.trim()}));
             }
+            let cpu_res = manual_apply_curve_pct(&profile, "cpu", &cpu_temps, &cpu_pcts, cpu_en);
+            if cpu_res["ok"] != true { all_ok = false; }
+            results.push(json!({"kind": "curve", "result": cpu_res}));
+            let gpu_res = manual_apply_curve_pct(&profile, "gpu", &gpu_temps, &gpu_pcts, gpu_en);
+            if gpu_res["ok"] != true { all_ok = false; }
+            results.push(json!({"kind": "curve", "result": gpu_res}));
+
             if !all_ok {
-                let rollback = manual_restore_values(&previous);
-                return json!({"ok": false, "error": "falha ao aplicar alguns ajustes; valores anteriores restaurados", "results": results, "rollback": rollback, "previous": previous});
+                let tuning_on = manual_tuning_set(true);
+                let (rollback_attrs, rollback_curves) = manual_restore_previous(&profile, &previous);
+                if existing_active {
+                    let _ = manual_tuning_set(false);
+                }
+                return json!({
+                    "ok": false,
+                    "profile": profile,
+                    "error": "falha ao aplicar o modo manual; valores e curvas anteriores restaurados",
+                    "results": results,
+                    "rollback": {"attrs": rollback_attrs, "curves": rollback_curves, "tuning": tuning_on},
+                    "previous": previous,
+                });
             }
-            let state = json!({"active": true, "values": values, "previous": previous, "updated_epoch": now_epoch()});
+            let tuning_off = manual_tuning_set(false);
+            thread::sleep(Duration::from_millis(250));
+            let attrs_after: Value = manual_current_attrs();
+            let attrs_match = attrs_after.get("pl1").and_then(|v| v.as_i64()) == Some(pl1)
+                && attrs_after.get("pl2").and_then(|v| v.as_i64()) == Some(pl2)
+                && attrs_after.get("boost").and_then(|v| v.as_i64()) == Some(boost)
+                && attrs_after.get("temp").and_then(|v| v.as_i64()) == Some(temp);
+            if !attrs_match {
+                let tuning_on = manual_tuning_set(true);
+                let (rollback_attrs, rollback_curves) = manual_restore_previous(&profile, &previous);
+                if existing_active {
+                    let _ = manual_tuning_set(false);
+                }
+                return json!({
+                    "ok": false,
+                    "profile": profile,
+                    "error": "os ajustes de energia não permaneceram após aplicar (o asusd pode ter reaplicado o perfil); valores anteriores restaurados",
+                    "attrs_after": attrs_after,
+                    "results": results,
+                    "rollback": {"attrs": rollback_attrs, "curves": rollback_curves, "tuning": tuning_on},
+                    "previous": previous,
+                });
+            }
+            let readback = fan_curves_for_profile(&profile);
+            if let Some(profs) = state["profiles"].as_object_mut() {
+                profs.insert(profile.clone(), json!({
+                    "active": true,
+                    "values": values,
+                    "curves": curves,
+                    "previous": previous,
+                    "updated_epoch": now_epoch(),
+                }));
+            }
+            state["version"] = json!(2);
             if let Some(dir) = path.parent() {
                 let _ = fs::create_dir_all(dir);
             }
             if let Err(e) = write_atomic(&path, &(serde_json::to_string_pretty(&state).unwrap_or_default() + "\n"), 0o644) {
-                let rollback = manual_restore_values(&previous);
-                return json!({"ok": false, "error": format!("falha ao salvar estado: {e}"), "rollback": rollback});
+                let tuning_on = manual_tuning_set(true);
+                let (rollback_attrs, rollback_curves) = manual_restore_previous(&profile, &previous);
+                if existing_active {
+                    let _ = manual_tuning_set(false);
+                }
+                return json!({
+                    "ok": false,
+                    "error": format!("falha ao salvar estado: {e}"),
+                    "rollback": {"attrs": rollback_attrs, "curves": rollback_curves, "tuning": tuning_on},
+                });
             }
-            json!({"ok": true, "active": true, "values": values, "previous": previous, "results": results, "state": state})
+            json!({
+                "ok": true,
+                "active": true,
+                "profile": profile,
+                "values": values,
+                "curves": curves,
+                "previous": previous,
+                "results": results,
+                "tuning_on_for_apply": tuning_on_for_apply,
+                "tuning_off": tuning_off,
+                "attrs_after": attrs_after,
+                "attrs_match": attrs_match,
+                "readback": readback,
+                "state": state,
+            })
         }
         "reset" => {
             if let Err(e) = need_root("manual reset") {
                 return e;
             }
-            let state = fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok());
-            let mut restored = Vec::new();
-            if let Some(st) = state {
-                if let Some(prev) = st.get("previous") {
-                    restored = manual_restore_values(prev);
-                }
+            let profile = canonical_profile();
+            let mut state = manual_state_load_v2(&path);
+            let active = state["profiles"].get(&profile).and_then(|p| p.get("active")).and_then(|v| v.as_bool()).unwrap_or(false);
+            if !active {
+                return json!({"ok": true, "active": false, "profile": profile, "skipped": "nenhum modo manual ativo neste modo"});
             }
-            let _ = fs::remove_file(&path);
-            let ok = restored.iter().all(|r| r["ok"] == true);
-            json!({"ok": ok, "active": false, "restored": restored})
+            let previous = state["profiles"][&profile]["previous"].clone();
+            let tuning_on = manual_tuning_set(true);
+            thread::sleep(Duration::from_millis(150));
+            let (restored_attrs, restored_curves) = manual_restore_previous(&profile, &previous);
+            let attrs_ok = restored_attrs.iter().all(|r| r["ok"] == true);
+            let curves_ok = restored_curves.iter().all(|r| r["ok"] == true);
+            if attrs_ok && curves_ok {
+                if let Some(profs) = state["profiles"].as_object_mut() {
+                    profs.remove(&profile);
+                }
+                state["version"] = json!(2);
+                let _ = write_atomic(&path, &(serde_json::to_string_pretty(&state).unwrap_or_default() + "\n"), 0o644);
+            }
+            json!({
+                "ok": attrs_ok && curves_ok,
+                "active": !(attrs_ok && curves_ok),
+                "profile": profile,
+                "restored": {"attrs": restored_attrs, "curves": restored_curves, "tuning": tuning_on},
+                "state": state,
+            })
         }
-        other => json!({"ok": false, "error": format!("subcomando inválido: {other}"), "usage": "manual status|apply --pl1 N --pl2 N --boost N --temp N|reset"}),
+        other => json!({"ok": false, "error": format!("subcomando inválido: {other}"), "usage": "manual status|apply ...|reset"}),
     }
 }
 
@@ -2024,13 +2340,46 @@ fn asus_profile_set(profile: &str, guard_d3cold: bool) -> Value {
         }
     }
     let (rc, out, err) = cmd_output("asusctl", &["profile", "set", profile]);
-    thread::sleep(Duration::from_millis(300));
+    thread::sleep(Duration::from_millis(450));
+    let manual = manual_state_load_v2(&manual_snapshot_path());
+    let target_manual = manual["profiles"].get(profile).cloned().unwrap_or(Value::Null);
+    let target_manual_active = target_manual.get("active").and_then(|v| v.as_bool()).unwrap_or(false);
+    let manual_reapply = if target_manual_active {
+        let tuning_enable = manual_tuning_set(true);
+        thread::sleep(Duration::from_millis(120));
+        let mut attrs_res = Vec::new();
+        if let Some(vals) = target_manual.get("values") {
+            if vals.is_object() {
+                attrs_res = manual_restore_values(vals);
+            }
+        }
+        let mut curves_res = Vec::new();
+        if let Some(curves) = target_manual.get("curves") {
+            for fan in ["cpu", "gpu"] {
+                let c = &curves[fan];
+                let temps: Vec<i64> = c.get("temps").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
+                let pcts: Vec<i64> = c.get("pcts").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
+                let en = c.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false);
+                if temps.len() == 8 && pcts.len() == 8 {
+                    curves_res.push(manual_apply_curve_pct(profile, fan, &temps, &pcts, en));
+                }
+            }
+        }
+        let tuning_disable = manual_tuning_set(false);
+        json!({"applied": true, "tuning_enable": tuning_enable, "tuning_disable": tuning_disable, "attrs": attrs_res, "curves": curves_res})
+    } else {
+        let tuning = manual_tuning_set(true);
+        let (rc2, o2, e2) = cmd_output("asusctl", &["profile", "set", profile]);
+        thread::sleep(Duration::from_millis(250));
+        json!({"applied": false, "tuning": tuning, "profile_set_again": {"rc": rc2, "stdout": o2.trim(), "stderr": e2.trim()}})
+    };
     json!({
         "ok": rc == 0,
         "rc": rc,
         "profile": profile,
         "stdout": out.trim(),
         "stderr": err.trim(),
+        "manual_reapply": manual_reapply,
         "platform_profile": read_trim("/sys/firmware/acpi/platform_profile"),
     })
 }

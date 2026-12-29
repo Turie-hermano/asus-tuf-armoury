@@ -62,6 +62,7 @@ SHELL_SCRIPTS = (
     "bin/asustuf-night-run",
     "bin/asustuf-build-tools",
     "bin/asustuf-build-ui",
+    "bin/asustuf-install-host",
 )
 
 DRIVER_SHELL_SCRIPTS = (

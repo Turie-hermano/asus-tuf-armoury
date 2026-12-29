@@ -45,6 +45,9 @@ package() {
   rm -rf "$libdir/ui/qml/icons-original" "$libdir/ui/qml/__pycache__"
   install -m644 packaging/asustuf-control.desktop "$pkgdir/usr/share/applications/"
   install -m644 systemd/asustufd.service "$pkgdir/usr/lib/systemd/user/"
+  # Helper root via pkexec sem senha para wheel local (caminho instalado root-owned)
+  install -Dm644 packaging/50-asustuf-helper.rules \
+    "$pkgdir/usr/share/polkit-1/rules.d/50-asustuf-helper.rules"
   # Unit de sistema opt-in (política automática AC↔bateria): instalada, NÃO habilitada.
   install -m644 systemd/asustuf-policy.service "$pkgdir/usr/lib/systemd/system/"
   install -m644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"

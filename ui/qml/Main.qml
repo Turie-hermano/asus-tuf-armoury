@@ -63,6 +63,7 @@ Kirigami.ApplicationWindow {
     property int manualPl2: 70
     property int manualBoost: 25
     property int manualTemp: 80
+    property int manualTab: 0
 
     readonly property var gpu: status.gpu || ({})
     readonly property var mon: status.monitoring || ({})
@@ -465,18 +466,60 @@ Kirigami.ApplicationWindow {
         root.notebookTab = tab;
         root.currentPage = 1;
     }
-    function manualApply(pl1, pl2, boost, temp) {
-        runHelper("Aplicar modo manual", ["manual", "apply", "--pl1", String(pl1), "--pl2", String(pl2), "--boost", String(boost), "--temp", String(temp)]);
+    function manualProfileKey() {
+        var k = String(root.profileNow || "").toLowerCase();
+        if (k === "quiet") return "Quiet";
+        if (k === "performance") return "Performance";
+        return "Balanced";
+    }
+    function manualProfileBlock() {
+        var profs = (root.manualMode && root.manualMode.profiles) ? root.manualMode.profiles : ({});
+        return profs[root.manualProfileKey()] || ({});
+    }
+    function manualApplyConfig() {
+        var args = [
+            "manual", "apply",
+            "--pl1", String(root.manualPl1),
+            "--pl2", String(root.manualPl2),
+            "--boost", String(root.manualBoost),
+            "--temp", String(root.manualTemp),
+            "--cpu-temps", manualCpuEditor.tempsCsv(),
+            "--cpu-pwm", manualCpuEditor.pctsCsv(),
+            "--cpu-enabled", manualCpuEditor.draftEnabled ? "true" : "false",
+            "--gpu-temps", manualGpuEditor.tempsCsv(),
+            "--gpu-pwm", manualGpuEditor.pctsCsv(),
+            "--gpu-enabled", manualGpuEditor.draftEnabled ? "true" : "false"
+        ];
+        runHelper("Aplicar modo manual (" + profileLabel(root.profileNow) + ")", args);
     }
     function manualReset() {
-        runHelper("Restaurar modo manual", ["manual", "reset"]);
+        runHelper("Restaurar modo manual (" + profileLabel(root.profileNow) + ")", ["manual", "reset"]);
     }
     function prepareManualDialog() {
-        var vals = root.manualMode && root.manualMode.values ? root.manualMode.values : ({});
-        root.manualPl1 = Math.round(Number(root.manualMode.active === true && vals.pl1 !== undefined ? vals.pl1 : g(root.attrs, "ppt_pl1_spl", 40)));
-        root.manualPl2 = Math.round(Number(root.manualMode.active === true && vals.pl2 !== undefined ? vals.pl2 : g(root.attrs, "ppt_pl2_sppt", 70)));
-        root.manualBoost = Math.round(Number(root.manualMode.active === true && vals.boost !== undefined ? vals.boost : g(root.attrs, "nv_dynamic_boost", 25)));
-        root.manualTemp = Math.round(Number(root.manualMode.active === true && vals.temp !== undefined ? vals.temp : g(root.attrs, "nv_temp_target", 80)));
+        var block = root.manualProfileBlock();
+        var active = block.active === true;
+        var vals = (active && block.values) ? block.values : ({});
+        root.manualTab = 0;
+        root.manualPl1 = Math.round(Number(active && vals.pl1 !== undefined ? vals.pl1 : g(root.attrs, "ppt_pl1_spl", 40)));
+        root.manualPl2 = Math.round(Number(active && vals.pl2 !== undefined ? vals.pl2 : g(root.attrs, "ppt_pl2_sppt", 70)));
+        root.manualBoost = Math.round(Number(active && vals.boost !== undefined ? vals.boost : g(root.attrs, "nv_dynamic_boost", 25)));
+        root.manualTemp = Math.round(Number(active && vals.temp !== undefined ? vals.temp : g(root.attrs, "nv_temp_target", 80)));
+        var raw = g(root.asusctl, "fan_curves_profile", {});
+        var rawCurves = raw.curves || {};
+        var curveFor = function(fan) {
+            if (active && block.curves && block.curves[fan] && block.curves[fan].temps && block.curves[fan].temps.length === 8) {
+                return block.curves[fan];
+            }
+            var rc = rawCurves[fan] || {};
+            var temps = (rc.temp && rc.temp.length === 8) ? rc.temp.slice() : [50, 65, 69, 73, 77, 81, 96, 97];
+            var srcPwm = (rc.pwm && rc.pwm.length === 8) ? rc.pwm : [2, 17, 30, 48, 76, 104, 130, 255];
+            var pcts = srcPwm.map(function(p) { return Math.round(Number(p) * 100 / 255); });
+            return { enabled: rc.enabled === true, temps: temps, pcts: pcts };
+        };
+        var cpu = curveFor("cpu");
+        var gpu = curveFor("gpu");
+        manualCpuEditor.load(cpu.temps, cpu.pcts, cpu.enabled);
+        manualGpuEditor.load(gpu.temps, gpu.pcts, gpu.enabled);
         manualDialog.open();
     }
     function runProfile(p) {
@@ -1041,7 +1084,7 @@ Kirigami.ApplicationWindow {
                                 Layout.fillWidth: true
                                 spacing: 8
                                 SectionTitle { title: "Modo de operação" }
-                                Pill { visible: root.manualMode.active === true; label: "MODO MANUAL ATIVO"; tone: root.cAmber }
+                                Pill { visible: root.manualMode.active === true; label: "MODO MANUAL ATIVO • " + root.profileLabel(root.profileNow).toUpperCase(); tone: root.cAmber }
                                 Item { Layout.fillWidth: true }
                                 Text {
                                     text: "Política automática: " + (root.policyAutoEnabled ? "ativada" : "desligada")
@@ -1509,35 +1552,63 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    // Modo manual (aplicado sobre o perfil ativo) — fica na tela Início
+    // Modo manual (aplicado sobre o perfil ativo; um manual por modo) — fica no Início
     C.Dialog {
         id: manualDialog
-        title: "Modo manual"
+        title: "Modo manual — " + root.profileLabel(root.profileNow)
         modal: true
         anchors.centerIn: parent
-        width: 600
+        width: 920
         contentItem: ColumnLayout {
-            width: 540
+            width: 860
             spacing: 8
             Text {
                 Layout.fillWidth: true
-                text: "Ajustes aplicados sobre o perfil ativo (" + root.profileLabel(root.profileNow) + ") usando os atributos do asusctl. Use com moderação: limites maiores esquentam mais e podem reduzir a duração da bateria."
+                text: "Cada modo tem o seu próprio manual: estes ajustes valem para o modo " + root.profileLabel(root.profileNow) +
+                      " e ficam salvos separadamente dos demais (Silencioso, Equilibrado, Desempenho). Trocar de modo muda o manual exibido."
                 color: "#B8B8B8"; font.pixelSize: 12; wrapMode: Text.Wrap; lineHeight: 1.25
             }
-            Text {
-                visible: root.manualMode.active === true
-                Layout.fillWidth: true
-                text: "Modo manual ativo. Ao restaurar, os valores anteriores são reaplicados."
-                color: "#FFB000"; font.pixelSize: 11; wrapMode: Text.Wrap
+            RowLayout {
+                Layout.fillWidth: true; spacing: 8
+                Text {
+                    Layout.fillWidth: true
+                    text: root.manualMode.active === true
+                          ? "Modo manual ATIVO neste modo. Ao restaurar, valores e curvas anteriores deste modo são reaplicados."
+                          : "Modo manual DESATIVADO neste modo. Aplicar ativa o manual apenas para " + root.profileLabel(root.profileNow) + "."
+                    color: root.manualMode.active === true ? "#FFB000" : "#8A8A8A"
+                    font.pixelSize: 11; wrapMode: Text.Wrap
+                }
+                AppButton { text: "Energia"; variant: root.manualTab === 0 ? "primary" : "ghost"; implicitHeight: 32; onClicked: root.manualTab = 0 }
+                AppButton { text: "Ventoinha CPU"; variant: root.manualTab === 1 ? "primary" : "ghost"; implicitHeight: 32; onClicked: root.manualTab = 1 }
+                AppButton { text: "Ventoinha GPU"; variant: root.manualTab === 2 ? "primary" : "ghost"; implicitHeight: 32; onClicked: root.manualTab = 2 }
             }
-            Stepper { label: "PL1 (W)"; value: root.manualPl1; minimum: 28; maximum: 135; onChanged: function(v) { root.manualPl1 = v; } Layout.fillWidth: true }
-            Stepper { label: "PL2 (W)"; value: root.manualPl2; minimum: 28; maximum: 135; onChanged: function(v) { root.manualPl2 = v; } Layout.fillWidth: true }
-            Stepper { label: "Dynamic Boost"; value: root.manualBoost; minimum: 5; maximum: 25; onChanged: function(v) { root.manualBoost = v; } Layout.fillWidth: true }
-            Stepper { label: "Temp. alvo (°C)"; value: root.manualTemp; minimum: 75; maximum: 87; onChanged: function(v) { root.manualTemp = v; } Layout.fillWidth: true }
-            Text {
+            StackLayout {
                 Layout.fillWidth: true
-                text: "Curvas de ventoinha personalizadas (asusctl fan-curve) serão adicionadas na próxima etapa do checklist."
-                color: "#858585"; font.pixelSize: 10; wrapMode: Text.Wrap
+                Layout.preferredHeight: 380
+                currentIndex: root.manualTab
+
+                ColumnLayout {
+                    spacing: 8
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Limites de energia e temperatura aplicados via asusctl armoury set. Use com moderação: valores maiores esquentam mais e podem reduzir a duração da bateria."
+                        color: "#858585"; font.pixelSize: 11; wrapMode: Text.Wrap
+                    }
+                    GridLayout {
+                        Layout.fillWidth: true; columns: 2; columnSpacing: 24; rowSpacing: 6
+                        Stepper { label: "PL1 (W)"; value: root.manualPl1; minimum: 28; maximum: 135; onChanged: function(v) { root.manualPl1 = v; } Layout.fillWidth: true }
+                        Stepper { label: "PL2 (W)"; value: root.manualPl2; minimum: 28; maximum: 135; onChanged: function(v) { root.manualPl2 = v; } Layout.fillWidth: true }
+                        Stepper { label: "Dynamic Boost"; value: root.manualBoost; minimum: 5; maximum: 25; onChanged: function(v) { root.manualBoost = v; } Layout.fillWidth: true }
+                        Stepper { label: "Temp. alvo (°C)"; value: root.manualTemp; minimum: 75; maximum: 87; onChanged: function(v) { root.manualTemp = v; } Layout.fillWidth: true }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: "As curvas de ventoinha ficam nas abas Ventoinha CPU e Ventoinha GPU. O asusd tem o tuning automático pausado enquanto o manual estiver ativo neste modo."
+                        color: "#858585"; font.pixelSize: 10; wrapMode: Text.Wrap
+                    }
+                }
+                FanCurveEditor { id: manualCpuEditor; title: "Ventoinha CPU — " + root.profileLabel(root.profileNow) }
+                FanCurveEditor { id: manualGpuEditor; title: "Ventoinha GPU — " + root.profileLabel(root.profileNow) }
             }
         }
         footer: RowLayout {
@@ -1545,7 +1616,7 @@ Kirigami.ApplicationWindow {
             AppButton { text: "Restaurar padrão"; variant: "ghost"; enabled: !root.busy && root.manualMode.active === true; onClicked: { root.manualReset(); manualDialog.close(); } }
             Item { Layout.fillWidth: true }
             AppButton { text: "Fechar"; variant: "ghost"; onClicked: manualDialog.close() }
-            AppButton { text: "Aplicar"; variant: "primary"; enabled: !root.busy; onClicked: { root.manualApply(root.manualPl1, root.manualPl2, root.manualBoost, root.manualTemp); manualDialog.close(); } }
+            AppButton { text: "Aplicar (" + root.profileLabel(root.profileNow) + ")"; variant: "primary"; enabled: !root.busy; onClicked: { root.manualApplyConfig(); manualDialog.close(); } }
         }
         background: Rectangle { color: "#181818"; radius: 2; border.color: "#C9861A"; border.width: 1 }
     }

@@ -157,6 +157,31 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
   `docs/img-original-preview/`).
 - **Pendências desta rodada:** teste real de hibernação/retomada; transição
   Eco completa com MUX/cardwire + 60 Hz; troca do atalho da Tecla AC (KWin/
-  KGlobalAccel); curvas de ventoinha/aba SYS no Modo manual; `apply-saved` do
-  RGB no boot; logs/exportação no Monitor; testes de UI com daemon parado e
-  cliques reais; coleta Windows fase 2 (`PEDIDO-COLETA-WINDOWS-DADOS.md`).
+  KGlobalAccel); `apply-saved` do RGB no boot; logs/exportação no Monitor;
+  testes de UI com daemon parado e cliques reais; coleta Windows fase 2
+  (`PEDIDO-COLETA-WINDOWS-DADOS.md`); build real do Flatpak (`flatpak-builder`
+  + SDK ausentes); troca de perfil feita fora do helper (`asusctl` direto) não
+  dispara a reaplicação do manual do modo destino.
+
+## Rodada 3 (2026-12-29): curvas de ventoinha no Modo manual, polkit e Flatpak
+
+- **Modo manual por modo + curvas de ventoinha:** estado v2 por perfil em
+  `/var/lib/asustuf/manual-mode.json`; cada modo (Silencioso/Equilibrado/
+  Desempenho) tem seu próprio manual, com PL1/PL2/Dynamic Boost/Temp. alvo e
+  par de curvas CPU/GPU de 8 pontos (diálogo com abas Energia/Ventoinha CPU/
+  Ventoinha GPU, gráfico e controles). Trocar de modo mostra o manual daquele
+  modo (desativado se não foi ativado); voltar a um modo com manual ativo
+  reaplica valores/curvas e pausa o tuning do asusd; restaurar devolve attrs e
+  curvas cruas anteriores. Testado em hardware: Quiet manual 35/65/25/80,
+  ida para Balanced (manual off + defaults 40/70/25/80 + tuning on), volta
+  para Quiet (manual reaplicado + tuning off), reset com curvas originais
+  exatas e reaplicação.
+- **Helper sem senha:** `sudo ./bin/asustuf-install-host` instala backend
+  root-owned em `/usr/local/lib/asustuf-armoury` + regra
+  `/usr/share/polkit-1/rules.d/50-asustuf-helper.rules` (somente helper
+  instalado, usuários locais ativos do grupo `wheel`). Backend chama
+  `pkexec <helper>` direto; testado sem autenticação em ~0,07 s.
+- **Flatpak:** manifesto revisado (skip de `ui/qml/icons-original/` e fontes
+  não usadas), chamada do helper corrigida para casar com a regra polkit,
+  README atualizado com instalação do host, dependências e pendências. Ainda
+  falta o build real (sem `flatpak-builder`/SDK neste ambiente).

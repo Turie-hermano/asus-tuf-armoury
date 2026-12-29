@@ -7,7 +7,8 @@
   <summary>Central de controle para ASUS TUF Gaming F15 FX507VV</summary>
   <summary xml:lang="pt_BR">Central de controle para ASUS TUF Gaming F15 FX507VV</summary>
   <description>
-    <p>Controle de GPU/MUX (Ultimate, Standard e Eco), GameVisual, perfis de energia, áudio, bateria, economia da RTX 4060 e atualizações do sistema.</p>
+    <p>Controle de GPU/MUX (Ultimate, Standard, Eco e Otimizado), GameVisual, perfis de energia, áudio (Easy Effects), bateria, economia da RTX 4060 e atualizações do sistema.</p>
+    <p>Inclui página própria do notebook com abas de Configuração do sistema (núcleos P/E, touchpad, suspensão assistida, sincronização de energia e 60 Hz no Eco), Memória, Desempenho da GPU, Iluminação RGB do teclado, Áudio e Monitor de recursos, além do Modo manual por perfil com curvas de ventoinha.</p>
     <p>Interface própria para Linux com estética inspirada no Armoury Crate. O driver de MUX e o backend privilegiado são instalados no sistema hospedeiro; o aplicativo Flatpak fornece a interface e se comunica com o serviço local.</p>
   </description>
   <launchable type="desktop-id">io.github.Turie_hermano.TufControl.desktop</launchable>

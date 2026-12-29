@@ -295,8 +295,11 @@ Desempenho da GPU, Iluminação, Áudio e Monitor de recursos), **Exibição**
 (GameVisual e Tela e brilho), **Energia → Bateria** e **Utilidades** (Sistema,
 Atualizações). A Visão geral tem ilustração vetorial própria clicável, monitores
 2×2 (CPU, GPU, Ventoinhas, Memória), faixa de perfis e botão **Modo manual**
-(sobre o perfil ativo: PL1/PL2, Dynamic Boost e Temp. alvo via
-`asusctl armoury set`, com snapshot/restauração). O **brilho da tela** fica
+(um manual por modo — Silencioso/Equilibrado/Desempenho — com PL1/PL2,
+Dynamic Boost, Temp. alvo e curvas de ventoinha CPU/GPU de 8 pontos via
+`asusctl armoury set` e `asusctl fan-curve`, com snapshot/restauração e
+re aplicação ao trocar de volta para um modo com manual ativo; o tuning
+automático do asusd fica pausado enquanto o manual do modo atual está ativo). O **brilho da tela** fica
 apenas em **Tela e brilho** (lembrado por modo do MUX). A aba Configuração do
 sistema cobre núcleos P/E online (`asustuf-cpu-cores`), touchpad (KWin D-Bus),
 suspensão assistida opt-in (`suspend-then-hibernate` via drop-ins systemd),
@@ -321,6 +324,11 @@ O Update Center da ASUS foi substituído por `checkupdates`, `paru -Qua` e
 
 `packaging/PKGBUILD` é um esqueleto experimental para Arch/CachyOS; a via
 suportada nesta fase é `./bin/asustuf-build-all` + `./bin/asustuf-control`.
+Para instalar o backend root-owned no sistema (necessário ao Flatpak e para o
+helper rodar via `pkexec` sem senha para o grupo `wheel`), use
+`sudo ./bin/asustuf-install-host`; a regra polkit fica em
+`/usr/share/polkit-1/rules.d/50-asustuf-helper.rules` e cobre apenas o caminho
+instalado `/usr/local/lib/asustuf-armoury/daemon/target/release/asustuf-helper`.
 
 
 ## Integrações sincronizadas e UI (2026-12-29)

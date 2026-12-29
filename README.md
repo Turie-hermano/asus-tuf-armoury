@@ -37,6 +37,10 @@ Capturas com ícones genéricos (sem assets proprietários; a pasta local `ui/qm
 |---|---|
 | ![Tela e brilho](docs/img/tuf-control-tela-brilho.png) | ![Bateria](docs/img/tuf-control-bateria.png) |
 
+| Modo manual — energia | Modo manual — curvas de ventoinha |
+|---|---|
+| ![Modo manual — energia](docs/img/tuf-control-modo-manual-energia.png) | ![Modo manual — curvas](docs/img/tuf-control-modo-manual-curvas.png) |
+
 ## Dependência obrigatória: driver `asus-tuf-control`
 
 - Submódulo git: `driver/` aponta para `asus-tuf-control` (branch
@@ -75,6 +79,25 @@ O driver precisa estar compilado/instalado para as funções de MUX
 ./bin/asustuf-quiet-wake-test --self-test     # valida o teste direcionado do wake do Quiet
 ./bin/asustuf-quiet-wake-test                 # arma Eco/bateria (sudo/reboot); após o login roda de novo
 ```
+
+## Instalação no sistema (helper sem pedir senha a cada ação)
+
+O backend privilegiado é instalado como cópias **root-owned** em
+`/usr/local/lib/asustuf-armoury`; uma regra polkit permite ao helper instalado
+rodar via `pkexec` sem autenticação para usuários locais ativos do grupo
+`wheel`. O caminho em checkout gravável pelo usuário **não** é liberado por
+segurança.
+
+```bash
+./bin/asustuf-build-all
+sudo ./bin/asustuf-install-host   # instala helper/daemon/scripts + regra polkit (+ unit do daemon)
+```
+
+Depois de alterar o backend/scripts, repita `build-all` + `install-host` para
+atualizar as cópias instaladas. A regra fica em
+`/usr/share/polkit-1/rules.d/50-asustuf-helper.rules`; o pacote em
+`packaging/PKGBUILD` também a instala. O Flatpak depende desse backend no host
+(veja [flatpak/README.md](flatpak/README.md)).
 
 ## Conteúdo
 
@@ -173,7 +196,17 @@ A página **Definições do sistema** (acessível pelo notebook na Visão geral 
 - **Áudio:** Easy Effects (presets de alto-falantes e microfone, bypass) migrado para dentro do notebook.
 - **Monitor de recursos:** histórico local de CPU/RAM, temperaturas, ventoinhas, estado da GPU, memória/armazenamento e atalhos de diagnóstico.
 
-O **Modo manual** fica na tela Início (sobre o perfil ativo, via atributos do `asusctl`). O que ainda está pendente/parcial está em [docs/checklist-implementacao.md](docs/checklist-implementacao.md) e a coleta de dados do Windows em [PEDIDO-COLETA-WINDOWS-DADOS.md](PEDIDO-COLETA-WINDOWS-DADOS.md).
+O **Modo manual** fica na tela Início e segue o comportamento do `asusctl`:
+cada modo (Silencioso, Equilibrado, Desempenho) tem o **seu próprio manual**,
+com seus ajustes de energia/temperatura e **par de curvas de ventoinha
+(CPU/GPU)**. Aplicar em um modo não ativa o manual dos outros; ao trocar de
+modo o TUF Control exibe o manual daquele modo e reaplica suas configurações
+quando ativo (o tuning automático do `asusd` é pausado apenas enquanto o manual
+do modo atual está ativo). Usa `asusctl armoury set` e `asusctl fan-curve`.
+O que ainda está pendente/parcial está em
+[docs/checklist-implementacao.md](docs/checklist-implementacao.md) e a coleta
+de dados do Windows em
+[PEDIDO-COLETA-WINDOWS-DADOS.md](PEDIDO-COLETA-WINDOWS-DADOS.md).
 
 ## Integrações sincronizadas (cardwire, asusctl, Easy Effects)
 
@@ -209,9 +242,10 @@ suporte), mantendo todos os recursos e uma experiência mais simples.
 O manifesto Flatpak está na raiz (`io.github.Turie_hermano.TufControl.yml`)
 e os metadados em `flatpak/` (desktop, metainfo, ícone e instruções em
 [flatpak/README.md](flatpak/README.md)). O Flatpak fornece a **interface**; o
-driver, o helper root e o daemon `asustufd` ficam instalados no **host** e são
-acessados via D-Bus de sessão (`org.asustuf.Control`) + `flatpak-spawn --host
-pkexec`. O manifesto foi preparado/validado estaticamente; falta
-`flatpak-builder` + `org.kde.Sdk//6.11` instalados para gerar o bundle neste
-ambiente.
+driver, o helper root, o daemon `asustufd` e os scripts ficam instalados no
+**host** (`sudo ./bin/asustuf-install-host`) e são acessados via D-Bus de
+sessão (`org.asustuf.Control`) + `flatpak-spawn --host pkexec` (sem senha para
+`wheel` graças à regra polkit do helper instalado). O manifesto foi
+revisado/validado estaticamente; falta `flatpak-builder` + `org.kde.Sdk//6.11`
+instalados para gerar o bundle neste ambiente.
 

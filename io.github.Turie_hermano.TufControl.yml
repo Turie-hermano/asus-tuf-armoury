@@ -37,6 +37,12 @@ modules:
           - driver
           - results
           - build
-          - daemon/target
-          - docs/img
+          - daemon
+          - bin
+          - packaging
+          - systemd
+          - docs
           - data
+          - PEDIDO-COLETA-WINDOWS-DADOS.md
+          - ui/qml/icons-original
+          - ui/qml/__pycache__

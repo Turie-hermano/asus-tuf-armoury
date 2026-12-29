@@ -212,38 +212,40 @@ QString Backend::setAudioBypass(bool bypass)
 QString Backend::runHelper(const QStringList &args)
 {
     const bool flatpak = isFlatpak();
-    const QString hostRoot = flatpak
-        ? qEnvironmentVariable("ASUSTUF_HOST_ROOT", QStringLiteral("/usr/local/lib/asustuf-armoury"))
-        : m_root;
+    const QString installedRoot = QStringLiteral("/usr/local/lib/asustuf-armoury");
+    const QString installedHelper = installedRoot + QStringLiteral("/daemon/target/release/asustuf-helper");
+    QString hostRoot;
+    const QString envRoot = qEnvironmentVariable("ASUSTUF_HOST_ROOT");
+    if (!envRoot.isEmpty())
+        hostRoot = envRoot;
+    else if (flatpak)
+        hostRoot = installedRoot;
+    else if (QFileInfo::exists(installedHelper))
+        hostRoot = installedRoot;
+    else
+        hostRoot = m_root;
     const QString helper = hostRoot + QStringLiteral("/daemon/target/release/asustuf-helper");
     if (!flatpak && !QFileInfo::exists(helper))
         return errorJson(QStringLiteral("helper não compilado: %1 (rode bin/asustuf-build-all)").arg(helper));
-    QString user = qEnvironmentVariable("ASUSTUF_USER");
-    if (user.isEmpty())
-        user = qEnvironmentVariable("USER");
-    if (user.isEmpty())
-        user = QStringLiteral("turie");
 
-    QStringList envArgs;
-    envArgs << QStringLiteral("ASUSTUF_ROOT=") + hostRoot
-            << QStringLiteral("ASUSTUF_USER=") + user
-            << QStringLiteral("ASUSTUF_HOME=") + QDir::homePath()
-            << QStringLiteral("ASUSTUF_DRIVER_ROOT=") + hostRoot + QStringLiteral("/driver")
-            << QStringLiteral("PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
+    // Executa o helper diretamente via pkexec (sem /usr/bin/env na frente) para
+    // que a regra polkit reconheça o caminho exato do helper instalado. O helper
+    // descobre a própria raiz root-owned a partir do executável; não aceitamos
+    // --root vindo da UI.
     QStringList prog;
     QString launcher;
     if (flatpak) {
         launcher = QStandardPaths::findExecutable(QStringLiteral("flatpak-spawn"));
         if (launcher.isEmpty())
             return errorJson(QStringLiteral("flatpak-spawn não encontrado; execute: flatpak run --command=flatpak-spawn ..."));
-        prog << launcher << QStringLiteral("--host") << QStringLiteral("/usr/bin/pkexec")
-             << QStringLiteral("/usr/bin/env") << envArgs << helper << args;
+        prog << QStringLiteral("--host") << QStringLiteral("/usr/bin/pkexec") << helper;
     } else {
         launcher = QStandardPaths::findExecutable(QStringLiteral("pkexec"));
         if (launcher.isEmpty())
             return errorJson(QStringLiteral("pkexec não encontrado"));
-        prog << QStringLiteral("/usr/bin/env") << envArgs << helper << args;
+        prog << helper;
     }
+    prog << args;
 
     QProcess proc;
     proc.setProcessChannelMode(QProcess::SeparateChannels);
