@@ -8,7 +8,7 @@ Item {
     property string label: ""
     property string value: ""
     property real fraction: -1
-    property color tone: "#FFB000"
+    property color tone: theme.accent
     implicitHeight: fraction >= 0 ? 40 : 27
     implicitWidth: 220
 
@@ -20,14 +20,14 @@ Item {
             spacing: 8
             Text {
                 text: metric.label
-                color: "#B8B8B8"
+                color: theme.text2
                 font.pixelSize: 12
                 Layout.fillWidth: true
                 elide: Text.ElideRight
             }
             Text {
                 text: metric.value
-                color: "#F2F2F2"
+                color: theme.text
                 font.pixelSize: 13
                 font.weight: Font.DemiBold
                 horizontalAlignment: Text.AlignRight
@@ -39,7 +39,7 @@ Item {
             visible: metric.fraction >= 0
             Layout.fillWidth: true
             Layout.preferredHeight: 4
-            color: "#0A0A0A"
+            color: theme.sunken
             Rectangle {
                 width: parent.width * Math.max(0, Math.min(1, metric.fraction))
                 height: parent.height

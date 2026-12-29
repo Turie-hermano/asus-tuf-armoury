@@ -11,9 +11,9 @@ Rectangle {
     property bool draftEnabled: false
     signal changed()
 
-    color: "#111111"
+    color: theme.input
     radius: 2
-    border.color: "#2A2A2A"
+    border.color: theme.lineStrong
     border.width: 1
     implicitWidth: 780
     implicitHeight: 372
@@ -58,23 +58,23 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
-            Text { text: root.title; color: "#F2F2F2"; font.pixelSize: 15; font.weight: Font.DemiBold }
+            Text { text: root.title; color: theme.text; font.pixelSize: 15; font.weight: Font.DemiBold }
             Item { Layout.fillWidth: true }
             Text {
                 text: root.draftEnabled ? "Curva personalizada ativada" : "Curva personalizada desativada"
-                color: root.draftEnabled ? "#FFB000" : "#8A8A8A"
+                color: root.draftEnabled ? theme.accent : theme.textDim
                 font.pixelSize: 11
             }
             Rectangle {
                 width: 44; height: 22; radius: 2
-                color: root.draftEnabled ? "#FFB000" : "#2E2E2E"
-                border.color: root.draftEnabled ? "#FFB000" : "#555555"
+                color: root.draftEnabled ? theme.accent : theme.border
+                border.color: root.draftEnabled ? theme.accent : theme.borderBright
                 border.width: 1
                 Rectangle {
                     width: 16; height: 16; radius: 1
                     y: 3
                     x: root.draftEnabled ? 25 : 3
-                    color: root.draftEnabled ? "#141414" : "#B8B8B8"
+                    color: root.draftEnabled ? theme.onAccent : theme.text2
                 }
                 MouseArea {
                     anchors.fill: parent
@@ -90,13 +90,17 @@ Rectangle {
             Layout.preferredHeight: 118
             onWidthChanged: requestPaint()
             onHeightChanged: requestPaint()
+            Connections {
+                target: theme
+                function onChanged() { graph.requestPaint(); }
+            }
             onPaint: {
                 var ctx = getContext("2d");
                 var w = width, h = height;
                 ctx.clearRect(0, 0, w, h);
-                ctx.fillStyle = "#0A0A0A";
+                ctx.fillStyle = theme.sunken;
                 ctx.fillRect(0, 0, w, h);
-                ctx.strokeStyle = "#242424";
+                ctx.strokeStyle = theme.lineSoft;
                 ctx.lineWidth = 1;
                 for (var gx = 1; gx < 4; gx++) {
                     var x = Math.round(w * gx / 4) + 0.5;
@@ -118,22 +122,22 @@ Rectangle {
                         var yy = py(Number(ps[i]));
                         if (i === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
                     }
-                    ctx.strokeStyle = root.draftEnabled ? "#FFB000" : "#6A6A6A";
+                    ctx.strokeStyle = root.draftEnabled ? theme.accent : theme.textDisabled;
                     ctx.lineWidth = 2;
                     ctx.stroke();
                     for (var j = 0; j < 8; j++) {
                         var jx = px(Number(ts[j]));
                         var jy = py(Number(ps[j]));
-                        ctx.fillStyle = root.draftEnabled ? "#FFB000" : "#8A8A8A";
+                        ctx.fillStyle = root.draftEnabled ? theme.accent : theme.textDim;
                         ctx.fillRect(jx - 3.5, jy - 3.5, 7, 7);
                     }
                 }
-                ctx.fillStyle = "#777777";
+                ctx.fillStyle = theme.textFaint;
                 ctx.font = "10px sans-serif";
                 ctx.fillText("30 °C", 6, h - 5);
                 ctx.fillText("100 °C", w - 52, h - 5);
                 ctx.fillText("100%", 6, 14);
-                ctx.strokeStyle = "#333333";
+                ctx.strokeStyle = theme.border;
                 ctx.strokeRect(0.5, 0.5, w - 1, h - 1);
             }
         }
@@ -148,14 +152,14 @@ Rectangle {
                 delegate: RowLayout {
                     Layout.fillWidth: true
                     spacing: 4
-                    Text { text: "P" + (index + 1); color: "#8A8A8A"; font.pixelSize: 10; Layout.preferredWidth: 22 }
+                    Text { text: "P" + (index + 1); color: theme.textDim; font.pixelSize: 10; Layout.preferredWidth: 22 }
                     AppButton {
                         text: "−"; variant: "ghost"
                         implicitWidth: 26; implicitHeight: 26
                         Layout.preferredWidth: 26; Layout.preferredHeight: 26
                         onClicked: root.setTemp(index, Number(root.draftTemps[index]) - 1)
                     }
-                    Text { text: Number(root.draftTemps[index]) + " °C"; color: "#F2F2F2"; font.pixelSize: 11; horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: 46 }
+                    Text { text: Number(root.draftTemps[index]) + " °C"; color: theme.text; font.pixelSize: 11; horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: 46 }
                     AppButton {
                         text: "+"; variant: "ghost"
                         implicitWidth: 26; implicitHeight: 26
@@ -170,7 +174,7 @@ Rectangle {
                         enabled: index !== 7
                         onClicked: root.setPct(index, Number(root.draftPcts[index]) - 5)
                     }
-                    Text { text: Number(root.draftPcts[index]) + "%"; color: "#F2F2F2"; font.pixelSize: 11; horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: 38 }
+                    Text { text: Number(root.draftPcts[index]) + "%"; color: theme.text; font.pixelSize: 11; horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: 38 }
                     AppButton {
                         text: "+"; variant: "ghost"
                         implicitWidth: 26; implicitHeight: 26
@@ -184,7 +188,7 @@ Rectangle {
         Text {
             Layout.fillWidth: true
             text: "Temperaturas em ordem crescente (sem diminuir); ventoinha não pode diminuir quando a temperatura sobe. O último ponto fica sempre em 100%."
-            color: "#7F7F7F"; font.pixelSize: 10; wrapMode: Text.Wrap
+            color: theme.textFaint; font.pixelSize: 10; wrapMode: Text.Wrap
         }
     }
 }

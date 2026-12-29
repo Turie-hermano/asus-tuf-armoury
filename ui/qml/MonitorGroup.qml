@@ -10,8 +10,8 @@ Rectangle {
 
     implicitHeight: main.implicitHeight + 30
     radius: 2
-    color: "#151515"
-    border.color: "#212121"
+    color: theme.surfaceLow
+    border.color: theme.lineSoft
     border.width: 1
 
     ColumnLayout {
@@ -27,13 +27,13 @@ Rectangle {
             spacing: 8
             Text {
                 text: group.title
-                color: "#F2F2F2"
+                color: theme.text
                 font.pixelSize: 20
                 font.weight: Font.DemiBold
                 Layout.fillWidth: true
             }
             Motif {
-                color: "#4A463E"
+                color: theme.accentTrack
                 bars: 3
                 Layout.alignment: Qt.AlignVCenter
             }

@@ -3,7 +3,7 @@ import QtQuick
 Rectangle {
     id: pill
     property string label: ""
-    property color tone: "#FFB000"
+    property color tone: theme.accent
     implicitHeight: 22
     implicitWidth: labelText.implicitWidth + 18
     radius: 2

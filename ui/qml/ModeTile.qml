@@ -11,7 +11,7 @@ Rectangle {
     property string icon: ""
     property string iconOn: ""
     property string iconFallback: "video-display"
-    property color accent: "#FFB000"
+    property color accent: theme.accent
     property var bullets: []
     property bool active: false
     property string buttonText: ""
@@ -34,6 +34,10 @@ Rectangle {
             target: tile
             function onActiveChanged() { bg.requestPaint(); }
         }
+        Connections {
+            target: theme
+            function onChanged() { bg.requestPaint(); }
+        }
         onPaint: {
             var ctx = getContext("2d");
             ctx.clearRect(0, 0, width, height);
@@ -45,13 +49,13 @@ Rectangle {
             ctx.lineTo(width - 0.5, height - 0.5);
             ctx.lineTo(0.5, height - 0.5);
             ctx.closePath();
-            ctx.fillStyle = tile.active ? "#221C15" : "#181818";
+            ctx.fillStyle = tile.active ? theme.accentSelected : theme.panel;
             ctx.fill();
-            ctx.strokeStyle = tile.active ? "#C9861A" : "#2E2E2E";
+            ctx.strokeStyle = tile.active ? theme.accentBorder : theme.border;
             ctx.lineWidth = tile.active ? 1.5 : 1;
             ctx.stroke();
             if (tile.active) {
-                ctx.fillStyle = "#FFB000";
+                ctx.fillStyle = theme.accent;
                 ctx.fillRect(0, height - 2, width, 2);
             }
         }
@@ -64,7 +68,7 @@ Rectangle {
         anchors.rightMargin: 16
         visible: tile.active || tile.badgeText.length > 0
         label: tile.active ? "EM USO" : tile.badgeText
-        tone: "#FFB000"
+        tone: theme.accent
         z: 2
     }
 
@@ -81,12 +85,12 @@ Rectangle {
             activeName: tile.iconOn
             active: tile.active
             fallback: tile.iconFallback
-            color: tile.active ? "#FFB000" : "#E0E0E0"
+            color: tile.active ? theme.accent : theme.textStrong
         }
 
         Text {
             text: tile.title
-            color: "#F2F2F2"
+            color: theme.text
             font.pixelSize: 18
             font.weight: Font.DemiBold
             horizontalAlignment: Text.AlignHCenter
@@ -94,7 +98,7 @@ Rectangle {
         }
         Text {
             text: tile.subtitle
-            color: "#A8A8A8"
+            color: theme.textSoft
             font.pixelSize: 12
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
@@ -107,8 +111,8 @@ Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 58
             radius: 2
-            color: "#0D0D0D"
-            border.color: "#262626"
+            color: theme.well
+            border.color: theme.borderSoft
             border.width: 1
             RowLayout {
                 anchors.fill: parent
@@ -116,40 +120,40 @@ Rectangle {
                 spacing: 6
                 Rectangle {
                     Layout.preferredWidth: 58; Layout.fillHeight: true; radius: 2
-                    color: "#161616"; border.color: "#2E2E2E"; border.width: 1
+                    color: theme.node; border.color: theme.border; border.width: 1
                     ColumnLayout {
                         anchors.centerIn: parent; spacing: 1
-                        AppIcon { name: "laptop"; fallback: "computer"; implicitWidth: 15; implicitHeight: 15; color: "#C8C8C8"; Layout.alignment: Qt.AlignHCenter }
-                        Text { text: "Tela"; color: "#A8A8A8"; font.pixelSize: 9; Layout.alignment: Qt.AlignHCenter }
+                        AppIcon { name: "laptop"; fallback: "computer"; implicitWidth: 15; implicitHeight: 15; color: theme.textIcon; Layout.alignment: Qt.AlignHCenter }
+                        Text { text: "Tela"; color: theme.textSoft; font.pixelSize: 9; Layout.alignment: Qt.AlignHCenter }
                     }
                 }
                 Rectangle {
                     Layout.fillWidth: true; height: 2
-                    color: tile.diagramMode !== "ultimate" ? "#FFB000" : "#3A3A3A"
+                    color: tile.diagramMode !== "ultimate" ? theme.accent : theme.borderHover
                 }
                 Rectangle {
                     Layout.preferredWidth: 68; Layout.fillHeight: true; radius: 2
-                    color: tile.diagramMode !== "ultimate" ? "#221C15" : "#161616"
-                    border.color: tile.diagramMode !== "ultimate" ? "#C9861A" : "#2E2E2E"
+                    color: tile.diagramMode !== "ultimate" ? theme.accentSelected : theme.node
+                    border.color: tile.diagramMode !== "ultimate" ? theme.accentBorder : theme.border
                     border.width: 1
                     ColumnLayout {
                         anchors.centerIn: parent; spacing: 1
-                        Text { text: "Intel"; color: tile.diagramMode !== "ultimate" ? "#F2F2F2" : "#858585"; font.pixelSize: 11; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter }
-                        Text { text: "painel"; color: "#858585"; font.pixelSize: 8; Layout.alignment: Qt.AlignHCenter }
+                        Text { text: "Intel"; color: tile.diagramMode !== "ultimate" ? theme.text : theme.muted; font.pixelSize: 11; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter }
+                        Text { text: "painel"; color: theme.muted; font.pixelSize: 8; Layout.alignment: Qt.AlignHCenter }
                     }
                 }
-                Rectangle { width: 1; height: 30; color: "#2E2E2E" }
+                Rectangle { width: 1; height: 30; color: theme.border }
                 Rectangle {
                     Layout.preferredWidth: 76; Layout.fillHeight: true; radius: 2
-                    color: tile.diagramMode === "ultimate" ? "#221C15" : "#161616"
-                    border.color: tile.diagramMode === "ultimate" ? "#C9861A" : "#2E2E2E"
+                    color: tile.diagramMode === "ultimate" ? theme.accentSelected : theme.node
+                    border.color: tile.diagramMode === "ultimate" ? theme.accentBorder : theme.border
                     border.width: 1
                     ColumnLayout {
                         anchors.centerIn: parent; spacing: 1
-                        Text { text: "RTX 4060"; color: tile.diagramMode === "eco" ? "#858585" : "#F2F2F2"; font.pixelSize: 10; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter }
+                        Text { text: "RTX 4060"; color: tile.diagramMode === "eco" ? theme.muted : theme.text; font.pixelSize: 10; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter }
                         Text {
                             text: tile.diagramMode === "eco" ? "bloqueada" : (tile.diagramMode === "ultimate" ? "painel" : "sob demanda")
-                            color: tile.diagramMode === "eco" ? "#858585" : "#A8A8A8"
+                            color: tile.diagramMode === "eco" ? theme.muted : theme.textSoft
                             font.pixelSize: 8; Layout.alignment: Qt.AlignHCenter
                         }
                     }
@@ -165,10 +169,10 @@ Rectangle {
                 delegate: RowLayout {
                     Layout.fillWidth: true
                     spacing: 7
-                    Rectangle { width: 4; height: 4; radius: 0; color: "#C9861A"; Layout.alignment: Qt.AlignTop; Layout.topMargin: 5 }
+                    Rectangle { width: 4; height: 4; radius: 0; color: theme.accentBorder; Layout.alignment: Qt.AlignTop; Layout.topMargin: 5 }
                     Text {
                         text: modelData
-                        color: "#A8A8A8"
+                        color: theme.textSoft
                         font.pixelSize: 12
                         wrapMode: Text.Wrap
                         Layout.fillWidth: true
@@ -192,7 +196,7 @@ Rectangle {
         Text {
             visible: !tile.buttonEnabled && tile.disabledReason.length > 0
             text: tile.disabledReason
-            color: "#858585"
+            color: theme.muted
             font.pixelSize: 10
             wrapMode: Text.Wrap
             Layout.fillWidth: true

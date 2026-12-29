@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "theme.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -36,8 +37,10 @@ int main(int argc, char *argv[])
     const int mtab = (mtabIdx >= 0 && mtabIdx + 1 < args.size()) ? args.at(mtabIdx + 1).toInt() : -1;
 
     Backend backend;
+    Theme theme;
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+    engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
     QObject::connect(&engine, &QQmlApplicationEngine::warnings, &app, [](const QList<QQmlError> &warnings) {
         for (const auto &w : warnings)
             fprintf(stderr, "QML: %s\n", qPrintable(w.toString()));

@@ -25,17 +25,17 @@ C.Button {
                 implicitHeight: 16
                 name: btn.iconName
                 fallback: btn.iconFallback
-                color: btn.variant === "primary" ? "#141414" : "#E8E8E8"
+                color: btn.variant === "primary" ? theme.onAccent : theme.textStrong
                 Layout.alignment: Qt.AlignVCenter
             }
             Text {
                 id: contentText
                 text: (btn.glyph.length > 0 ? btn.glyph + "  " : "") + btn.text
                 color: {
-                    if (!btn.enabled) return "#6F6F6F"
-                    if (btn.variant === "primary") return "#141414"
-                    if (btn.variant === "danger") return "#FFD08A"
-                    return "#E8E8E8"
+                    if (!btn.enabled) return theme.textDisabled
+                    if (btn.variant === "primary") return theme.onAccent
+                    if (btn.variant === "danger") return theme.dangerText
+                    return theme.textStrong
                 }
                 font: btn.font
                 horizontalAlignment: Text.AlignHCenter
@@ -49,17 +49,17 @@ C.Button {
     background: Rectangle {
         radius: 2
         color: {
-            if (!btn.enabled) return "#181818"
-            if (btn.variant === "primary") return btn.down ? "#D99400" : (btn.hovered ? "#FFC23A" : "#FFB000")
-            if (btn.variant === "danger") return btn.down ? "#14110D" : (btn.hovered ? "#2A2013" : "#1F1912")
-            if (btn.variant === "quiet") return btn.hovered ? "#222222" : "transparent"
-            return btn.down ? "#151515" : (btn.hovered ? "#232323" : "#1B1B1B")
+            if (!btn.enabled) return theme.panel
+            if (btn.variant === "primary") return btn.down ? theme.accentDown : (btn.hovered ? theme.accentHover : theme.accent)
+            if (btn.variant === "danger") return btn.down ? theme.accentWashDown : (btn.hovered ? theme.accentWashHover : theme.accentWashButton)
+            if (btn.variant === "quiet") return btn.hovered ? theme.surfaceHover3 : "transparent"
+            return btn.down ? theme.surfaceLow : (btn.hovered ? theme.surfaceHover3 : theme.surfaceHover)
         }
         border.width: btn.visualFocus ? 2 : ((btn.variant === "primary" || btn.variant === "quiet") && btn.enabled ? 0 : 1)
-        border.color: btn.visualFocus ? "#00D7F2"
-            : (!btn.enabled ? "#2A2A2A"
-            : (btn.variant === "danger" ? (btn.hovered ? "#C9861A" : "#A66A16")
-            : (btn.variant === "ghost" ? (btn.hovered ? "#767676" : "#4A4A4A")
+        border.color: btn.visualFocus ? theme.focus
+            : (!btn.enabled ? theme.lineStrong
+            : (btn.variant === "danger" ? (btn.hovered ? theme.accentBorder : theme.accentDeep)
+            : (btn.variant === "ghost" ? (btn.hovered ? theme.borderHover2 : theme.borderStrong)
             : "transparent")))
     }
 }

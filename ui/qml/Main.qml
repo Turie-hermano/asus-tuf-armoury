@@ -11,27 +11,27 @@ Kirigami.ApplicationWindow {
     minimumHeight: 720
     visible: true
     title: "TUF Control"
-    color: "#101010"
+    color: theme.bg
 
     // Direção visual documentada em docs/design-armoury-gpt-6-luna.md
     // (base: prints originais do Armoury Crate 6.7.6.0, tema escuro + âmbar).
-    readonly property color cBg: "#101010"
-    readonly property color cNav: "#181818"
-    readonly property color cPanel: "#181818"
-    readonly property color cPanel2: "#202020"
-    readonly property color cSunken: "#0A0A0A"
-    readonly property color cBorder: "#2E2E2E"
-    readonly property color cBorderStrong: "#4A4A4A"
-    readonly property color cText: "#F2F2F2"
-    readonly property color cText2: "#B8B8B8"
-    readonly property color cMuted: "#858585"
-    readonly property color cAmber: "#FFB000"
-    readonly property color cAmberOn: "#FF9E1B"
-    readonly property color cAmberBorder: "#C9861A"
-    readonly property color cSelected: "#221C15"
-    readonly property color cFocus: "#00D7F2"
-    readonly property color cRed: "#F05A62"
-    readonly property color cGreen: "#42C77A"
+    readonly property color cBg: theme.bg
+    readonly property color cNav: theme.panel
+    readonly property color cPanel: theme.panel
+    readonly property color cPanel2: theme.panel2
+    readonly property color cSunken: theme.sunken
+    readonly property color cBorder: theme.border
+    readonly property color cBorderStrong: theme.borderStrong
+    readonly property color cText: theme.text
+    readonly property color cText2: theme.text2
+    readonly property color cMuted: theme.muted
+    readonly property color cAmber: theme.accent
+    readonly property color cAmberOn: theme.accentOn
+    readonly property color cAmberBorder: theme.accentBorder
+    readonly property color cSelected: theme.accentSelected
+    readonly property color cFocus: theme.focus
+    readonly property color cRed: theme.red
+    readonly property color cGreen: theme.green
 
     property var status: ({})
     property var modes: []
@@ -110,6 +110,7 @@ Kirigami.ApplicationWindow {
         { title: "GameVisual", sub: "Perfis de cor próprios do TUF Control (LUTs reais)", eyebrow: "EXIBIÇÃO  /  GAMEVISUAL" },
         { title: "Tela e brilho", sub: "Brilho da tela e atalho para perfis de cor", eyebrow: "EXIBIÇÃO  /  TELA E BRILHO" },
         { title: "Bateria", sub: "Energia, política de bateria e economia da RTX", eyebrow: "ENERGIA  /  BATERIA" },
+        { title: "Aparência", sub: "Cores do aplicativo: fundo, texto e detalhes", eyebrow: "UTILIDADES  /  APARÊNCIA" },
         { title: "Sistema", sub: "Informações do notebook e manutenção", eyebrow: "UTILIDADES  /  SISTEMA" },
         { title: "Atualizações", sub: "Pacotes do sistema e aplicativos", eyebrow: "UTILIDADES  /  ATUALIZAÇÕES" }
     ]
@@ -131,8 +132,9 @@ Kirigami.ApplicationWindow {
             { page: 4, title: "Bateria", iconName: "battery", iconOn: "battery_on", fallback: "battery-good" }
         ] },
         { label: "UTILIDADES", items: [
-            { page: 5, title: "Sistema", iconName: "settings", iconOn: "settings_on", fallback: "preferences-system" },
-            { page: 6, title: "Atualizações", iconName: "update", iconOn: "update_on", fallback: "system-software-update" }
+            { page: 5, title: "Aparência", iconName: "", iconOn: "", fallback: "preferences-desktop-theme" },
+            { page: 6, title: "Sistema", iconName: "settings", iconOn: "settings_on", fallback: "preferences-system" },
+            { page: 7, title: "Atualizações", iconName: "update", iconOn: "update_on", fallback: "system-software-update" }
         ] }
     ]
 
@@ -642,7 +644,7 @@ Kirigami.ApplicationWindow {
             Layout.preferredWidth: 224
             Layout.fillHeight: true
             color: root.cNav
-            Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: "#232323" }
+            Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: theme.surfaceHover3 }
 
             ColumnLayout {
                 anchors.fill: parent
@@ -678,7 +680,7 @@ Kirigami.ApplicationWindow {
                             Layout.fillWidth: true
                             Layout.leftMargin: 10
                             text: modelData.label
-                            color: "#757575"
+                            color: theme.textFaint
                             font.pixelSize: 9
                             font.weight: Font.DemiBold
                             font.letterSpacing: 1.1
@@ -691,8 +693,8 @@ Kirigami.ApplicationWindow {
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 36
                                 radius: 2
-                                color: activeItem ? root.cSelected : (navMouse.containsMouse ? "#202020" : "transparent")
-                                border.color: activeItem ? "#3A2C17" : "transparent"
+                                color: activeItem ? root.cSelected : (navMouse.containsMouse ? theme.panel2 : "transparent")
+                                border.color: activeItem ? theme.accentSelectedBorder : "transparent"
                                 border.width: activeItem ? 1 : 0
                                 Rectangle {
                                     visible: navItem.activeItem
@@ -710,11 +712,11 @@ Kirigami.ApplicationWindow {
                                         activeName: modelData.iconOn
                                         active: navItem.activeItem
                                         fallback: modelData.fallback
-                                        color: navItem.activeItem ? root.cAmber : "#C8C8C8"
+                                        color: navItem.activeItem ? root.cAmber : theme.textIcon
                                     }
                                     Text {
                                         text: modelData.title
-                                        color: navItem.activeItem ? root.cText : "#BEBEBE"
+                                        color: navItem.activeItem ? root.cText : theme.textIcon
                                         font.pixelSize: 13
                                         font.weight: navItem.activeItem ? Font.DemiBold : Font.Normal
                                         Layout.fillWidth: true
@@ -735,7 +737,7 @@ Kirigami.ApplicationWindow {
 
                 Item { Layout.fillHeight: true }
 
-                Rectangle { Layout.fillWidth: true; height: 1; color: "#252525" }
+                Rectangle { Layout.fillWidth: true; height: 1; color: theme.lineSoft }
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
@@ -757,7 +759,7 @@ Kirigami.ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 68
                 color: root.cBg
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#1F1F1F" }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.line }
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 28; anchors.rightMargin: 28
@@ -818,12 +820,12 @@ Kirigami.ApplicationWindow {
                 visible: root.backendError.length > 0
                 Layout.fillWidth: true
                 Layout.preferredHeight: visible ? 34 : 0
-                color: "#2A1616"
+                color: theme.errorBg
                 Text {
                     anchors.fill: parent; anchors.leftMargin: 28; anchors.rightMargin: 28
                     verticalAlignment: Text.AlignVCenter
                     text: root.backendError
-                    color: "#FFD1D1"; font.pixelSize: 12; elide: Text.ElideRight
+                    color: theme.errorText; font.pixelSize: 12; elide: Text.ElideRight
                 }
             }
 
@@ -868,25 +870,25 @@ Kirigami.ApplicationWindow {
                                         ctx.lineTo(w * 0.87, h * 0.83);
                                         ctx.lineTo(w * 0.13, h * 0.83);
                                         ctx.closePath();
-                                        ctx.fillStyle = "#1A1A1A";
+                                        ctx.fillStyle = theme.surfaceHover;
                                         ctx.fill();
-                                        ctx.strokeStyle = "#5C5C5C";
+                                        ctx.strokeStyle = theme.textPlaceholder;
                                         ctx.lineWidth = 1.5;
                                         ctx.stroke();
 
                                         // tela
-                                        ctx.fillStyle = "#141414";
-                                        ctx.strokeStyle = "#6E6E6E";
+                                        ctx.fillStyle = theme.screenFrame;
+                                        ctx.strokeStyle = theme.textDisabled;
                                         ctx.lineWidth = 1.5;
                                         ctx.beginPath();
                                         ctx.rect(w * 0.21, h * 0.09, w * 0.58, h * 0.60);
                                         ctx.fill();
                                         ctx.stroke();
-                                        ctx.fillStyle = "#0B0B0B";
+                                        ctx.fillStyle = theme.screen;
                                         ctx.fillRect(w * 0.235, h * 0.12, w * 0.53, h * 0.54);
 
                                         // painéis geométricos abstratos (arte própria, sem logos)
-                                        ctx.fillStyle = "rgba(255,176,0,0.16)";
+                                        ctx.fillStyle = theme.accentAlpha16;
                                         ctx.beginPath();
                                         ctx.moveTo(w * 0.34, h * 0.18);
                                         ctx.lineTo(w * 0.46, h * 0.18);
@@ -912,7 +914,7 @@ Kirigami.ApplicationWindow {
                                         ctx.fill();
 
                                         // três traços oblíquos âmbar na base da tela
-                                        ctx.strokeStyle = "#C9861A";
+                                        ctx.strokeStyle = theme.accentBorder;
                                         ctx.lineWidth = 2;
                                         for (var k = 0; k < 3; k++) {
                                             ctx.beginPath();
@@ -922,7 +924,7 @@ Kirigami.ApplicationWindow {
                                         }
 
                                         // teclado simplificado
-                                        ctx.strokeStyle = "rgba(255,176,0,0.30)";
+                                        ctx.strokeStyle = theme.accentAlpha30;
                                         ctx.lineWidth = 1;
                                         for (var r = 0; r < 3; r++) {
                                             var yy = h * (0.745 + r * 0.022);
@@ -944,6 +946,10 @@ Kirigami.ApplicationWindow {
                                         ctx.moveTo(w * 0.56, h * 0.87);
                                         ctx.lineTo(w * 0.72, h * 0.87);
                                         ctx.stroke();
+                                    }
+                                    Connections {
+                                        target: theme
+                                        function onChanged() { heroArt.requestPaint(); }
                                     }
                                     MouseArea {
                                         id: heroMouse
@@ -1236,18 +1242,18 @@ Kirigami.ApplicationWindow {
                                         Rectangle {
                                             anchors.verticalCenter: parent.verticalCenter
                                             width: parent.width; height: 5
-                                            color: "#0A0A0A"; border.color: "#2A2A2A"; border.width: 1
+                                            color: theme.sunken; border.color: theme.lineStrong; border.width: 1
                                         }
                                         Rectangle {
                                             anchors.verticalCenter: parent.verticalCenter
                                             width: parent.width * brightnessSlider.ratio; height: 5
-                                            color: brightnessSlider.enabled ? root.cAmber : "#4A463E"
+                                            color: brightnessSlider.enabled ? root.cAmber : theme.accentTrack
                                         }
                                         Rectangle {
                                             x: Math.max(0, Math.min(brightnessSlider.width - width, brightnessSlider.width * brightnessSlider.ratio - width / 2))
                                             anchors.verticalCenter: parent.verticalCenter
                                             width: 16; height: 16; radius: 2
-                                            color: brightnessSlider.enabled ? "#F2F2F2" : "#6A6A6A"
+                                            color: brightnessSlider.enabled ? theme.text : theme.textDisabled
                                             border.color: brightnessSlider.activeFocus ? root.cFocus : root.cAmber
                                             border.width: brightnessSlider.activeFocus ? 3 : 2
                                         }
@@ -1387,6 +1393,11 @@ Kirigami.ApplicationWindow {
                             }
                         }
                     }
+                }
+
+                // ================= 5: APARÊNCIA =================
+                AppearancePage {
+                    app: root
                 }
 
                 // ================= 6: SISTEMA =================
@@ -1571,7 +1582,7 @@ Kirigami.ApplicationWindow {
                 Layout.fillWidth: true
                 text: "Cada modo tem o seu próprio manual: estes ajustes valem para o modo " + root.profileLabel(root.profileNow) +
                       " e ficam salvos separadamente dos demais (Silencioso, Equilibrado, Desempenho). Trocar de modo muda o manual exibido."
-                color: "#B8B8B8"; font.pixelSize: 12; wrapMode: Text.Wrap; lineHeight: 1.25
+                color: theme.text2; font.pixelSize: 12; wrapMode: Text.Wrap; lineHeight: 1.25
             }
             RowLayout {
                 Layout.fillWidth: true; spacing: 8
@@ -1580,7 +1591,7 @@ Kirigami.ApplicationWindow {
                     text: root.manualMode.active === true
                           ? "Modo manual ATIVO neste modo. Ao restaurar, valores e curvas anteriores deste modo são reaplicados."
                           : "Modo manual DESATIVADO neste modo. Aplicar ativa o manual apenas para " + root.profileLabel(root.profileNow) + "."
-                    color: root.manualMode.active === true ? "#FFB000" : "#8A8A8A"
+                    color: root.manualMode.active === true ? theme.accent : theme.textDim
                     font.pixelSize: 11; wrapMode: Text.Wrap
                 }
                 AppButton { text: "Energia"; variant: root.manualTab === 0 ? "primary" : "ghost"; implicitHeight: 32; onClicked: root.manualTab = 0 }
@@ -1597,7 +1608,7 @@ Kirigami.ApplicationWindow {
                     Text {
                         Layout.fillWidth: true
                         text: "Limites de energia e temperatura aplicados via asusctl armoury set. Use com moderação: valores maiores esquentam mais e podem reduzir a duração da bateria."
-                        color: "#858585"; font.pixelSize: 11; wrapMode: Text.Wrap
+                        color: theme.muted; font.pixelSize: 11; wrapMode: Text.Wrap
                     }
                     GridLayout {
                         Layout.fillWidth: true; columns: 2; columnSpacing: 24; rowSpacing: 6
@@ -1609,7 +1620,7 @@ Kirigami.ApplicationWindow {
                     Text {
                         Layout.fillWidth: true
                         text: "As curvas de ventoinha ficam nas abas Ventoinha CPU e Ventoinha GPU. O asusd tem o tuning automático pausado enquanto o manual estiver ativo neste modo."
-                        color: "#858585"; font.pixelSize: 10; wrapMode: Text.Wrap
+                        color: theme.muted; font.pixelSize: 10; wrapMode: Text.Wrap
                     }
                 }
                 FanCurveEditor { id: manualCpuEditor; title: "Ventoinha CPU — " + root.profileLabel(root.profileNow) }
@@ -1623,7 +1634,7 @@ Kirigami.ApplicationWindow {
             AppButton { text: "Fechar"; variant: "ghost"; onClicked: manualDialog.close() }
             AppButton { text: "Aplicar (" + root.profileLabel(root.profileNow) + ")"; variant: "primary"; enabled: !root.busy; onClicked: { root.manualApplyConfig(); manualDialog.close(); } }
         }
-        background: Rectangle { color: "#181818"; radius: 2; border.color: "#C9861A"; border.width: 1 }
+        background: Rectangle { color: theme.panel; radius: 2; border.color: theme.accentBorder; border.width: 1 }
     }
 
     // Toast contextual
@@ -1636,8 +1647,8 @@ Kirigami.ApplicationWindow {
         width: Math.min(540, Math.max(280, toastLayout.implicitWidth + 28))
         height: toastLayout.implicitHeight + 22
         radius: 2
-        color: root.toastOk ? "#1D1911" : "#2A1616"
-        border.color: root.toastOk ? root.cAmberBorder : "#7A3B42"
+        color: root.toastOk ? theme.accentWashToast : theme.errorBg
+        border.color: root.toastOk ? root.cAmberBorder : theme.errorBorder
         border.width: 1
         z: 100
         RowLayout {
@@ -1669,7 +1680,7 @@ Kirigami.ApplicationWindow {
             text: root.ecoAction === "enable"
                 ? "Após reiniciar, o notebook vai iniciar com a RTX 4060 bloqueada e em economia máxima, usando apenas a placa Intel. É necessário reiniciar para aplicar. As configurações atuais serão preservadas e poderão ser desfeitas ao desativar. Continuar?"
                 : "O Eco ao iniciar será desativado e as configurações anteriores do sistema e da GPU serão restauradas. Reinicie para voltar ao comportamento normal. Continuar?"
-            color: "#E8E8E8"; font.pixelSize: 13; wrapMode: Text.Wrap; lineHeight: 1.35
+            color: theme.textStrong; font.pixelSize: 13; wrapMode: Text.Wrap; lineHeight: 1.35
         }
         footer: RowLayout {
             spacing: 8
@@ -1681,7 +1692,7 @@ Kirigami.ApplicationWindow {
                 onClicked: confirmEco.accept()
             }
         }
-        background: Rectangle { color: "#181818"; radius: 2; border.color: root.cAmberBorder; border.width: 1 }
+        background: Rectangle { color: theme.panel; radius: 2; border.color: root.cAmberBorder; border.width: 1 }
     }
     C.Dialog {
         id: confirmMux
@@ -1692,7 +1703,7 @@ Kirigami.ApplicationWindow {
             text: root.muxTarget === "dgpu"
                 ? "A tela será movida para a RTX 4060 com a sessão aberta. Ela pode piscar por alguns segundos. Salve seu trabalho e prefira estar conectado à tomada. Enquanto o painel estiver na RTX 4060, não suspenda o notebook: volte ao Standard ou reinicie antes de fechar a tampa. Continuar?"
                 : "O painel voltará para a placa Intel com a sessão aberta. A tela pode piscar por alguns segundos. Continuar?"
-            color: "#E8E8E8"; font.pixelSize: 13; wrapMode: Text.Wrap; lineHeight: 1.35
+            color: theme.textStrong; font.pixelSize: 13; wrapMode: Text.Wrap; lineHeight: 1.35
         }
         footer: RowLayout {
             spacing: 8
@@ -1704,6 +1715,6 @@ Kirigami.ApplicationWindow {
                 onClicked: confirmMux.accept()
             }
         }
-        background: Rectangle { color: "#181818"; radius: 2; border.color: root.cAmberBorder; border.width: 1 }
+        background: Rectangle { color: theme.panel; radius: 2; border.color: root.cAmberBorder; border.width: 1 }
     }
 }

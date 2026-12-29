@@ -41,6 +41,10 @@ Capturas com ícones genéricos (sem assets proprietários; a pasta local `ui/qm
 |---|---|
 | ![Modo manual — energia](docs/img/tuf-control-modo-manual-energia.png) | ![Modo manual — curvas](docs/img/tuf-control-modo-manual-curvas.png) |
 
+| Aparência — tema padrão | Aparência — exemplo de tema personalizado |
+|---|---|
+| ![Aparência — tema padrão](docs/img/tuf-control-aparencia.png) | ![Aparência — tema Meia-noite](docs/img/tuf-control-aparencia-meia-noite.png) |
+
 ## Dependência obrigatória: driver `asus-tuf-control`
 
 - Submódulo git: `driver/` aponta para `asus-tuf-control` (branch
@@ -102,8 +106,10 @@ atualizar as cópias instaladas. A regra fica em
 ## Conteúdo
 
 - `ui/`: UI `TUF Control` (Qt6/QML + Kirigami) no estilo Armoury Crate,
-  com o controle de brilho na tela secundária **Tela e brilho** (seção
-  Exibição), fora da Visão geral e de Bateria.
+  com a página **Utilidades → Aparência** para trocar fundo, texto e detalhes
+  (`ui/theme.*`, paleta padrão = tema escuro âmbar original) e o controle de
+  brilho na tela secundária **Tela e brilho** (seção Exibição), fora da Visão
+  geral e de Bateria.
 - `daemon/`: `asustufd` (D-Bus de sessão `org.asustuf.Control`) e
   `asustuf-helper` (root).
 - `gamevisual/`: 10 perfis 3×256 (LUTs 1D medidas) + aplicação ICC/vcgt + KMS.
@@ -207,6 +213,23 @@ O que ainda está pendente/parcial está em
 [docs/checklist-implementacao.md](docs/checklist-implementacao.md) e a coleta
 de dados do Windows em
 [PEDIDO-COLETA-WINDOWS-DADOS.md](PEDIDO-COLETA-WINDOWS-DADOS.md).
+
+## Aparência do aplicativo
+
+Em **Utilidades → Aparência** é possível trocar as três cores-base do
+TUF Control: **Fundo**, **Texto** e **Detalhes** (botões, seleção, ícones ativos
+e indicadores). O restante da paleta (painéis, bordas, textos secundários e
+estados de foco/erro) é derivado automaticamente dessas cores, com ajuste para
+temas claros e escuros. Há paletas prontas (Padrão, Meia-noite, Floresta,
+Vinho, Sépia e Papel), cores sugeridas, controles R/G/B e campo hexadecimal
+com pré-visualização imediata em todas as telas.
+
+O tema atual (escuro + âmbar) é o **padrão** e permanece exatamente igual até
+que algo seja alterado; o botão **Restaurar padrão** volta a ele. As escolhas
+ficam salvas em `~/.config/asustuf/asustuf-control.conf` (`[appearance]`), sem
+root, e são carregadas ao abrir o programa. Em temas personalizados os ícones
+simbólicos do tema KDE substituem os SVGs originais locais para acompanhar a
+cor escolhida.
 
 ## Integrações sincronizadas (cardwire, asusctl, Easy Effects)
 

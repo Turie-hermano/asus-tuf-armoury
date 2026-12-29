@@ -13,8 +13,8 @@ Rectangle {
 
     implicitHeight: 72
     radius: 2
-    color: active ? "#221C15" : (mouse.containsMouse ? "#1E1E1E" : "transparent")
-    border.color: active ? "#3A2C17" : (mouse.containsMouse ? "#3A3A3A" : "#252525")
+    color: active ? theme.accentSelected : (mouse.containsMouse ? theme.surfaceHover2 : "transparent")
+    border.color: active ? theme.accentSelectedBorder : (mouse.containsMouse ? theme.borderHover : theme.lineSoft)
     border.width: 1
 
     Rectangle {
@@ -23,7 +23,7 @@ Rectangle {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         height: 2
-        color: "#FFB000"
+        color: theme.accent
     }
 
     ColumnLayout {
@@ -37,12 +37,12 @@ Rectangle {
             activeName: chip.iconOn
             active: chip.active
             fallback: chip.iconFallback
-            color: chip.active ? "#FFB000" : "#D8D8D8"
+            color: chip.active ? theme.accent : theme.textNear
         }
         Text {
             Layout.alignment: Qt.AlignHCenter
             text: chip.title
-            color: chip.active ? "#F2F2F2" : "#B8B8B8"
+            color: chip.active ? theme.text : theme.text2
             font.pixelSize: 12
             font.weight: chip.active ? Font.DemiBold : Font.Normal
         }

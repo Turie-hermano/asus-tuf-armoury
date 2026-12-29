@@ -25,6 +25,10 @@ Rectangle {
             target: card
             function onHighlightChanged() { bg.requestPaint(); }
         }
+        Connections {
+            target: theme
+            function onChanged() { bg.requestPaint(); }
+        }
         onPaint: {
             var ctx = getContext("2d");
             ctx.clearRect(0, 0, width, height);
@@ -36,9 +40,9 @@ Rectangle {
             ctx.lineTo(width - 0.5, height - 0.5);
             ctx.lineTo(0.5, height - 0.5);
             ctx.closePath();
-            ctx.fillStyle = card.highlight ? "#201A12" : "#181818";
+            ctx.fillStyle = card.highlight ? theme.accentWashStrong : theme.panel;
             ctx.fill();
-            ctx.strokeStyle = card.highlight ? "#A66A16" : "#2B2B2B";
+            ctx.strokeStyle = card.highlight ? theme.accentDeep : theme.cardBorder;
             ctx.lineWidth = 1;
             ctx.stroke();
         }
@@ -62,7 +66,7 @@ Rectangle {
                 implicitHeight: 20
                 name: card.icon
                 fallback: card.iconFallback
-                color: card.highlight ? "#FFB000" : "#C8C8C8"
+                color: card.highlight ? theme.accent : theme.textIcon
                 Layout.alignment: Qt.AlignTop
             }
             ColumnLayout {
@@ -70,7 +74,7 @@ Rectangle {
                 spacing: 1
                 Text {
                     text: card.title
-                    color: "#F2F2F2"
+                    color: theme.text
                     font.pixelSize: 16
                     font.weight: Font.DemiBold
                     Layout.fillWidth: true
@@ -79,7 +83,7 @@ Rectangle {
                 Text {
                     visible: card.subtitle.length > 0
                     text: card.subtitle
-                    color: "#A8A8A8"
+                    color: theme.textSoft
                     font.pixelSize: 12
                     wrapMode: Text.Wrap
                     Layout.fillWidth: true

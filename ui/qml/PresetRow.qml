@@ -13,8 +13,8 @@ Rectangle {
     implicitHeight: 52
     radius: 2
     opacity: available ? 1.0 : 0.42
-    color: selected ? "#221C15" : (mouse.containsMouse && available ? "#202020" : "transparent")
-    border.color: selected ? "#A66A16" : (mouse.containsMouse && available ? "#444444" : "#242424")
+    color: selected ? theme.accentSelected : (mouse.containsMouse && available ? theme.panel2 : "transparent")
+    border.color: selected ? theme.accentDeep : (mouse.containsMouse && available ? theme.borderStrong : theme.lineSoft)
     border.width: 1
 
     Rectangle {
@@ -24,13 +24,13 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         width: 16; height: 16; radius: 8
         color: "transparent"
-        border.color: row.selected ? "#FFB000" : "#7A7A7A"
+        border.color: row.selected ? theme.accent : theme.textFaint
         border.width: row.selected ? 2 : 1
         Rectangle {
             visible: row.selected
             anchors.centerIn: parent
             width: 8; height: 8; radius: 4
-            color: "#FFB000"
+            color: theme.accent
         }
     }
 
@@ -43,7 +43,7 @@ Rectangle {
         spacing: 2
         Text {
             text: row.title
-            color: row.selected ? "#F2F2F2" : "#DADADA"
+            color: row.selected ? theme.text : theme.textNear
             font.pixelSize: 13
             font.weight: row.selected ? Font.DemiBold : Font.Normal
             elide: Text.ElideRight
@@ -52,7 +52,7 @@ Rectangle {
         Text {
             visible: row.blurb.length > 0
             text: row.blurb
-            color: "#9A9A9A"
+            color: theme.textDim
             font.pixelSize: 11
             elide: Text.ElideRight
             Layout.fillWidth: true

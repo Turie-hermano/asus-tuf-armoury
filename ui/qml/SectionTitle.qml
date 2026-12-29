@@ -4,7 +4,7 @@ import QtQuick.Layouts
 RowLayout {
     id: root
     property string title: ""
-    property color tone: "#FFB000"
+    property color tone: theme.accent
     property int barCount: 3
     spacing: 8
 
@@ -15,7 +15,7 @@ RowLayout {
     }
     Text {
         text: root.title
-        color: "#F2F2F2"
+        color: theme.text
         font.pixelSize: 17
         font.weight: Font.DemiBold
         Layout.alignment: Qt.AlignVCenter

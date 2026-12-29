@@ -233,8 +233,8 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 52
-            color: "#101010"
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#242424" }
+            color: theme.bg
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.lineSoft }
             RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 28; anchors.rightMargin: 28
@@ -244,17 +244,17 @@ Item {
                     delegate: Rectangle {
                         Layout.fillHeight: true
                         implicitWidth: tabText.implicitWidth + 34
-                        color: nb.currentTab === index ? "#221C15" : (tabMouse.containsMouse ? "#191919" : "transparent")
+                        color: nb.currentTab === index ? theme.accentSelected : (tabMouse.containsMouse ? theme.surfaceHover : "transparent")
                         Rectangle {
                             visible: nb.currentTab === index
                             anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-                            height: 2; color: "#FFB000"
+                            height: 2; color: theme.accent
                         }
                         Text {
                             id: tabText
                             anchors.centerIn: parent
                             text: modelData
-                            color: nb.currentTab === index ? "#F2F2F2" : "#B8B8B8"
+                            color: nb.currentTab === index ? theme.text : theme.text2
                             font.pixelSize: 13
                             font.weight: nb.currentTab === index ? Font.DemiBold : Font.Normal
                         }
@@ -321,7 +321,7 @@ Item {
                                   ? ("Ativos agora: " + nb.cpuCfg.p_online + " P-core(s) e " + nb.cpuCfg.e_online + " E-core(s) de " +
                                      (nb.cpuCfg.p_total || 6) + " P e " + (nb.cpuCfg.e_total || 4) + " E. A alteração não é salva para o próximo boot.")
                                   : "Não foi possível ler a topologia de CPU deste sistema."
-                            color: nb.cpuCfg.ok === true ? "#A8A8A8" : "#FFB000"
+                            color: nb.cpuCfg.ok === true ? theme.textSoft : theme.accent
                             font.pixelSize: 11
                             wrapMode: Text.Wrap
                             Layout.fillWidth: true
@@ -396,18 +396,18 @@ Item {
                         Text {
                             Layout.fillWidth: true
                             text: "No Windows, o Assistente de Suspensão Moderno coloca o notebook em hibernação quando ele passa tempo demais em espera moderna na bateria, evitando descarga excessiva. No Linux, ativamos o suspend-then-hibernate do systemd com atraso de 60 minutos e o ajuste correspondente na tampa/tecla de suspensão.\n\nPré-requisitos: swap em disco suficiente, parâmetros resume no kernel e hibernação suportada. Não é recomendado com o painel conectado à RTX no modo Ultimate. Ao desligar, os arquivos criados são removidos."
-                            color: "#A8A8A8"
+                            color: theme.textSoft
                             font.pixelSize: 12
                             wrapMode: Text.Wrap
                             lineHeight: 1.25
                         }
                         RowLayout {
                             Layout.fillWidth: true; spacing: 8
-                            Pill { label: nb.modernCfg.preflight && nb.modernCfg.preflight.ok === true ? "PRÉ-REQUISITOS OK" : "PRÉ-REQUISITOS PENDENTES"; tone: nb.modernCfg.preflight && nb.modernCfg.preflight.ok === true ? "#FFB000" : "#F05A62" }
+                            Pill { label: nb.modernCfg.preflight && nb.modernCfg.preflight.ok === true ? "PRÉ-REQUISITOS OK" : "PRÉ-REQUISITOS PENDENTES"; tone: nb.modernCfg.preflight && nb.modernCfg.preflight.ok === true ? theme.accent : theme.red }
                             Text {
                                 visible: nb.modernCfg.enabled === true
                                 text: "Ativo • hiberna após " + (nb.modernCfg.delay_min || 60) + " min"
-                                color: "#FFB000"; font.pixelSize: 11
+                                color: theme.accent; font.pixelSize: 11
                             }
                         }
                     }
@@ -432,7 +432,7 @@ Item {
                                       (nb.memLoading ? "Carregando processos…" :
                                       (nb.visibleMem.length === 0 ? "Nenhum processo de usuário elegível encontrado." :
                                        nb.memCount + " processos do usuário • " + mb(nb.memTotalMb)))
-                                color: nb.memError.length > 0 ? "#FFB000" : "#A8A8A8"
+                                color: nb.memError.length > 0 ? theme.accent : theme.textSoft
                                 font.pixelSize: 12
                                 wrapMode: Text.Wrap
                             }
@@ -455,44 +455,44 @@ Item {
                             Layout.fillWidth: true; spacing: 10
                             Rectangle {
                                 width: 16; height: 16; radius: 1
-                                color: nb.selectedCount("mem") > 0 && nb.selectedCount("mem") === nb.visibleMem.length ? "#FFB000" : "transparent"
-                                border.color: "#FFB000"; border.width: 1
-                                Text { anchors.centerIn: parent; visible: parent.color !== "transparent"; text: "✓"; color: "#141414"; font.pixelSize: 11; font.weight: Font.Bold }
+                                color: nb.selectedCount("mem") > 0 && nb.selectedCount("mem") === nb.visibleMem.length ? theme.accent : "transparent"
+                                border.color: theme.accent; border.width: 1
+                                Text { anchors.centerIn: parent; visible: parent.color !== "transparent"; text: "✓"; color: theme.onAccent; font.pixelSize: 11; font.weight: Font.Bold }
                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: nb.selectAll("mem", nb.selectedCount("mem") !== nb.visibleMem.length) }
                             }
-                            Text { text: "Processo"; color: "#B8B8B8"; font.pixelSize: 11; Layout.fillWidth: true }
-                            Text { text: "PID"; color: "#B8B8B8"; font.pixelSize: 11; Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight }
-                            Text { text: "Memória"; color: "#B8B8B8"; font.pixelSize: 11; Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
+                            Text { text: "Processo"; color: theme.text2; font.pixelSize: 11; Layout.fillWidth: true }
+                            Text { text: "PID"; color: theme.text2; font.pixelSize: 11; Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight }
+                            Text { text: "Memória"; color: theme.text2; font.pixelSize: 11; Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
                         }
-                        Rectangle { Layout.fillWidth: true; height: 1; color: "#2A2A2A" }
+                        Rectangle { Layout.fillWidth: true; height: 1; color: theme.lineStrong }
                         Text {
                             visible: nb.visibleMem.length === 0 && !nb.memLoading
                             Layout.fillWidth: true
                             text: "Nenhum processo de usuário para mostrar. Feche aplicativos abertos ou clique em Atualizar."
-                            color: "#858585"; font.pixelSize: 12; wrapMode: Text.Wrap
+                            color: theme.muted; font.pixelSize: 12; wrapMode: Text.Wrap
                         }
                         Repeater {
                             model: nb.visibleMem
                             delegate: Rectangle {
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 34
-                                color: nb.memSelected[modelData.pid] ? "#1E1912" : (rowMouse.containsMouse ? "#1D1D1D" : "transparent")
+                                color: nb.memSelected[modelData.pid] ? theme.accentWash : (rowMouse.containsMouse ? theme.surfaceHover2 : "transparent")
                                 radius: 2
                                 RowLayout {
                                     anchors.fill: parent; anchors.leftMargin: 2; anchors.rightMargin: 6; spacing: 10
                                     Rectangle {
                                         width: 16; height: 16; radius: 1
-                                        color: nb.memSelected[modelData.pid] ? "#FFB000" : "transparent"
-                                        border.color: nb.memSelected[modelData.pid] ? "#FFB000" : "#6A6A6A"; border.width: 1
-                                        Text { anchors.centerIn: parent; visible: nb.memSelected[modelData.pid] === true; text: "✓"; color: "#141414"; font.pixelSize: 11; font.weight: Font.Bold }
+                                        color: nb.memSelected[modelData.pid] ? theme.accent : "transparent"
+                                        border.color: nb.memSelected[modelData.pid] ? theme.accent : theme.textDisabled; border.width: 1
+                                        Text { anchors.centerIn: parent; visible: nb.memSelected[modelData.pid] === true; text: "✓"; color: theme.onAccent; font.pixelSize: 11; font.weight: Font.Bold }
                                     }
                                     ColumnLayout {
                                         Layout.fillWidth: true; spacing: 0
-                                        Text { text: modelData.name || ("PID " + modelData.pid); color: "#F2F2F2"; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
-                                        Text { visible: modelData.cmd && modelData.cmd.length > 0; text: modelData.cmd || ""; color: "#7F7F7F"; font.pixelSize: 9; elide: Text.ElideRight; Layout.fillWidth: true }
+                                        Text { text: modelData.name || ("PID " + modelData.pid); color: theme.text; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
+                                        Text { visible: modelData.cmd && modelData.cmd.length > 0; text: modelData.cmd || ""; color: theme.textFaint; font.pixelSize: 9; elide: Text.ElideRight; Layout.fillWidth: true }
                                     }
-                                    Text { text: String(modelData.pid); color: "#A8A8A8"; font.pixelSize: 11; Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight }
-                                    Text { text: mb(modelData.rss_mb); color: "#F2F2F2"; font.pixelSize: 12; font.weight: Font.DemiBold; Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
+                                    Text { text: String(modelData.pid); color: theme.textSoft; font.pixelSize: 11; Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight }
+                                    Text { text: mb(modelData.rss_mb); color: theme.text; font.pixelSize: 12; font.weight: Font.DemiBold; Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
                                 }
                                 MouseArea {
                                     id: rowMouse
@@ -518,10 +518,10 @@ Item {
                         Layout.fillWidth: true
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 2
-                            Text { text: "Modo atual: " + app.modeDisplay(); color: "#F2F2F2"; font.pixelSize: 19; font.weight: Font.DemiBold }
-                            Text { text: app.modeSummary(); color: "#B8B8B8"; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                            Text { text: "Modo atual: " + app.modeDisplay(); color: theme.text; font.pixelSize: 19; font.weight: Font.DemiBold }
+                            Text { text: app.modeSummary(); color: theme.text2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
                         }
-                        Pill { label: "PAINEL: " + (app.muxState === "dgpu" ? "RTX 4060" : "INTEL"); tone: "#FFB000" }
+                        Pill { label: "PAINEL: " + (app.muxState === "dgpu" ? "RTX 4060" : "INTEL"); tone: theme.accent }
                     }
 
                     RowLayout {
@@ -589,33 +589,33 @@ Item {
                                 Layout.fillWidth: true; spacing: 10
                                 Rectangle {
                                     Layout.fillWidth: true; Layout.preferredHeight: 68; radius: 2
-                                    color: app.muxState === "igpu" ? "#221C15" : "#111111"
-                                    border.color: app.muxState === "igpu" ? "#C9861A" : "#2E2E2E"; border.width: 1
+                                    color: app.muxState === "igpu" ? theme.accentSelected : theme.input
+                                    border.color: app.muxState === "igpu" ? theme.accentBorder : theme.border; border.width: 1
                                     RowLayout { anchors.centerIn: parent; spacing: 8
-                                        AppIcon { name: "laptop"; fallback: "computer"; active: app.muxState === "igpu"; implicitWidth: 20; implicitHeight: 20; color: "#C8C8C8" }
+                                        AppIcon { name: "laptop"; fallback: "computer"; active: app.muxState === "igpu"; implicitWidth: 20; implicitHeight: 20; color: theme.textIcon }
                                         ColumnLayout { spacing: 1
-                                            Text { text: "Intel UHD"; color: "#F2F2F2"; font.pixelSize: 13; font.weight: Font.DemiBold }
-                                            Text { text: app.muxState === "igpu" ? "Conectada" : "Em espera"; color: "#A8A8A8"; font.pixelSize: 10 }
+                                            Text { text: "Intel UHD"; color: theme.text; font.pixelSize: 13; font.weight: Font.DemiBold }
+                                            Text { text: app.muxState === "igpu" ? "Conectada" : "Em espera"; color: theme.textSoft; font.pixelSize: 10 }
                                         }
                                     }
                                 }
-                                Text { text: "⇄"; color: "#FFB000"; font.pixelSize: 20 }
+                                Text { text: "⇄"; color: theme.accent; font.pixelSize: 20 }
                                 Rectangle {
                                     Layout.fillWidth: true; Layout.preferredHeight: 68; radius: 2
-                                    color: app.muxState === "dgpu" ? "#221C15" : "#111111"
-                                    border.color: app.muxState === "dgpu" ? "#C9861A" : "#2E2E2E"; border.width: 1
+                                    color: app.muxState === "dgpu" ? theme.accentSelected : theme.input
+                                    border.color: app.muxState === "dgpu" ? theme.accentBorder : theme.border; border.width: 1
                                     RowLayout { anchors.centerIn: parent; spacing: 8
-                                        AppIcon { name: "gpu"; fallback: "video-display"; active: app.muxState === "dgpu"; implicitWidth: 20; implicitHeight: 20; color: "#C8C8C8" }
+                                        AppIcon { name: "gpu"; fallback: "video-display"; active: app.muxState === "dgpu"; implicitWidth: 20; implicitHeight: 20; color: theme.textIcon }
                                         ColumnLayout { spacing: 1
-                                            Text { text: "RTX 4060"; color: "#F2F2F2"; font.pixelSize: 13; font.weight: Font.DemiBold }
-                                            Text { text: app.muxState === "dgpu" ? "Conectada" : "Em espera"; color: "#A8A8A8"; font.pixelSize: 10 }
+                                            Text { text: "RTX 4060"; color: theme.text; font.pixelSize: 13; font.weight: Font.DemiBold }
+                                            Text { text: app.muxState === "dgpu" ? "Conectada" : "Em espera"; color: theme.textSoft; font.pixelSize: 10 }
                                         }
                                     }
                                 }
                             }
                             Text {
                                 text: "A tela pode piscar por alguns segundos. Salve seu trabalho. Não suspenda o notebook enquanto o painel estiver na RTX 4060; volte ao Standard ou reinicie antes de fechar a tampa."
-                                color: "#A8A8A8"; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true; lineHeight: 1.25
+                                color: theme.textSoft; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true; lineHeight: 1.25
                             }
                             RowLayout { Layout.fillWidth: true; spacing: 8
                                 AppButton { text: "Ativar Ultimate ao vivo"; variant: "danger"; enabled: !app.busy && app.muxState !== "dgpu" && !app.cwIntegrated; onClicked: app.activateUltimate() }
@@ -626,15 +626,15 @@ Item {
                             Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
                             title: "Economia da RTX 4060"
                             subtitle: "Estado da placa e Eco ao iniciar"
-                            Text { text: app.gpuEconomyLabel(); color: "#F2F2F2"; font.pixelSize: 18; font.weight: Font.DemiBold }
+                            Text { text: app.gpuEconomyLabel(); color: theme.text; font.pixelSize: 18; font.weight: Font.DemiBold }
                             Text {
                                 text: app.ecoEnabled
                                       ? (app.ecoEffective ? "O Eco ao iniciar está ativo e a RTX 4060 entra em economia máxima desde a inicialização." : "O Eco ao iniciar está ativado; é necessário reiniciar para entrar em vigor.")
                                       : "Para a RTX 4060 economizar ao máximo desde a inicialização, ative o Eco ao iniciar. É necessário reiniciar para aplicar."
-                                color: "#A8A8A8"; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
+                                color: theme.textSoft; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
                             }
                             RowLayout { Layout.fillWidth: true; spacing: 8
-                                Pill { visible: app.ecoEnabled; label: app.ecoEffective ? "ECONOMIA MÁXIMA ATIVA" : "REQUER REINICIALIZAÇÃO"; tone: "#FFB000" }
+                                Pill { visible: app.ecoEnabled; label: app.ecoEffective ? "ECONOMIA MÁXIMA ATIVA" : "REQUER REINICIALIZAÇÃO"; tone: theme.accent }
                             }
                             RowLayout { Layout.fillWidth: true; spacing: 8
                                 AppButton { text: app.ecoEnabled ? "Desativar Eco ao iniciar" : "Ativar Eco ao iniciar"; variant: app.ecoEnabled ? "ghost" : "primary"; enabled: !app.busy; onClicked: app.openEcoConfirm(!app.ecoEnabled) }
@@ -655,7 +655,7 @@ Item {
                                       (!nb.gpuAvailable ? "A RTX 4060 está desligada ou em economia no momento." :
                                        (nb.visibleGpu.length === 0 ? "Nenhum processo do usuário usando a GPU agora." :
                                         nb.visibleGpu.length + " processo(s) usando a GPU")))
-                                color: nb.gpuError.length > 0 ? "#FFB000" : "#A8A8A8"; font.pixelSize: 12; wrapMode: Text.Wrap
+                                color: nb.gpuError.length > 0 ? theme.accent : theme.textSoft; font.pixelSize: 12; wrapMode: Text.Wrap
                             }
                             AppButton { text: "Atualizar"; iconName: "refresh"; iconFallback: "view-refresh"; variant: "ghost"; enabled: !nb.gpuLoading; onClicked: nb.refreshGpu() }
                             AppButton {
@@ -671,25 +671,25 @@ Item {
                                 onClicked: { nb.selectAll("gpu", true); nb.askRelease("gpu"); }
                             }
                         }
-                        Rectangle { Layout.fillWidth: true; height: 1; color: "#2A2A2A" }
-                        Text { visible: nb.visibleGpu.length === 0; Layout.fillWidth: true; text: "Nenhum processo para mostrar."; color: "#858585"; font.pixelSize: 11 }
+                        Rectangle { Layout.fillWidth: true; height: 1; color: theme.lineStrong }
+                        Text { visible: nb.visibleGpu.length === 0; Layout.fillWidth: true; text: "Nenhum processo para mostrar."; color: theme.muted; font.pixelSize: 11 }
                         Repeater {
                             model: nb.visibleGpu
                             delegate: Rectangle {
                                 Layout.fillWidth: true; Layout.preferredHeight: 34; radius: 2
-                                color: nb.gpuSelected[modelData.pid] ? "#1E1912" : (gpuMouse.containsMouse ? "#1D1D1D" : "transparent")
+                                color: nb.gpuSelected[modelData.pid] ? theme.accentWash : (gpuMouse.containsMouse ? theme.surfaceHover2 : "transparent")
                                 RowLayout {
                                     anchors.fill: parent; anchors.leftMargin: 2; anchors.rightMargin: 6; spacing: 10
                                     Rectangle {
                                         width: 16; height: 16; radius: 1
-                                        color: nb.gpuSelected[modelData.pid] ? "#FFB000" : "transparent"
-                                        border.color: nb.gpuSelected[modelData.pid] ? "#FFB000" : "#6A6A6A"; border.width: 1
-                                        Text { anchors.centerIn: parent; visible: nb.gpuSelected[modelData.pid] === true; text: "✓"; color: "#141414"; font.pixelSize: 11; font.weight: Font.Bold }
+                                        color: nb.gpuSelected[modelData.pid] ? theme.accent : "transparent"
+                                        border.color: nb.gpuSelected[modelData.pid] ? theme.accent : theme.textDisabled; border.width: 1
+                                        Text { anchors.centerIn: parent; visible: nb.gpuSelected[modelData.pid] === true; text: "✓"; color: theme.onAccent; font.pixelSize: 11; font.weight: Font.Bold }
                                     }
-                                    Text { text: modelData.name || ("PID " + modelData.pid); color: "#F2F2F2"; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight }
-                                    Text { text: String(modelData.pid); color: "#A8A8A8"; font.pixelSize: 11; Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight }
-                                    Text { text: modelData.gpu_memory_mb !== null && modelData.gpu_memory_mb !== undefined ? (Number(modelData.gpu_memory_mb).toFixed(0) + " MB GPU") : "—"; color: "#B8B8B8"; font.pixelSize: 11; Layout.preferredWidth: 84; horizontalAlignment: Text.AlignRight }
-                                    Text { text: mb(modelData.rss_mb); color: "#F2F2F2"; font.pixelSize: 12; Layout.preferredWidth: 80; horizontalAlignment: Text.AlignRight }
+                                    Text { text: modelData.name || ("PID " + modelData.pid); color: theme.text; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight }
+                                    Text { text: String(modelData.pid); color: theme.textSoft; font.pixelSize: 11; Layout.preferredWidth: 60; horizontalAlignment: Text.AlignRight }
+                                    Text { text: modelData.gpu_memory_mb !== null && modelData.gpu_memory_mb !== undefined ? (Number(modelData.gpu_memory_mb).toFixed(0) + " MB GPU") : "—"; color: theme.text2; font.pixelSize: 11; Layout.preferredWidth: 84; horizontalAlignment: Text.AlignRight }
+                                    Text { text: mb(modelData.rss_mb); color: theme.text; font.pixelSize: 12; Layout.preferredWidth: 80; horizontalAlignment: Text.AlignRight }
                                 }
                                 MouseArea { id: gpuMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: nb.toggleSel("gpu", modelData.pid) }
                             }
@@ -711,8 +711,8 @@ Item {
                         subtitle: "Escolha o efeito, a cor, o tempo e o brilho do RGB do teclado. Este brilho é do teclado, não da tela."
                         RowLayout {
                             Layout.fillWidth: true; spacing: 8
-                            Pill { label: nb.kbdCfg.ok === true ? "RGB DISPONÍVEL" : "RGB INDISPONÍVEL"; tone: nb.kbdCfg.ok === true ? "#FFB000" : "#F05A62" }
-                            Text { Layout.fillWidth: true; text: nb.kbdCfg.ok === true ? ("Brilho atual: " + nb.brightnessLabel(Number(nb.kbdCfg.brightness || 0))) : "Não foi possível acessar o controle de RGB do teclado."; color: "#A8A8A8"; font.pixelSize: 11; wrapMode: Text.Wrap }
+                            Pill { label: nb.kbdCfg.ok === true ? "RGB DISPONÍVEL" : "RGB INDISPONÍVEL"; tone: nb.kbdCfg.ok === true ? theme.accent : theme.red }
+                            Text { Layout.fillWidth: true; text: nb.kbdCfg.ok === true ? ("Brilho atual: " + nb.brightnessLabel(Number(nb.kbdCfg.brightness || 0))) : "Não foi possível acessar o controle de RGB do teclado."; color: theme.textSoft; font.pixelSize: 11; wrapMode: Text.Wrap }
                         }
                     }
 
@@ -732,25 +732,25 @@ Item {
                                     ]
                                     delegate: Rectangle {
                                         Layout.fillWidth: true; implicitHeight: 108; radius: 2
-                                        color: nb.lightMode === modelData.id ? "#221C15" : (lmMouse.containsMouse ? "#1E1E1E" : "#151515")
-                                        border.color: nb.lightMode === modelData.id ? "#C9861A" : "#2A2A2A"; border.width: 1
-                                        Rectangle { visible: nb.lightMode === modelData.id; anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 2; color: "#FFB000" }
+                                        color: nb.lightMode === modelData.id ? theme.accentSelected : (lmMouse.containsMouse ? theme.surfaceHover2 : theme.surfaceLow)
+                                        border.color: nb.lightMode === modelData.id ? theme.accentBorder : theme.lineStrong; border.width: 1
+                                        Rectangle { visible: nb.lightMode === modelData.id; anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 2; color: theme.accent }
                                         ColumnLayout { anchors.centerIn: parent; spacing: 6
-                                            AppIcon { Layout.alignment: Qt.AlignHCenter; implicitWidth: 34; implicitHeight: 34; name: modelData.icon; activeName: ""; active: nb.lightMode === modelData.id; fallback: modelData.fallback; color: nb.lightMode === modelData.id ? "#FFB000" : "#D0D0D0" }
-                                            Text { Layout.alignment: Qt.AlignHCenter; text: modelData.title; color: nb.lightMode === modelData.id ? "#F2F2F2" : "#B8B8B8"; font.pixelSize: 12; font.weight: nb.lightMode === modelData.id ? Font.DemiBold : Font.Normal }
+                                            AppIcon { Layout.alignment: Qt.AlignHCenter; implicitWidth: 34; implicitHeight: 34; name: modelData.icon; activeName: ""; active: nb.lightMode === modelData.id; fallback: modelData.fallback; color: nb.lightMode === modelData.id ? theme.accent : theme.textNear }
+                                            Text { Layout.alignment: Qt.AlignHCenter; text: modelData.title; color: nb.lightMode === modelData.id ? theme.text : theme.text2; font.pixelSize: 12; font.weight: nb.lightMode === modelData.id ? Font.DemiBold : Font.Normal }
                                         }
                                         MouseArea { id: lmMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; enabled: nb.kbdCfg.ok === true && !app.busy; onClicked: { nb.lightMode = modelData.id; } }
                                     }
                                 }
                             }
-                            Text { text: "Escolha um efeito e ajuste ao lado. As alterações são aplicadas ao clicar em Aplicar iluminação; o brilho da tela continua separado em Exibição → Tela e brilho."; color: "#858585"; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                            Text { text: "Escolha um efeito e ajuste ao lado. As alterações são aplicadas ao clicar em Aplicar iluminação; o brilho da tela continua separado em Exibição → Tela e brilho."; color: theme.muted; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
                         }
 
                         Card {
                             Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; Layout.preferredWidth: 45
                             title: nb.modeLabel(nb.lightMode)
                             subtitle: "Ajustes do efeito selecionado"
-                            Text { text: "Cor"; color: "#B8B8B8"; font.pixelSize: 12; visible: nb.lightMode !== "cycle" }
+                            Text { text: "Cor"; color: theme.text2; font.pixelSize: 12; visible: nb.lightMode !== "cycle" }
                             Flow {
                                 Layout.fillWidth: true; spacing: 6; visible: nb.lightMode !== "cycle"
                                 Repeater {
@@ -758,7 +758,7 @@ Item {
                                     delegate: Rectangle {
                                         width: 28; height: 28; radius: 2
                                         color: modelData
-                                        border.color: String(nb.lightColor).toUpperCase() === String(modelData).toUpperCase() ? "#FFFFFF" : "#4A4A4A"
+                                        border.color: String(nb.lightColor).toUpperCase() === String(modelData).toUpperCase() ? "#FFFFFF" : theme.borderStrong
                                         border.width: String(nb.lightColor).toUpperCase() === String(modelData).toUpperCase() ? 2 : 1
                                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: nb.lightColor = modelData }
                                     }
@@ -766,14 +766,14 @@ Item {
                             }
                             RowLayout {
                                 Layout.fillWidth: true; spacing: 8; visible: nb.lightMode !== "cycle"
-                                Text { text: "Hex"; color: "#B8B8B8"; font.pixelSize: 12 }
+                                Text { text: "Hex"; color: theme.text2; font.pixelSize: 12 }
                                 Rectangle {
-                                    Layout.preferredWidth: 110; Layout.preferredHeight: 32; color: "#0D0D0D"; border.color: "#3A3A3A"; border.width: 1; radius: 2
+                                    Layout.preferredWidth: 110; Layout.preferredHeight: 32; color: theme.well; border.color: theme.borderHover; border.width: 1; radius: 2
                                     TextInput {
                                         id: hexInput
                                         anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
                                         verticalAlignment: TextInput.AlignVCenter
-                                        color: "#F2F2F2"; font.pixelSize: 12
+                                        color: theme.text; font.pixelSize: 12
                                         text: String(nb.lightColor || "#FFB000").toUpperCase()
                                         maximumLength: 7
                                         onEditingFinished: {
@@ -785,14 +785,14 @@ Item {
                                 }
                                 Item { Layout.fillWidth: true }
                             }
-                            Text { text: "Tempo"; color: "#B8B8B8"; font.pixelSize: 12; visible: nb.lightMode !== "static" }
+                            Text { text: "Tempo"; color: theme.text2; font.pixelSize: 12; visible: nb.lightMode !== "static" }
                             RowLayout {
                                 Layout.fillWidth: true; spacing: 8; visible: nb.lightMode !== "static"
                                 AppButton { text: "Lento"; variant: nb.lightSpeed === "slow" ? "primary" : "ghost"; implicitHeight: 34; onClicked: nb.lightSpeed = "slow" }
                                 AppButton { text: "Normal"; variant: nb.lightSpeed === "normal" ? "primary" : "ghost"; implicitHeight: 34; onClicked: nb.lightSpeed = "normal" }
                                 AppButton { text: "Rápido"; variant: nb.lightSpeed === "fast" ? "primary" : "ghost"; implicitHeight: 34; onClicked: nb.lightSpeed = "fast" }
                             }
-                            Text { text: "Brilho do teclado: " + nb.brightnessLabel(nb.lightBrightness); color: "#B8B8B8"; font.pixelSize: 12 }
+                            Text { text: "Brilho do teclado: " + nb.brightnessLabel(nb.lightBrightness); color: theme.text2; font.pixelSize: 12 }
                             RowLayout {
                                 Layout.fillWidth: true; spacing: 6
                                 Repeater {
@@ -838,7 +838,7 @@ Item {
                             Text {
                                 text: !app.audioRunning ? "O serviço de efeitos de áudio não está disponível" :
                                       (app.effectsEnabled ? "Efeitos ativos" : "Efeitos desativados temporariamente")
-                                color: (!app.audioRunning || !app.effectsEnabled) ? "#FFB000" : "#F2F2F2"
+                                color: (!app.audioRunning || !app.effectsEnabled) ? theme.accent : theme.text
                                 font.pixelSize: 19; font.weight: Font.DemiBold; Layout.fillWidth: true; wrapMode: Text.Wrap
                             }
                             AppButton {
@@ -853,17 +853,17 @@ Item {
                             visible: app.audioRunning
                             text: "Saída: " + (app.activeOut() ? app.friendlyPreset(app.activeOut()) : "sem preset selecionado") +
                                   "  •  Microfone: " + (app.activeIn() ? app.friendlyPreset(app.activeIn()) : "sem preset selecionado")
-                            color: "#B8B8B8"; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
+                            color: theme.text2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
                         }
                         Text {
                             visible: !app.audioRunning
                             text: "Abra o Easy Effects ou reinstale-o para usar os efeitos de áudio. Os controles ficam indisponíveis enquanto o serviço está parado."
-                            color: "#B8B8B8"; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
+                            color: theme.text2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
                         }
                         Text {
                             visible: app.audioRunning && !app.effectsEnabled
                             text: "Os efeitos estão desativados temporariamente. Reative-os para escolher um preset de som."
-                            color: "#FFB000"; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true
+                            color: theme.accent; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true
                         }
                     }
 
@@ -887,7 +887,7 @@ Item {
                                     }
                                 }
                             }
-                            Text { visible: app.activeOut() === ""; text: "Nenhum preset de saída selecionado."; color: "#858585"; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                            Text { visible: app.activeOut() === ""; text: "Nenhum preset de saída selecionado."; color: theme.muted; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
                         }
                         Card {
                             Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
@@ -907,7 +907,7 @@ Item {
                                     }
                                 }
                             }
-                            Text { visible: app.activeIn() === ""; text: "Nenhum preset de microfone selecionado."; color: "#858585"; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                            Text { visible: app.activeIn() === ""; text: "Nenhum preset de microfone selecionado."; color: theme.muted; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
                         }
                     }
                 }
@@ -923,8 +923,8 @@ Item {
                     RowLayout {
                         Layout.fillWidth: true
                         ColumnLayout { Layout.fillWidth: true; spacing: 2
-                            Text { text: "Atividade do sistema"; color: "#F2F2F2"; font.pixelSize: 19; font.weight: Font.DemiBold }
-                            Text { text: "Histórico coletado enquanto o TUF Control está aberto (últimas ~60 amostras)."; color: "#A8A8A8"; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                            Text { text: "Atividade do sistema"; color: theme.text; font.pixelSize: 19; font.weight: Font.DemiBold }
+                            Text { text: "Histórico coletado enquanto o TUF Control está aberto (últimas ~60 amostras)."; color: theme.textSoft; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
                         }
                         AppButton { text: "Atualizar"; iconName: "refresh"; iconFallback: "view-refresh"; variant: "ghost"; enabled: !app.busy; onClicked: app.refresh() }
                     }
@@ -934,7 +934,7 @@ Item {
                         Card {
                             Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
                             title: "CPU"; subtitle: "Carga e temperatura"
-                            Sparkline { Layout.fillWidth: true; Layout.preferredHeight: 100; values: app.histCpuLoad || []; maxValue: 100; lineColor: "#FFB000" }
+                            Sparkline { Layout.fillWidth: true; Layout.preferredHeight: 100; values: app.histCpuLoad || []; maxValue: 100; lineColor: theme.accent }
                             MetricRow { Layout.fillWidth: true; label: "Carga"; value: app.cpuLoadText(); fraction: app.cpuLoadFraction() }
                             MetricRow { Layout.fillWidth: true; label: "Temperatura"; value: app.tempValue("cpu"); fraction: app.tempFractionValue("cpu") }
                             MetricRow { Layout.fillWidth: true; label: "Frequência"; value: app.cpuFreqText() }
@@ -956,7 +956,7 @@ Item {
                         Card {
                             Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
                             title: "Memória e armazenamento"; subtitle: "Uso atual"
-                            Sparkline { Layout.fillWidth: true; Layout.preferredHeight: 90; values: app.histMem || []; maxValue: 100; lineColor: "#FFB000" }
+                            Sparkline { Layout.fillWidth: true; Layout.preferredHeight: 90; values: app.histMem || []; maxValue: 100; lineColor: theme.accent }
                             MetricRow { Layout.fillWidth: true; label: "RAM"; value: app.memUsedText(); fraction: app.memFraction() }
                             MetricRow { Layout.fillWidth: true; label: "Armazenamento"; value: app.storageText(); fraction: app.storageFraction() }
                         }
@@ -988,7 +988,7 @@ Item {
             text: nb.pendingKind === "mem"
                   ? ("Os " + nb.pendingPids.length + " processo(s) selecionado(s) serão encerrados com SIGTERM para liberar aproximadamente " + nb.mb(nb.pendingMb) + " de RAM. Dados não salvos nesses aplicativos podem ser perdidos. Continuar?")
                   : ("Os " + nb.pendingPids.length + " processo(s) selecionado(s) usando a GPU serão encerrados com SIGTERM. Dados não salvos podem ser perdidos. Continuar?")
-            color: "#E8E8E8"; font.pixelSize: 13; wrapMode: Text.Wrap; lineHeight: 1.35
+            color: theme.textStrong; font.pixelSize: 13; wrapMode: Text.Wrap; lineHeight: 1.35
         }
         footer: RowLayout {
             spacing: 8
@@ -996,6 +996,6 @@ Item {
             AppButton { text: "Cancelar"; variant: "ghost"; onClicked: confirmRelease.reject() }
             AppButton { text: nb.pendingKind === "mem" ? "Liberar memória" : "Parar processos"; variant: "primary"; onClicked: nb.doRelease() }
         }
-        background: Rectangle { color: "#181818"; radius: 2; border.color: "#C9861A"; border.width: 1 }
+        background: Rectangle { color: theme.panel; radius: 2; border.color: theme.accentBorder; border.width: 1 }
     }
 }

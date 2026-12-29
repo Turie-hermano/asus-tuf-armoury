@@ -7,5 +7,5 @@ DESTDIR = $$PWD/../build
 OBJECTS_DIR = $$PWD/../build/ui-obj
 MOC_DIR = $$PWD/../build/ui-moc
 
-SOURCES += main.cpp backend.cpp
-HEADERS += backend.h
+SOURCES += main.cpp backend.cpp theme.cpp
+HEADERS += backend.h theme.h

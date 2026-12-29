@@ -292,8 +292,11 @@ Armoury Crate. A interface segue `docs/design-armoury-gpt-6-luna.md` (tema
 escuro + âmbar) e organiza a navegação em **Início**, **Dispositivos → Notebook
 FX507VV → Definições do sistema** (abas Configuração do sistema, Memória,
 Desempenho da GPU, Iluminação, Áudio e Monitor de recursos), **Exibição**
-(GameVisual e Tela e brilho), **Energia → Bateria** e **Utilidades** (Sistema,
-Atualizações). A Visão geral tem ilustração vetorial própria clicável, monitores
+(GameVisual e Tela e brilho), **Energia → Bateria** e **Utilidades** (Aparência, Sistema,
+Atualizações). A página **Aparência** permite trocar fundo, texto e detalhes do
+aplicativo (tema escuro âmbar original como padrão, paletas prontas, R/G/B e
+hex, com pré-visualização imediata e persistência em
+`~/.config/asustuf/asustuf-control.conf` via `ui/theme.*`). A Visão geral tem ilustração vetorial própria clicável, monitores
 2×2 (CPU, GPU, Ventoinhas, Memória), faixa de perfis e botão **Modo manual**
 (um manual por modo — Silencioso/Equilibrado/Desempenho — com PL1/PL2,
 Dynamic Boost, Temp. alvo e curvas de ventoinha CPU/GPU de 8 pontos via

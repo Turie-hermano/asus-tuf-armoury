@@ -185,3 +185,26 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
   não usadas), chamada do helper corrigida para casar com a regra polkit,
   README atualizado com instalação do host, dependências e pendências. Ainda
   falta o build real (sem `flatpak-builder`/SDK neste ambiente).
+
+## Rodada 4 (2026-12-29): página Aparência (fundo, texto e detalhes)
+
+- **Nova página Utilidades → Aparência:** troca de fundo, texto e detalhes com
+  paleta derivada automaticamente (`ui/theme.h`/`ui/theme.cpp`), 6 paletas
+  prontas, cores sugeridas, sliders R/G/B com preview ao vivo e campo hex.
+  Persistência em `~/.config/asustuf/asustuf-control.conf` (`[appearance]`).
+  Tema padrão continua sendo o escuro âmbar original (valores derivados
+  idênticos aos anteriores, conferido por teste unitário); Restaurar padrão
+  volta a ele.
+- **Toda a UI passou a usar tokens de tema** (QML e Canvas com repaint em
+  `theme.changed`); em tema personalizado os ícones simbólicos do KDE (que
+  seguem a cor escolhida) substituem os SVGs originais locais. Tema claro
+  "Papel" e escuro "Meia-noite" validados visualmente offscreen, sem avisos
+  QML, junto com as 8 páginas e o diálogo manual (3 abas).
+- **Validação:** Theme testado (defaults exatos, derivação, preview/commit,
+  recarga e reset); `build-all` OK; `install-host` sincronizado (agora copia
+  `ui/theme.cpp`/`theme.h`); `cargo test` 17/17; `asustuf-final-test --static`
+  22 PASS; capturas genéricas novas em `docs/img/tuf-control-aparencia*.png`.
+- **Pendências:** teste real de cliques/arrasto na janela Wayland (validado
+  por lógica + screenshots offscreen e teste unitário do Theme); página
+  Definições com página inicial escolhida; demais itens da rodada anterior
+  seguem em aberto.

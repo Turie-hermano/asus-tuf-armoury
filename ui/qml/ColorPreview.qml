@@ -9,6 +9,10 @@ Canvas {
     onProfileDataChanged: requestPaint()
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()
+    Connections {
+        target: theme
+        function onChanged() { requestPaint(); }
+    }
 
     function mapChannel(v, ch) {
         if (!profileData || !profileData[ch] || !profileData[ch].length) return v;
@@ -56,7 +60,7 @@ Canvas {
         ctx.closePath();
         ctx.fill();
         // moldura
-        ctx.strokeStyle = "#333333";
+        ctx.strokeStyle = theme.border;
         ctx.lineWidth = 1;
         ctx.strokeRect(0.5, 0.5, width - 1, height - 1);
     }

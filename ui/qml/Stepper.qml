@@ -17,7 +17,7 @@ Item {
         spacing: 8
         Text {
             text: root.label
-            color: "#B8B8B8"
+            color: theme.text2
             font.pixelSize: 12
             Layout.preferredWidth: 82
         }
@@ -34,14 +34,14 @@ Item {
         Rectangle {
             Layout.preferredWidth: 48
             Layout.preferredHeight: 34
-            color: "#111111"
-            border.color: "#3A3A3A"
+            color: theme.input
+            border.color: theme.borderHover
             border.width: 1
             radius: 2
             Text {
                 anchors.centerIn: parent
                 text: String(root.value)
-                color: "#F2F2F2"
+                color: theme.text
                 font.pixelSize: 17
                 font.weight: Font.DemiBold
             }

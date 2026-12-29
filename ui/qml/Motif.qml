@@ -4,7 +4,7 @@ import QtQuick
 // das seções do Armoury Crate sem copiar assets oficiais.
 Item {
     id: root
-    property color color: "#FFB000"
+    property color color: theme.accent
     property int bars: 3
     implicitWidth: bars * 8
     implicitHeight: 12

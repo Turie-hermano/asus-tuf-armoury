@@ -10,11 +10,14 @@ Item {
     property string activeName: ""
     property bool active: false
     property string fallback: ""
-    property color color: "#F2F2F2"
+    property color color: theme.text
     implicitWidth: 20
     implicitHeight: 20
 
-    readonly property bool localAvailable: typeof backend !== "undefined" && backend.iconsOriginalAvailable === true
+    // Os SVGs originais (extraídos localmente, fora do git) têm cores fixas;
+    // em temas personalizados usamos os ícones simbólicos do tema KDE, que
+    // acompanham a cor escolhida. No tema padrão nada muda.
+    readonly property bool localAvailable: typeof backend !== "undefined" && backend.iconsOriginalAvailable === true && theme.isDefault
     readonly property string chosen: active && activeName.length > 0 ? activeName : name
     readonly property string localSource: (localAvailable && chosen.length > 0)
         ? Qt.resolvedUrl("icons-original/" + chosen + ".svg")
@@ -35,6 +38,6 @@ Item {
         anchors.fill: parent
         visible: !root.localAvailable || localImg.status !== Image.Ready
         source: root.fallback
-        color: root.active ? "#FFB000" : root.color
+        color: root.active ? theme.accent : root.color
     }
 }

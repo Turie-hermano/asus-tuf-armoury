@@ -31,7 +31,7 @@ rm -rf "$DEST/tools/__pycache__"
 cp -a "$DIR/docs/." "$DEST/docs/"
 cp -a "$DIR/ui/qml" "$DEST/ui/"
 rm -rf "$DEST/ui/qml/icons-original" "$DEST/ui/qml/__pycache__"
-cp -a "$DIR/ui/asustuf-control.pro" "$DIR/ui/main.cpp" "$DIR/ui/backend.cpp" "$DIR/ui/backend.h" "$DEST/ui/"
+cp -a "$DIR/ui/asustuf-control.pro" "$DIR/ui/main.cpp" "$DIR/ui/backend.cpp" "$DIR/ui/backend.h" "$DIR/ui/theme.cpp" "$DIR/ui/theme.h" "$DEST/ui/"
 cp -a "$DIR/README.md" "$DIR/LICENSE" "$DEST/"
 
 install -m755 "$DIR/build/drm-lut" "$DIR/build/mk-icc" "$DIR/build/asustuf-control" "$DEST/build/"
