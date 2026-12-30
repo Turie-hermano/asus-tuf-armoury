@@ -47,6 +47,7 @@ LAUNCHER_NAMES = {
     "bwrap", "flatpak", "flatpak-spawn", "xdg-dbus-proxy", "xdg-desktop-portal",
     "steamerrorreporter", "steamservice", "steamservice.exe",
     "umu-run", "gamescope", "gptokeyb", "portexecutable", "steamwebhelper.sh",
+    "heroic-run", "heroic-wrapper", "legendary", "gogdl", "nile",
 }
 
 # Processos internos do Wine/Proton que herdam env do jogo mas não são o jogo.
@@ -239,7 +240,10 @@ def _list_processes(proc_root="/proc"):
                     "FLATPAK_ID", "APPIMAGE", "LUTRIS_GAME_ID",
                     "LUTRIS_GAME_UUID", "LUTRIS_GAME_NAME", "GAMEID",
                     "RECOMPLAUNCHER", "RECOMPLAUNCHER_DATA", "UMU_ID",
-                    "ASUSTUF_GAME_ID",
+                    "HEROIC_APP_NAME", "HEROIC_APP_RUNNER", "HEROIC_APP_SOURCE",
+                    "HEROIC_GAME_APP_NAME", "HEROIC_GAME_TITLE",
+                    "HEROIC_GAME_RUNNER", "HEROIC_GAME_PREFIX",
+                    "HEROIC_GAME_EXEC", "ASUSTUF_GAME_ID",
                 ):
                     env[ks] = v.decode("utf-8", errors="replace").strip("\0")
         except Exception:
@@ -476,6 +480,148 @@ def _lutris_collect(homes):
                 "directory": _norm_path(cfg.get("directory") or "") if cfg.get("directory") else "",
                 "kind": "lutris-wine",
             })
+    return games
+
+
+def _heroic_bases(homes):
+    bases = []
+    for home in homes:
+        for rel in (
+            ".var/app/com.heroicgameslauncher.hgl/config/heroic",
+            ".config/heroic",
+        ):
+            p = os.path.join(home, rel)
+            if os.path.isdir(p):
+                bases.append(p)
+    return list(dict.fromkeys(bases))
+
+
+def _json_file(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def _heroic_prefix_for(base, app_name):
+    doc = _json_file(os.path.join(base, "GamesConfig", f"{app_name}.json"))
+    if isinstance(doc, dict):
+        entry = doc.get(app_name)
+        if not isinstance(entry, dict):
+            entry = doc if isinstance(doc.get("winePrefix"), str) else {}
+        prefix = entry.get("winePrefix") or entry.get("prefix") or ""
+        return _norm_path(prefix) if prefix else ""
+    return ""
+
+
+def _heroic_add(games, seen, base, app_name, title, store, install_path, executable, platform=""):
+    app_name = str(app_name or "").strip()
+    title = str(title or app_name).strip()
+    if not app_name or not title:
+        return
+    install_path = _norm_path(install_path) if install_path else ""
+    exe = str(executable or "").strip()
+    if exe:
+        exe = exe.replace("\\", "/")
+        if not os.path.isabs(exe) and install_path:
+            exe = os.path.join(install_path, exe)
+        exe = _norm_path(exe)
+    prefix = _heroic_prefix_for(base, app_name)
+    is_wine = bool(prefix) or exe.lower().endswith(".exe") or str(platform).lower() == "windows" or store in ("Epic", "GOG", "Amazon")
+    gid = f"heroic:{app_name}"
+    if gid in seen:
+        return
+    seen.add(gid)
+    games.append({
+        "id": gid,
+        "app_name": app_name,
+        "name": title,
+        "source": "heroic",
+        "store": store,
+        "kind": "heroic-wine" if is_wine else "heroic-native",
+        "exe": exe,
+        "exe_base": _basename_any(exe).lower() if exe else "",
+        "install_path": install_path,
+        "prefix": prefix,
+        "detail": install_path or exe,
+    })
+
+
+def _heroic_collect(homes):
+    """Lê jogos instalados no Heroic (Epic/legendary, GOG, Amazon/nile, sideload)."""
+    games = []
+    seen = set()
+    for base in _heroic_bases(homes):
+        # Epic (legendary)
+        inst = _json_file(os.path.join(base, "legendaryConfig", "legendary", "installed.json"))
+        if isinstance(inst, dict):
+            for app_name, info in inst.items():
+                if not isinstance(info, dict):
+                    continue
+                _heroic_add(
+                    games, seen, base,
+                    info.get("app_name") or app_name,
+                    info.get("title") or app_name,
+                    "Epic",
+                    info.get("install_path") or "",
+                    info.get("executable") or "",
+                    info.get("platform") or "",
+                )
+        # GOG / Amazon / outros store_cache ou store/installed.json
+        candidates = (
+            ("GOG", ("gog_store/installed.json", "gog_store/installed_games.json", "store_cache/gog_install_info.json")),
+            ("Amazon", ("nile_store/installed.json", "nile_store/installed_games.json", "store_cache/nile_install_info.json")),
+        )
+        for store, rels in candidates:
+            for rel in rels:
+                doc = _json_file(os.path.join(base, rel))
+                if not doc:
+                    continue
+                items = []
+                if isinstance(doc, dict):
+                    if isinstance(doc.get("games"), list):
+                        items = [(None, x) for x in doc["games"] if isinstance(x, dict)]
+                    else:
+                        for k, v in doc.items():
+                            if isinstance(v, dict):
+                                items.append((k, v))
+                elif isinstance(doc, list):
+                    items = [(None, x) for x in doc if isinstance(x, dict)]
+                for key, info in items:
+                    title = info.get("title") or info.get("name") or (info.get("game") or {}).get("title")
+                    if not title:
+                        continue
+                    install = info.get("install") if isinstance(info.get("install"), dict) else {}
+                    install_path = (info.get("install_path") or info.get("path") or info.get("directory")
+                                    or install.get("install_path") or "")
+                    executable = (info.get("executable") or info.get("exe")
+                                  or (info.get("game") or {}).get("executable") or "")
+                    if not install_path:
+                        continue
+                    _heroic_add(
+                        games, seen, base,
+                        info.get("app_name") or info.get("id") or key or title,
+                        title, store, install_path, executable,
+                        info.get("platform") or "",
+                    )
+        # Sideload: um JSON por jogo
+        sideload_dir = os.path.join(base, "sideload_apps")
+        if os.path.isdir(sideload_dir):
+            try:
+                for fn in sorted(os.listdir(sideload_dir)):
+                    if not fn.endswith(".json"):
+                        continue
+                    doc = _json_file(os.path.join(sideload_dir, fn))
+                    if not isinstance(doc, dict):
+                        continue
+                    app_name = doc.get("app_name") or doc.get("id") or fn[:-5]
+                    title = doc.get("title") or doc.get("name") or app_name
+                    install_path = doc.get("install_path") or doc.get("folder") or doc.get("path") or doc.get("directory") or ""
+                    executable = doc.get("executable") or doc.get("exe") or ""
+                    _heroic_add(games, seen, base, app_name, title, "Sideload", install_path, executable, doc.get("platform") or "")
+            except Exception:
+                pass
     return games
 
 
@@ -811,6 +957,46 @@ def _match_process(proc, data):
                         "evidence": f"executável {g['exe_base']}" + (" (LUTRIS_GAME_UUID)" if env.get("LUTRIS_GAME_UUID") else ""),
                     }
 
+    # 2b) Heroic Games Launcher (Epic/legendary, GOG, Amazon/nile, sideload)
+    if data.get("heroic"):
+        env = proc.get("env", {})
+        if not _is_wine_system(proc) and not _is_generic_interpreter(proc):
+            h_app = str(env.get("HEROIC_APP_NAME") or env.get("HEROIC_GAME_APP_NAME") or "").strip().lower()
+            h_title = str(env.get("HEROIC_GAME_TITLE") or "").strip().lower()
+            h_prefix = _norm_path(env.get("HEROIC_GAME_PREFIX") or "") if env.get("HEROIC_GAME_PREFIX") else ""
+            h_exec = _norm_path(env.get("HEROIC_GAME_EXEC") or "") if env.get("HEROIC_GAME_EXEC") else ""
+            wineprefix = _norm_path(env.get("WINEPREFIX") or "") if env.get("WINEPREFIX") else ""
+            compat = _norm_path(env.get("STEAM_COMPAT_DATA_PATH") or "") if env.get("STEAM_COMPAT_DATA_PATH") else ""
+            paths = [p for p in (
+                _norm_path(proc.get("exe") or "") if proc.get("exe") else "",
+                h_prefix, h_exec, wineprefix, compat,
+            ) if p]
+            cmd_paths = (proc.get("cmdline") or "").replace("\\", "/").lower()
+            for g in data["heroic"]:
+                app = str(g.get("app_name") or "").lower()
+                title = str(g.get("name") or "").strip().lower()
+                hit = False
+                if h_app and app and (h_app == app or h_app.endswith("_" + app) or h_app.endswith(":" + app) or h_app.endswith("-" + app)):
+                    hit = True
+                elif h_title and title and h_title == title:
+                    hit = True
+                elif g.get("prefix") and any(p == g["prefix"] or p.startswith(g["prefix"] + os.sep) for p in paths):
+                    hit = True
+                elif g.get("install_path") and (
+                        g["install_path"] in paths or any(p.startswith(g["install_path"] + os.sep) for p in paths)
+                        or g["install_path"].lower() in cmd_paths):
+                    hit = True
+                elif g.get("exe_base") and g["exe_base"] in names:
+                    hit = True
+                if hit:
+                    return {
+                        "id": g["id"],
+                        "name": g["name"],
+                        "source": "heroic",
+                        "kind": g["kind"],
+                        "evidence": f"Heroic ({g.get('store') or 'launcher'}): {g.get('exe') or g.get('install_path') or g.get('prefix')}",
+                    }
+
     # 3) Flatpak genérico (apps com Categories=Game, exceto launchers) e
     # flatpaks de jogos recompilados conhecidos (SoH / 2Ship)
     fid = _flatpak_id_of(proc)
@@ -938,6 +1124,7 @@ def _collect_static(homes, cache_ttl=0.0):
     data = {
         "steam": _steam_collect(homes),
         "lutris": _lutris_collect(homes),
+        "heroic": _heroic_collect(homes),
         "desktop_by_exec": {},
         "desktop_by_flatpak": {},
     }
@@ -986,6 +1173,7 @@ def detect_games(proc_root="/proc", homes=None, processes=None, cache_ttl=0.0):
         "sources": {
             "steam_games_installed": len(data["steam"]),
             "lutris_games_installed": len(data["lutris"]),
+            "heroic_games_installed": len(data.get("heroic", [])),
             "desktop_game_entries": len(data["desktop_by_exec"]),
             "flatpak_game_entries": len(data["desktop_by_flatpak"]),
         },
@@ -1044,6 +1232,16 @@ def list_installed_games(homes=None, cache_ttl=0.0):
             "kind": g.get("kind") or "lutris-wine",
             "exe": g.get("exe") or "",
             "detail": g.get("exe") or g.get("prefix") or g.get("directory") or "",
+        })
+
+    for g in sorted(data.get("heroic", []), key=lambda x: str(x.get("name", "")).lower()):
+        add({
+            "id": g["id"],
+            "name": g["name"],
+            "source": "heroic",
+            "kind": g.get("kind") or "heroic-wine",
+            "exe": g.get("exe") or "",
+            "detail": g.get("detail") or g.get("install_path") or g.get("exe") or "",
         })
 
     # Hytale instalado via Flatpak?
@@ -1335,6 +1533,40 @@ def _selftest():
         for pid in (301, 302):
             os.remove(os.path.join(proc, str(pid), "status"))
 
+        # ---- Heroic (Epic/legendary) instalado e detecção em execução
+        hbase = os.path.join(home, ".var/app/com.heroicgameslauncher.hgl/config/heroic")
+        os.makedirs(os.path.join(hbase, "legendaryConfig", "legendary"), exist_ok=True)
+        os.makedirs(os.path.join(hbase, "GamesConfig"), exist_ok=True)
+        with open(os.path.join(hbase, "legendaryConfig", "legendary", "installed.json"), "w") as f:
+            json.dump({
+                "hb-app-1": {"app_name": "hb-app-1", "title": "Horizon Chase Turbo",
+                             "install_path": "/run/media/d/Games/Heroic/HorizonChaseTurbo",
+                             "executable": "HorizonChase.exe", "platform": "Windows"},
+                "hb-app-2": {"app_name": "hb-app-2", "title": "Sonic Mania",
+                             "install_path": "/run/media/d/Games/Heroic/SonicMania",
+                             "executable": "SonicMania.exe", "platform": "Windows"},
+            }, f)
+        for app, sp in (("hb-app-1", "Horizon Chase Turbo"), ("hb-app-2", "Sonic Mania")):
+            with open(os.path.join(hbase, "GamesConfig", f"{app}.json"), "w") as f:
+                json.dump({app: {"winePrefix": f"/home/u/Games/Heroic/Prefixes/{sp}"}, "version": "v0"}, f)
+        mkproc(proc, 351, "wine64-preloader", "/opt/proton/files/bin/wine64-preloader",
+               ["C:\\\\Games\\\\HorizonChase.exe"],
+               {"HEROIC_APP_NAME": "hb-app-1",
+                "HEROIC_GAME_TITLE": "Horizon Chase Turbo",
+                "HEROIC_GAME_PREFIX": "/home/u/Games/Heroic/Prefixes/Horizon Chase Turbo",
+                "WINEPREFIX": "/home/u/Games/Heroic/Prefixes/Horizon Chase Turbo"})
+        res = detect_games(proc_root=proc, homes=[home])
+        names = [x["name"] for x in res["games"]]
+        check("Heroic: Horizon Chase Turbo detectado por HEROIC_APP_NAME/prefixo",
+              names == ["Horizon Chase Turbo"] and res["games"][0]["source"] == "heroic", str(res))
+        os.remove(os.path.join(proc, "351", "status"))
+        # processo do launcher Heroic não conta
+        mkproc(proc, 352, "heroic", "/app/bin/heroic/heroic", ["/app/bin/heroic/heroic"],
+               {"HEROIC_APP_NAME": "hb-app-1"})
+        res = detect_games(proc_root=proc, homes=[home])
+        check("Heroic: launcher aberto não conta como jogo", res["running"] is False, str(res))
+        os.remove(os.path.join(proc, "352", "status"))
+
         # ---- Recompilado nativo (Ship of Harkinian) e via desktop .desktop
         mkproc(proc, 401, "soh", "/home/u/Games/ShipOfHarkinian/soh",
                ["/home/u/Games/ShipOfHarkinian/soh"])
@@ -1399,8 +1631,9 @@ def _selftest():
         os.makedirs(os.path.join(home, ".var/app/com.hypixel.HytaleLauncher/data/Hytale"), exist_ok=True)
         inst = list_installed_games([home])
         names = [g["name"] for g in inst["games"]]
-        check("Instalados: lista Steam/DMC5, Lutris, Hytale e desktop sem emulador/launcher",
+        check("Instalados: lista Steam/DMC5, Lutris, Heroic, Hytale e desktop sem emulador/launcher",
               "Devil May Cry 5" in names and "Need for Speed Underground 2" in names
+              and "Horizon Chase Turbo" in names and "Sonic Mania" in names
               and "Hytale" in names and "My Native Adventure" in names
               and "Some Emulator" not in names and "RecompLauncher" not in names, str(names))
 

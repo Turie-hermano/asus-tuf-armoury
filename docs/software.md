@@ -221,6 +221,11 @@ do TUF Control, via `asustuf-game-detect` chamado pelos métodos D-Bus
   `pressure-vessel` e serviços Wine (`services.exe`, `winedevice.exe`, `wineserver`);
 - **Lutris:** `pga.db` + `~/.config/lutris/games/*.yml` (exe/prefixo) e
   `LUTRIS_GAME_UUID`, casando prefixo Wine/executável do jogo;
+- **Heroic Games Launcher:** `legendaryConfig/legendary/installed.json` (Epic),
+  `gog_store`/`nile_store`/`sideload_apps`, `GamesConfig/<app>.json`
+  (`winePrefix`), e em execução por `HEROIC_APP_NAME`/`HEROIC_GAME_APP_NAME`/
+  `HEROIC_GAME_TITLE`/`HEROIC_GAME_PREFIX`/`WINEPREFIX`, caminho do
+  `install_path` ou executável (`HorizonChase.exe`, `SonicMania.exe`);
 - **nativos/portas:** `.desktop Categories=Game` cujo executável casa com o
   processo (emuladores com `Emulator` são ignorados), AppImage pelo `APPIMAGE`;
 - **recompilados:** assinaturas conhecidas (SoH/`soh.elf`, 2Ship/`2s2h.elf`,
@@ -242,7 +247,7 @@ GPU no daemon foi removido; só entram na automação os jogos adicionados pelo
 usuário. O CLI `asustuf-game-detect --installed --human` lista instalados e
 `--added --human` mostra os adicionados em execução; `--self-test` cobre
 Hytale, Proton/DMC5, Lutris, desktop, recompilados, RecompLauncher e
-launchers/emuladores (16 PASS).
+launchers/emuladores e Heroic (18 PASS).
 A unit é instalada pelo `packaging/PKGBUILD` em `/usr/lib/systemd/system/`, mas
 **não é habilitada** (padrão desligado). Controle pelo helper (e pela UI na
 página Bateria):

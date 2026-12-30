@@ -32,6 +32,7 @@ Item {
         var k = String(kind || "");
         if (s === "steam") return k === "steam-native" ? "Steam (nativo Linux)" : "Steam (Proton/Wine)";
         if (s === "lutris") return k === "lutris-native" ? "Lutris (nativo)" : "Lutris (Wine/Proton)";
+        if (s === "heroic") return k === "heroic-native" ? "Heroic (nativo)" : "Heroic (Proton/Wine)";
         if (s === "hytale") return "Hytale (Flatpak)";
         if (s === "desktop") return "Atalho .desktop (nativo)";
         if (s === "flatpak") return "Flatpak";
@@ -219,7 +220,7 @@ Item {
             Card {
                 Layout.fillWidth: true
                 title: "Jogos instalados"
-                subtitle: "Steam/Proton, Lutris, Hytale, atalhos .desktop, Flatpak e recompilados conhecidos"
+                subtitle: "Steam/Proton, Lutris, Heroic, Hytale, atalhos .desktop, Flatpak e recompilados conhecidos"
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 10

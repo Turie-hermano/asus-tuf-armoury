@@ -319,3 +319,21 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
   ocorre com o TUF Control aberto (não há serviço de detecção em segundo
   plano); na bateria o Otimizado segue como Eco. Validar em jogo real (Hytale e
   DMC5) a troca/retorno do MUX pela UI.
+
+
+## Rodada 9 (2026-12-30): suporte a jogos da Heroic no verificador
+
+- **Instalados:** o detector lê a configuração do Heroic Flatpak/nativo
+  (`legendaryConfig/legendary/installed.json`, `GamesConfig/<app>.json` com
+  `winePrefix`, além de GOG/Amazon/sideload). Na máquina apareceram **Horizon
+  Chase Turbo** e **Sonic Mania** (Epic/legendary); a lista da aba Jogos subiu
+  para 7 jogos (DMC5, Hytale, NFS Carbon/Most Wanted/U2, Heroic 2).
+- **Execução:** reconhece processos por `HEROIC_APP_NAME`/`HEROIC_GAME_APP_NAME`/
+  `HEROIC_GAME_TITLE`/`HEROIC_GAME_PREFIX`, `WINEPREFIX`/prefixo do
+  `GamesConfig`, caminho de instalação ou nome do executável
+  (`HorizonChase.exe`, `SonicMania.exe`), ignorando o launcher `heroic`/helpers
+  e serviços Wine. Funciona com o fluxo de "jogos adicionados" na aba Jogos.
+- **Testes:** `asustuf-game-detect --self-test` 18 PASS (Heroic instalado,
+  detecção por env/prefixo e launcher ignorado); `policy-daemon --self-test`
+  22 PASS; `final-test --static` 22 PASS; `cargo test` 17/17; captura da aba
+  Jogos atualizada sem avisos QML; backend/scripts reinstalados.

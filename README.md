@@ -175,7 +175,8 @@ sudo asustuf-helper gpu-mode set ultimate|standard|eco|optimized
 - **Jogos adicionados (aba Jogos na barra lateral):** o detector
   `bin/asustuf-game-detect` roda **sob demanda** na aba **Jogos** (botão
   Procurar jogos instalados), listando Steam/Proton (DMC5), Lutris (NFS),
-  Hytale, atalhos `.desktop` e recompilados conhecidos. O usuário escolhe o que
+  Heroic (Epic/legendary, GOG, Amazon/nile e sideload: Horizon Chase Turbo, Sonic Mania), Hytale,
+  atalhos `.desktop` e recompilados conhecidos. O usuário escolhe o que
   adicionar (também é possível adicionar um executável manualmente); a lista
   fica em `~/.config/asustuf/armoury/games.json`. Com o modo Otimizado ativo e
   o **TUF Control aberto** na tomada, a UI verifica somente esses jogos
@@ -184,7 +185,9 @@ sudo asustuf-helper gpu-mode set ultimate|standard|eco|optimized
   jogo, volta para a iGPU. Na bateria o modo age como Eco. O detector também
   reconhece `reaper SteamLaunch AppId=...`, `SteamAppId`/`STEAM_COMPAT_DATA_PATH`/
   `compatdata/<appid>/pfx`, Lutris (`pga.db`+YAML+`WINEPREFIX`/`LUTRIS_GAME_UUID`),
-  `HytaleClient`, `.desktop Categories=Game`, `RECOMPLAUNCHER`/`RECOMPLAUNCHER_DATA`
+  Heroic (`legendaryConfig/legendary/installed.json`, `GamesConfig/*.json` com
+  `winePrefix`, `HEROIC_APP_NAME`/`HEROIC_GAME_PREFIX`/prefixo/exe), `HytaleClient`,
+  `.desktop Categories=Game`, `RECOMPLAUNCHER`/`RECOMPLAUNCHER_DATA`
   e assinaturas de SoH/2Ship/SM64/DK64/Star Fox/Perfect Dark/re3/reVC/OpenGOAL.
   Depurar: `asustuf-game-detect --installed --human` ou `--added --human`.
   **Risco:** a troca automática do MUX ao vivo é experimental e pode piscar a
