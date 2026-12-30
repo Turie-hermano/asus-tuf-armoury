@@ -1061,3 +1061,17 @@ D3cold desde o login; relatório e evidências em
   `/sys/class/rtc/rtc0/device/irq`, `/proc/interrupts`,
   `/sys/firmware/acpi/platform_profile`, `/etc/asusd/asusd.ron`,
   `/sys/module/nvidia_drm/parameters/*`.
+
+---
+
+## Nota de escopo futuro — suporte a outros fabricantes (não-ASUS)
+
+O TUF Control é hoje **somente para notebooks ASUS** (validado no FX507VV) e
+depende de `asusctl`/`asusd` para perfis, `armoury` e curvas de ventoinha. O
+instalador do Flatpak só instala `asusctl` automaticamente quando detecta
+fabricante ASUS. Para o futuro suporte ao **Acer Nitro V15** e a outros
+fabricantes será necessário criar um substituto/abstração do `asusctl`
+(perfis de energia, ventoinhas, limites de CPU/GPU e RGB por fabricante) e
+adaptar driver/MUX/detecção de hardware; até lá, não prometer suporte
+não-ASUS. Registrado também em `README.md`, `docs/software.md` e
+`docs/checklist-implementacao.md`.

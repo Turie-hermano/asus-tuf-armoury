@@ -499,12 +499,26 @@ Kirigami.ApplicationWindow {
         var r = parse(backend.installHostBackend());
         root.busy = false;
         if (r && r.ok === true) {
-            showToast("Backend instalado", true, r.warning ? String(r.warning) : "Backend instalado no sistema. Iniciando o serviço…");
+            showToast("Backend instalado", true, r.warning ? String(r.warning) : "Backend, dependências e efeitos de áudio instalados.");
             root.refresh();
             root.loadModes();
             root.loadAddedGames();
+            root.refreshAudio();
         } else {
             showToast("Instalar backend", false, friendlyError(r));
+        }
+    }
+    function installAudioEffects() {
+        if (root.busy) return;
+        root.busy = true;
+        root.busyText = "Instalando Easy Effects e efeitos…";
+        var r = parse(backend.installAudioEffects());
+        root.busy = false;
+        if (r && r.ok === true) {
+            showToast("Easy Effects", true, r.message ? String(r.message) : "Easy Effects e efeitos de áudio instalados.");
+            root.refreshAudio();
+        } else {
+            showToast("Instalar Easy Effects", false, friendlyError(r));
         }
     }
     function applyEcoRefreshAfterChange() {

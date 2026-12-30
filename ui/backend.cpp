@@ -126,6 +126,66 @@ static QString runSpawnCapture(const QString &spawn, const QStringList &args, in
     return out.isEmpty() ? err : out;
 }
 
+static QString flatpakPayloadDir(const QString &spawn, QString *error)
+{
+    int rc = 0;
+    const QString loc = runSpawnCapture(spawn, {QStringLiteral("--host"), QStringLiteral("flatpak"),
+                                                QStringLiteral("info"), QStringLiteral("--show-location"),
+                                                QStringLiteral("io.github.Turie_hermano.TufControl")}, 8000, &rc);
+    if (rc != 0 || loc.isEmpty() || loc.contains('\n')) {
+        *error = QStringLiteral("não foi possível localizar o pacote Flatpak no host: %1").arg(loc);
+        return QString();
+    }
+    return loc + QStringLiteral("/files/share/asustuf-armoury");
+}
+
+static QStringList warningLines(const QString &text)
+{
+    QStringList out;
+    for (const QString &line : text.split('\n')) {
+        const QString t = line.trimmed();
+        if (t.contains(QStringLiteral("AVISO:")))
+            out << t;
+    }
+    return out;
+}
+
+static QString audioFailureText(const QString &json)
+{
+    const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
+    if (doc.isObject()) {
+        const QJsonObject o = doc.object();
+        if (o.value(QStringLiteral("error")).isString())
+            return o.value(QStringLiteral("error")).toString();
+    }
+    return json.trimmed().left(300);
+}
+
+QString Backend::installAudioEffects()
+{
+    if (!isFlatpak())
+        return errorJson(QStringLiteral("a instalação do Easy Effects/efeitos pelo pacote só se aplica ao Flatpak"));
+    const QString spawn = QStandardPaths::findExecutable(QStringLiteral("flatpak-spawn"));
+    if (spawn.isEmpty())
+        return errorJson(QStringLiteral("flatpak-spawn não encontrado"));
+    QString err;
+    const QString payload = flatpakPayloadDir(spawn, &err);
+    if (payload.isEmpty())
+        return errorJson(err);
+    const QString script = payload + QStringLiteral("/bin/asustuf-install-audio");
+    QProcess probe;
+    probe.start(spawn, {QStringLiteral("--host"), QStringLiteral("test"), QStringLiteral("-x"), script});
+    probe.waitForFinished(4000);
+    if (probe.exitCode() != 0)
+        return errorJson(QStringLiteral("instalador de áudio ausente no pacote: %1").arg(script));
+    int rc = 0;
+    const QString out = runSpawnCapture(spawn, {QStringLiteral("--host"), script}, 600000, &rc);
+    const QJsonDocument doc = QJsonDocument::fromJson(out.toUtf8());
+    if (rc == 0 && doc.isObject() && doc.object().value(QStringLiteral("ok")).toBool())
+        return QString::fromUtf8(QJsonDocument(doc.object()).toJson(QJsonDocument::Compact));
+    return errorJson(QStringLiteral("falha ao instalar Easy Effects/efeitos: %1").arg(audioFailureText(out)));
+}
+
 QString Backend::installHostBackend()
 {
     if (!isFlatpak())
@@ -135,13 +195,10 @@ QString Backend::installHostBackend()
         return errorJson(QStringLiteral("flatpak-spawn não encontrado"));
     // Localiza a implantação do Flatpak no host para executar o instalador
     // incluído no próprio pacote (o sandbox não pode gravar em /usr/local).
-    int rc = 0;
-    const QString loc = runSpawnCapture(spawn, {QStringLiteral("--host"), QStringLiteral("flatpak"),
-                                                QStringLiteral("info"), QStringLiteral("--show-location"),
-                                                QStringLiteral("io.github.Turie_hermano.TufControl")}, 8000, &rc);
-    if (rc != 0 || loc.isEmpty() || loc.contains('\n'))
-        return errorJson(QStringLiteral("não foi possível localizar o pacote Flatpak no host: %1").arg(loc));
-    const QString payload = loc + QStringLiteral("/files/share/asustuf-armoury");
+    QString locErr;
+    const QString payload = flatpakPayloadDir(spawn, &locErr);
+    if (payload.isEmpty())
+        return errorJson(locErr);
     const QString installer = payload + QStringLiteral("/bin/asustuf-install-host");
     QProcess probe;
     probe.start(spawn, {QStringLiteral("--host"), QStringLiteral("test"), QStringLiteral("-x"), installer});
@@ -178,18 +235,33 @@ QString Backend::installHostBackend()
                              ? QStringLiteral("autenticação cancelada/negada ou pkexec indisponível")
                              : QStringLiteral("instalação do backend falhou (rc=%1): %2").arg(proc.exitCode()).arg(err.isEmpty() ? out : err));
     }
+    QStringList warnings = warningLines(out + QLatin1Char('\n') + err);
     // Recarrega units de usuário e inicia o daemon recém-instalado.
     runSpawnCapture(spawn, {QStringLiteral("--host"), QStringLiteral("systemctl"),
                             QStringLiteral("--user"), QStringLiteral("daemon-reload")}, 5000);
+    int rc = 0;
     const QString startOut = runSpawnCapture(spawn, {QStringLiteral("--host"), QStringLiteral("systemctl"),
                                                      QStringLiteral("--user"), QStringLiteral("enable"),
                                                      QStringLiteral("--now"), QStringLiteral("asustufd.service")}, 10000, &rc);
+    if (rc != 0)
+        warnings << QStringLiteral("backend instalado, mas o daemon não iniciou: %1").arg(startOut);
+    // Easy Effects (Flatpak) + presets/IRS/autoload no diretório do usuário.
+    const QString audioJson = installAudioEffects();
+    const QJsonDocument audioDoc = QJsonDocument::fromJson(audioJson.toUtf8());
+    const QJsonObject audioObj = audioDoc.object();
+    if (!audioObj.value(QStringLiteral("ok")).toBool())
+        warnings << QStringLiteral("backend instalado, mas Easy Effects/efeitos não foram instalados: %1")
+                        .arg(audioFailureText(audioJson));
     QJsonObject o;
     o.insert(QStringLiteral("ok"), true);
-    o.insert(QStringLiteral("message"), QStringLiteral("Backend instalado em /usr/local/lib/asustuf-armoury"));
+    o.insert(QStringLiteral("message"), warnings.isEmpty()
+                                           ? QStringLiteral("Backend, dependências e efeitos de áudio instalados.")
+                                           : QStringLiteral("Backend instalado em /usr/local/lib/asustuf-armoury"));
     o.insert(QStringLiteral("installer"), installer);
-    if (rc != 0)
-        o.insert(QStringLiteral("warning"), QStringLiteral("backend instalado, mas o daemon não iniciou: %1").arg(startOut));
+    if (!audioObj.isEmpty())
+        o.insert(QStringLiteral("audio"), audioObj);
+    if (!warnings.isEmpty())
+        o.insert(QStringLiteral("warning"), warnings.join(QStringLiteral(" ")));
     return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
 }
 

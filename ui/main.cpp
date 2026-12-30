@@ -20,16 +20,17 @@
 int main(int argc, char *argv[])
 {
     bool installHost = false;
+    bool installAudio = false;
     for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--install-host") == 0) {
+        if (std::strcmp(argv[i], "--install-host") == 0)
             installHost = true;
-            break;
-        }
+        else if (std::strcmp(argv[i], "--install-audio") == 0)
+            installAudio = true;
     }
-    if (installHost) {
+    if (installHost || installAudio) {
         QCoreApplication core(argc, argv);
         Backend backend;
-        const QString result = backend.installHostBackend();
+        const QString result = installHost ? backend.installHostBackend() : backend.installAudioEffects();
         fprintf(stdout, "%s\n", qPrintable(result));
         return result.contains(QStringLiteral("\"ok\":true")) ? 0 : 1;
     }

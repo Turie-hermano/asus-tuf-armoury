@@ -73,7 +73,20 @@ git submodule update --init --recursive
 Requisitos: CachyOS/Arch com Qt6/QML + Kirigami, Rust/cargo, gcc, libdrm,
 lcms2, `cardwire`, `asusctl`, `kscreen`, `power-profiles-daemon`, `flatpak`.
 O driver precisa estar compilado/instalado para as funções de MUX
-(`driver/` ou `asus-tuf-control`).
+(`driver/` ou `asus-tuf-control`). No Flatpak, o próprio instalador instala
+`asusctl` via `pacman` em hardware ASUS e o Easy Effects (Flathub) com os
+presets de áudio do projeto; `cardwire`, `kscreen`, `power-profiles-daemon`,
+`qt6-tools`/`python`/`polkit`, `nvidia-smi` e o driver continuam vindo dos
+pacotes do sistema.
+
+> **Escopo atual (somente ASUS):** o TUF Control ainda depende de
+> `asusctl`/`asusd` e é suportado apenas em notebooks ASUS. Em hardware não-ASUS
+> o instalador **não** instala `asusctl` automaticamente. O suporte futuro a
+> **Acer Nitro V15** e outros fabricantes exigirá um substituto/abstração do
+> `asusctl` (perfis de energia, curvas de ventoinha, limites de CPU/GPU e RGB
+> por fabricante); a pendência está registrada em
+> [docs/checklist-implementacao.md](docs/checklist-implementacao.md) e
+> [docs/software.md](docs/software.md).
 
 ```bash
 ./bin/asustuf-build-all      # ferramentas C + daemon/helper Rust + UI Qt6/QML
@@ -117,11 +130,13 @@ atualizar as cópias instaladas. A regra fica em
 - `daemon/`: `asustufd` (D-Bus de sessão `org.asustuf.Control`) e
   `asustuf-helper` (root).
 - `gamevisual/`: 10 perfis 3×256 (LUTs 1D medidas) + aplicação ICC/vcgt + KMS.
+- `audio/easyeffects/`: presets de saída/microfone, `.irs` e autoloads do
+  Easy Effects instalados pelo projeto (com backup dos existentes).
 - `bin/`: scripts de software (`asustuf-gamevisual`, `asustuf-brightness`,
   `asustuf-eco-boot`, `asustuf-battery-test`, `asustuf-night-lab`,
   `asustuf-final-test`, `asustuf-final-hardware-test`,
   `asustuf-quiet-wake-test`, `asustuf-policy-daemon`,
-  `asustuf-build-*`, `asustuf-control`).
+  `asustuf-build-*`, `asustuf-control`, `asustuf-install-audio`).
 - `systemd/`: `asustufd.service` (usuário) e `asustuf-policy.service` (sistema,
   opt-in, instalada mas não habilitada).
 - `tools/`: `mk-icc.c`, `drm-lut.c`, extrator de LUTs.
@@ -226,7 +241,7 @@ A página **Definições do sistema** (acessível pelo notebook na Visão geral 
 - **Memória:** processos do usuário que não são do sistema, com seleção e botão **Liberar** (SIGTERM com confirmação e proteção de processos críticos).
 - **Desempenho da GPU:** quatro modos mutuamente exclusivos, cada um com explicação simples em texto: **Ultimate** (dGPU conduz a tela direto), **Standard** (iGPU conduz a tela o tempo todo; dGPU renderiza sob demanda, inclusive em jogos), **Eco** (dGPU bloqueada) e **Otimizado** (na tomada a RTX assume a tela quando um jogo adicionado na aba Jogos roda; na bateria age como Eco), além dos processos usando a RTX 4060. A pesquisa oficial/foruns indica que o Otimizado do Armoury Crate é Eco na bateria + Standard na tomada e a troca de MUX por jogo é semelhante ao Advanced Optimus; no projeto ela é feita pela UI com o MUX ao vivo já suportado no FX507VV, somente para os jogos adicionados e com o TUF Control aberto.
 - **Iluminação:** efeitos do RGB do teclado (Estático, Intermitente, Estroboscópio e Ciclo de cor), cor escolhida em círculo de cores + brilho da cor; tempo e brilho do teclado 0–3 agora usam sliders de pontos (`StepSlider`) com os nomes abaixo de cada marcação, via interface sysfs do `asus-nb-wmi`; o brilho da tela continua separado em Exibição → Tela e brilho.
-- **Áudio:** Easy Effects (presets de alto-falantes e microfone, bypass) migrado para dentro do notebook.
+- **Áudio:** Easy Effects (presets de alto-falantes e microfone, `.irs`, autoload e bypass) migrado para dentro do notebook; o instalador do Flatpak instala o Easy Effects pelo Flathub e copia os presets do projeto (com backup em `~/.config/asustuf/backups/`), e a aba Áudio ganhou o botão **Instalar Easy Effects e efeitos** quando o serviço não está disponível.
 - **Monitor de recursos:** histórico local de CPU/RAM, temperaturas, ventoinhas, estado da GPU, memória/armazenamento e atalhos de diagnóstico.
 
 O **Modo manual** fica na tela Início e segue o comportamento do `asusctl`:
@@ -280,7 +295,8 @@ sincronizado usado pela UI:
 - **Easy Effects:** processo, bypass global, presets ativos de saída/entrada
   (`Dolby Balanced`, `Cancelamento de ruído` etc.), listas de presets e
   autoload; as consultas `flatpak run --command=easyeffects` rodam em paralelo
-  no daemon.
+  no daemon. O instalador do Flatpak e o script `asustuf-install-audio` mantêm
+  o Easy Effects e os presets de `audio/easyeffects/` instalados.
 
 A UI atualiza o snapshot periodicamente e após cada ação. A interface foi
 refeita com base na descrição do Armoury Crate em
@@ -321,8 +337,22 @@ flatpak install --user ./io.github.Turie_hermano.TufControl.flatpak
 flatpak run io.github.Turie_hermano.TufControl
 ```
 
+Além do backend do TUF Control, o instalador do Flatpak também: instala
+`asusctl`/`asusd` via `pacman` quando ausente **em hardware ASUS** (em
+não-ASUS apenas avisa — suporte futuro documentado acima), instala o **Easy
+Effects** pelo Flathub se faltar e copia os presets/IRS/autoload de
+`audio/easyeffects/` para `~/.var/app/com.github.wwmm.easyeffects/data/easyeffects/`
+(fazendo backup dos arquivos diferentes em `~/.config/asustuf/backups/`) e
+inicia o serviço do Easy Effects. O instalador de áudio também pode ser
+chamado isoladamente:
+
+```bash
+flatpak run io.github.Turie_hermano.TufControl --install-audio
+```
+
 O teste de instalação limpa (remoção total do backend/configs/Flatpak anterior
-e instalação só pelo bundle) está documentado em
+e instalação só pelo bundle) e o teste de reinstalação do Easy Effects/presets
+a partir do zero estão documentados em
 [flatpak/README.md](flatpak/README.md). Os ícones dos jogos listados pela aba
 Jogos são embutidos pelo daemon como `data:` URI para funcionar dentro do
 sandbox sem acesso ao sistema de arquivos do host.

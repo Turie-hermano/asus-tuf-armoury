@@ -84,6 +84,7 @@ PYTHON_SCRIPTS = (
     "bin/asustuf-display-mode",
     "bin/asustuf-game-detect",
     "bin/asustuf-policy-daemon",
+    "bin/asustuf-install-audio",
     "tools/extract-gamevisual-luts.py",
 )
 

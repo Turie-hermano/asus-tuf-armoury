@@ -836,6 +836,14 @@ Item {
                                 onClicked: app.toggleBypass()
                             }
                             AppButton { text: "Atualizar"; iconName: "refresh"; iconFallback: "view-refresh"; variant: "ghost"; enabled: !app.busy; onClicked: app.refreshAudio() }
+                            AppButton {
+                                visible: backend.isFlatpak === true && !app.audioRunning
+                                text: "Instalar Easy Effects e efeitos"
+                                iconName: "settings"; iconFallback: "preferences-system"
+                                variant: "primary"
+                                enabled: !app.busy
+                                onClicked: app.installAudioEffects()
+                            }
                         }
                         Text {
                             visible: app.audioRunning
@@ -845,7 +853,10 @@ Item {
                         }
                         Text {
                             visible: !app.audioRunning
-                            text: "Abra o Easy Effects ou reinstale-o para usar os efeitos de áudio. Os controles ficam indisponíveis enquanto o serviço está parado."
+                            text: (backend.isFlatpak === true
+                                   ? "Use “Instalar Easy Effects e efeitos” para instalar o aplicativo e os presets do TUF Control, ou abra o Easy Effects manualmente."
+                                   : "Abra o Easy Effects ou instale-o para usar os efeitos de áudio.") +
+                                  " Os controles ficam indisponíveis enquanto o serviço está parado."
                             color: theme.text2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
                         }
                         Text {

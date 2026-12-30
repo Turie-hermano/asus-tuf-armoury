@@ -330,6 +330,18 @@ O daemon lista os presets instalados no Easy Effects 8.3.3 Flatpak
 `easyeffects -l <nome>`, consulta o último preset carregado (`-s`) e o bypass
 global (`-b 1/2/3`). O autoload por dispositivo existente é exibido na UI.
 
+Os presets, respostas de impulso (`.irs`) e autoloads ficam versionados em
+`audio/easyeffects/` e são instalados pelo script de usuário
+`bin/asustuf-install-audio` (também em `/usr/local/lib/asustuf-armoury/bin/` e
+chamado pelo instalador do Flatpak): ele instala o
+`com.github.wwmm.easyeffects` pelo Flathub se faltar, copia os arquivos para
+`~/.var/app/com.github.wwmm.easyeffects/data/easyeffects/` (arquivos iguais
+são mantidos; diferentes são salvos antes em `~/.config/asustuf/backups/`) e
+inicia o serviço do Easy Effects se estiver parado. O instalador do Flatpak
+também instala `asusctl`/`asusd` via `pacman` quando faltarem em hardware ASUS
+e a aba **Áudio** oferece o botão **Instalar Easy Effects e efeitos** quando o
+serviço não está disponível.
+
 Limite aceito: o AI Noise Canceling do Windows/Realtek (360°, direcional,
 apresentador) não é reproduzido bit a bit; DeepFilterNet/RNNoise cobrem a
 função de redução de ruído.
@@ -417,13 +429,18 @@ instalado `/usr/local/lib/asustuf-armoury/daemon/target/release/asustuf-helper`.
   visual do usuário lado a lado com o Armoury Crate em uso real.
 - **Flatpak:** manifesto na raiz + metadados em `flatpak/`; o bundle inclui a
   UI e o backend do software (`bin/`, daemon/helper compilados, `driver/`,
-  `packaging/`, `systemd/`, `tools/`, `docs/`, `gamevisual/`). Na primeira
-  execução sem backend, `Backend::installHostBackend()` localiza a implantação
-  do Flatpak no host, executa o instalador incluído via `flatpak-spawn --host
-  pkexec` (botão **Instalar backend no sistema** ou
+  `packaging/`, `systemd/`, `tools/`, `docs/`, `gamevisual/`,
+  `audio/easyeffects/`). Na primeira execução sem backend,
+  `Backend::installHostBackend()` localiza a implantação do Flatpak no host,
+  executa o instalador incluído via `flatpak-spawn --host pkexec` (botão
+  **Instalar backend no sistema** ou
   `flatpak run io.github.Turie_hermano.TufControl --install-host`), instala os
-  arquivos root-owned em `/usr/local/lib/asustuf-armoury` e inicia
-  `asustufd.service`. `backend.cpp` detecta Flatpak (`/.flatpak-info`), usa
+  arquivos root-owned em `/usr/local/lib/asustuf-armoury`, instala
+  `asusctl`/`asusd` via `pacman` em hardware ASUS, inicia `asustufd.service` e
+  chama `Backend::installAudioEffects()` (CLI `--install-audio` / botão
+  **Instalar Easy Effects e efeitos** / script `asustuf-install-audio`), que
+  instala o Easy Effects pelo Flathub, copia os presets do projeto com backup
+  e inicia o serviço de áudio. `backend.cpp` detecta Flatpak (`/.flatpak-info`), usa
   `/app/share/asustuf-armoury` como raiz, fala com o daemon via D-Bus e chama
   o helper com `flatpak-spawn --host pkexec`; os ícones dos jogos são
   embutidos pelo daemon como `data:` URI para atravessar o sandbox. O driver
@@ -431,3 +448,21 @@ instalado `/usr/local/lib/asustuf-armoury/daemon/target/release/asustuf-helper`.
   com `flatpak-builder` 1.4.12 + `org.kde.Sdk//6.11` e teste de instalação
   limpa completo em 30/12/2026 (bundle → instalação do backend via pkexec →
   daemon/helper/UI funcionando).
+
+
+## Escopo de hardware e suporte futuro (não-ASUS)
+
+O suporte atual é **exclusivo para notebooks ASUS** (validado no TUF Gaming F15
+FX507VV) e depende de `asusctl`/`asusd` para perfis de energia, `armoury`
+(limites de CPU/GPU) e curvas de ventoinha. O instalador do Flatpak instala
+`asusctl` via `pacman` somente quando detecta fabricante ASUS
+(`/sys/class/dmi/id/sys_vendor`/`board_vendor`/`product_name`); em hardware de
+outro fabricante ele apenas avisa e não instala o `asusctl`.
+
+**Planejado (ainda não implementado):** suporte ao **Acer Nitro V15** e a
+outros fabricantes. Isso exigirá um substituto/abstração do `asusctl` — uma
+camada de controle por fabricante para perfis de energia, curvas de ventoinha,
+limites de CPU/GPU e iluminação, além de adaptar driver/MUX e detecção de
+hardware. Até que essa camada exista, o software deve ser tratado como
+somente-ASUS. Pendência registrada em
+[checklist-implementacao.md](checklist-implementacao.md).

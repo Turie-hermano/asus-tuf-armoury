@@ -429,3 +429,37 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
   gerado com `--runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo`.
 - **Release:** versão 0.3.0 (Cargo/PKGBUILD/metainfo), tag `v0.3` e release
   GitHub com bundle + `SHA256SUMS`.
+
+
+## Rodada 15 (2026-12-30): dependências no Flatpak — asusctl, Easy Effects e efeitos
+
+- **Instalador root:** `asustuf-install-host` (chamado pelo botão/`--install-host`)
+  detecta fabricante ASUS via DMI e instala `asusctl` via
+  `pacman -S --needed --noconfirm asusctl` (que inclui `asusd`) se faltar,
+  iniciando `asusd.service`; em hardware não-ASUS não instala e emite aviso
+  (suporte atual somente ASUS). Também copia `audio/` e `asustuf-install-audio`
+  para o backend instalado.
+- **Easy Effects + efeitos:** novos presets versionados em `audio/easyeffects/`
+  (saída `Dolby-Balanced/Detailed/Warm` + `Nothing`, microfone
+  `Mic-Noise-Cancellation`/`Mic-RNNoise`/`Nothing`, `.irs` e autoload). O
+  script `bin/asustuf-install-audio` instala `com.github.wwmm.easyeffects` pelo
+  Flathub se faltar, copia os arquivos para
+  `~/.var/app/com.github.wwmm.easyeffects/data/easyeffects/` com backup dos
+  diferentes em `~/.config/asustuf/backups/easyeffects-<data>/` e inicia o
+  serviço Easy Effects em `--service-mode` se parado.
+- **UI/CLI:** `Backend::installAudioEffects()`, CLI `--install-audio` e botão
+  **Instalar Easy Effects e efeitos** na aba Áudio quando o serviço não está
+  disponível; `--install-host` executa backend root + áudio e agrega warnings.
+- **Testes:** backup dos presets/dados do Easy Effects em
+  `/home/turie/Backups/asustuf-easyeffects-backup-20261230-022011/`; Easy Effects
+  desinstalado e dados removidos → `--install-audio` reinstalou 8.3.3 do
+  Flathub, copiou 12 arquivos, iniciou o serviço; preset `Nothing.json`
+  alterado foi restaurado com backup do antigo em
+  `~/.config/asustuf/backups/easyeffects-20261230-022238/`; `--install-host`
+  atualizou o backend 0.4.0 com `audio/` e `asustuf-install-audio`, daemon
+  ativo, self-tests 19/22/22 e `cargo test` 18/18. `asusctl` já estava
+  instalado nesta máquina (ramo “já instalado” validado; pacman confirmado);
+- **Documentação de futuro:** README, `flatpak/README.md`, `docs/software.md` e
+  checklist registram que o suporte é somente ASUS e que Acer Nitro V15/outros
+  exigirão substituto/abstração do `asusctl` (perfis, ventoinhas, limites,
+  RGB) e adaptação do driver/MUX.

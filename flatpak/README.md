@@ -1,19 +1,26 @@
 # Flatpak — TUF Control
 
-O pacote Flatpak inclui a **interface** do TUF Control (Qt6/QML + Kirigami) e
-o **backend do software** (daemon `asustufd`, helper `asustuf-helper`, scripts,
-regras polkit, units systemd, GameVisual, ferramentas e scripts do driver).
-Na primeira execução, o aplicativo instala esse backend no **sistema
-hospedeiro** em `/usr/local/lib/asustuf-armoury` (root-owned) via `pkexec` e
-inicia o serviço de sessão; depois conversa com o daemon via D-Bus de sessão
-(`org.asustuf.Control`) e chama o helper instalado via `flatpak-spawn --host
-pkexec`.
+O pacote Flatpak inclui a **interface** do TUF Control (Qt6/QML + Kirigami), o
+**backend do software** (daemon `asustufd`, helper `asustuf-helper`, scripts,
+regras polkit, units systemd, GameVisual, ferramentas, scripts do driver) e os
+**presets de áudio** (`audio/easyeffects/`: saída, microfone, `.irs` e
+autoload). Na primeira execução, o aplicativo instala esse backend no
+**sistema hospedeiro** em `/usr/local/lib/asustuf-armoury` (root-owned) via
+`pkexec`, instala `asusctl`/`asusd` via `pacman` quando faltar **em hardware
+ASUS**, inicia o serviço de sessão, instala o **Easy Effects** pelo Flathub se
+faltar, copia os presets/IRS/autoload para o diretório do Easy Effects (com
+backup dos arquivos diferentes) e inicia o serviço de áudio.
 
-O driver de MUX (`asus-tuf-control`) e os pacotes do sistema (por exemplo
-`asusctl`, `cardwire`, `power-profiles-daemon`, `kscreen`, `qt6-tools`,
-Easy Effects, `python`, `polkit`, `nvidia-smi`) continuam sendo dependências
-do host — um sandbox Flatpak não instala pacotes do sistema nem módulos de
-kernel.
+O driver de MUX (`asus-tuf-control`) e os demais pacotes do sistema
+(`cardwire`, `power-profiles-daemon`, `kscreen`, `qt6-tools`, `python`,
+`polkit`, `nvidia-smi`) continuam sendo dependências do host — um sandbox
+Flatpak não instala módulos de kernel nem todos os pacotes do sistema.
+
+> **Escopo atual (somente ASUS):** o suporte ainda depende do `asusctl`/`asusd`.
+> Em hardware não-ASUS o instalador não instala `asusctl` e mostra um aviso.
+> O suporte futuro a Acer Nitro V15 e outros fabricantes exigirá um
+> substituto/abstração do `asusctl`; veja `docs/software.md` e
+> `docs/checklist-implementacao.md`.
 
 ## 1. Backend no host
 
@@ -21,14 +28,27 @@ O jeito recomendado é deixar o próprio Flatpak instalar o backend incluído:
 ao abrir sem backend, aparece a barra **“Serviço hospedeiro indisponível”**
 com o botão **“Instalar backend no sistema”**. O botão pede autorização do
 administrador via polkit/`pkexec` (uma vez), copia os arquivos do pacote para
-`/usr/local/lib/asustuf-armoury` como root, instala a regra polkit, a unit
-`asustufd.service` e inicia o daemon.
+`/usr/local/lib/asustuf-armoury` como root, instala `asusctl`/`asusd` via
+`pacman` quando faltar em hardware ASUS, instala a regra polkit e a unit
+`asustufd.service`, inicia o daemon e então instala o Easy Effects pelo
+Flathub + presets/IRS/autoload (backup em `~/.config/asustuf/backups/`) e
+inicia o serviço de áudio.
 
-Pela linha de comando, o mesmo instalador pode ser acionado com:
+Pela linha de comando, os instaladores podem ser acionados separadamente com:
 
 ```bash
-flatpak run io.github.Turie_hermano.TufControl --install-host
+flatpak run io.github.Turie_hermano.TufControl --install-host   # backend + asusctl + daemon + áudio
+flatpak run io.github.Turie_hermano.TufControl --install-audio  # só Easy Effects + efeitos + serviço
 ```
+
+O instalador de áudio é um script de usuário comum (nunca `sudo`), instalado
+também em `/usr/local/lib/asustuf-armoury/bin/asustuf-install-audio`. Ele
+instala `com.github.wwmm.easyeffects` pelo Flathub se faltar, copia
+`audio/easyeffects/{output,input,irs,autoload}` para
+`~/.var/app/com.github.wwmm.easyeffects/data/easyeffects/` (preservando os
+arquivos iguais e fazendo backup dos diferentes) e inicia o Easy Effects em
+`--service-mode` se estiver parado. Na aba **Áudio**, quando o serviço não está
+disponível, o botão **Instalar Easy Effects e efeitos** executa o mesmo fluxo.
 
 Se preferir instalar/desenvolver pelo checkout:
 
@@ -60,10 +80,13 @@ arquivos (incluindo a regra polkit e os scripts).
 
 ### Dependências do host
 
+Instalados automaticamente pelo pacote Flatpak em hardware ASUS:
+- `asusctl` + `asusd` (pacman; perfis, `armoury`, `fan-curve` para o Modo manual);
+- Easy Effects (`com.github.wwmm.easyeffects` via Flathub) + presets/IRS/autoload.
+
+Continuam dependências do host:
 - `asus-tuf-control` (driver de MUX; pacote separado / submódulo `driver/`);
-- `asusctl` + `asusd` (perfis, `armoury`, `fan-curve` para o Modo manual);
 - `cardwire`, `power-profiles-daemon`;
-- Easy Effects (Flatpak ou pacote) para a aba Áudio;
 - `kscreen` (`kscreen-doctor`, para 60 Hz no Eco), `qt6-tools` (`qdbus6`,
   para touchpad via KWin), `python` (scripts), `polkit` (`pkexec`);
 - `nvidia-smi` (processos da GPU) e `asusctl`/sysfs de RGB para a Iluminação;
@@ -104,8 +127,8 @@ Build validado em 30/12/2026 com `flatpak-builder` 1.4.12 e
 não traz o symlink `qmake6`). O pacote leva:
 `ui/`, `gamevisual/`, `bin/`, `tools/`, `docs/`, `driver/`, `packaging/`,
 `systemd/`, `README.md`, `LICENSE`, `build/{asustuf-control,drm-lut,mk-icc}`
-e `daemon/target/release/{asustufd,asustuf-helper}`; `ui/qml/icons-original/`
-e `docs/img-original-preview/` continuam fora. O bundle pronto é publicado
+e `daemon/target/release/{asustufd,asustuf-helper}`, além de `audio/easyeffects/`;
+`ui/qml/icons-original/` e `docs/img-original-preview/` continuam fora. O bundle pronto é publicado
 como ativo `io.github.Turie_hermano.TufControl.flatpak` nas releases do
 GitHub (`v0.2` em diante; a v0.3 inclui o backend no pacote).
 
@@ -161,5 +184,14 @@ automaticamente.
   (`QT_QPA_PLATFORM=offscreen --screenshot ...`), com D-Bus funcionando contra
   o `asustufd` do host e os 7 jogos reais listados com ícones (via `icon` em
   `data:` URI retornado pelo daemon);
+- instalação do Easy Effects do zero validada: app desinstalado e dados de
+  presets removidos → `flatpak run io.github.Turie_hermano.TufControl
+  --install-audio` reinstalou `com.github.wwmm.easyeffects` pelo Flathub, copiou
+  os 12 arquivos de `audio/easyeffects/` (saída, microfone, `.irs` e autoload),
+  iniciou o serviço `easyeffects --service-mode` e o backup de preset alterado
+  foi criado em `~/.config/asustuf/backups/`;
+- `asusctl` já estava instalado nesta máquina (o instalador validou o ramo
+  “já instalado” e mantém `asusd` ativo); em hardware não-ASUS o instalador não
+  instala `asusctl` e avisa que o suporte é apenas ASUS;
 - ainda vale validar em sessão gráfica real: todas as abas do Notebook em uso
   interativo, abertura de logs e ações que alteram hardware/MUX pela UI.

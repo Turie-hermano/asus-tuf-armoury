@@ -16,6 +16,7 @@ public:
     bool iconsOriginalAvailable() const;
     bool isFlatpak() const;
     Q_INVOKABLE QString installHostBackend();
+    Q_INVOKABLE QString installAudioEffects();
 
     Q_INVOKABLE QString status();
     Q_INVOKABLE QString monitoring();

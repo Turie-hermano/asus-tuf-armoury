@@ -22,6 +22,15 @@
   <url type="homepage">https://github.com/Turie-hermano/asus-tuf-armoury</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.0" date="2026-12-30">
+      <description>
+        <ul>
+          <li>Instalador de dependências do Flatpak: instala asusctl/asusd via pacman em hardware ASUS, instala Easy Effects pelo Flathub e copia os presets/IRS/autoload do TUF Control (com backup dos existentes)</li>
+          <li>Botão “Instalar Easy Effects e efeitos” na aba Áudio e CLI `--install-host`; script `asustuf-install-audio` inicia o serviço do Easy Effects se estiver parado</li>
+          <li>Instalador não instala asusctl automaticamente em hardware não-ASUS; suporte a Acer Nitro V15 e outros fabricantes documentado como pendência (substituto do asusctl planejado; por enquanto apenas ASUS)</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-30">
       <description>
         <ul>

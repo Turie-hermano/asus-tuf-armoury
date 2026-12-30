@@ -28,7 +28,7 @@ modules:
       - cp -a gamevisual /app/share/asustuf-armoury/gamevisual
       - cp -a bin /app/share/asustuf-armoury/bin
       - rm -rf /app/share/asustuf-armoury/bin/__pycache__
-      - cp -a tools docs driver packaging systemd /app/share/asustuf-armoury/
+      - cp -a tools docs driver packaging systemd audio /app/share/asustuf-armoury/
       - rm -rf /app/share/asustuf-armoury/driver/.git /app/share/asustuf-armoury/docs/img-original-preview /app/share/asustuf-armoury/tools/__pycache__
       - cp README.md LICENSE /app/share/asustuf-armoury/
       - install -Dm755 build/asustuf-control /app/share/asustuf-armoury/build/asustuf-control
@@ -37,7 +37,7 @@ modules:
       - install -Dm755 _asustufd /app/share/asustuf-armoury/daemon/target/release/asustufd
       - install -Dm755 _asustuf-helper /app/share/asustuf-armoury/daemon/target/release/asustuf-helper
       - rm -f _drm-lut _mk-icc _asustufd _asustuf-helper
-      - chmod 755 /app/share/asustuf-armoury/bin/asustuf-install-host
+      - chmod 755 /app/share/asustuf-armoury/bin/asustuf-install-host /app/share/asustuf-armoury/bin/asustuf-install-audio
       - install -Dm644 flatpak/io.github.Turie_hermano.TufControl.desktop /app/share/applications/io.github.Turie_hermano.TufControl.desktop
       - install -Dm644 flatpak/io.github.Turie_hermano.TufControl.metainfo.xml /app/share/metainfo/io.github.Turie_hermano.TufControl.metainfo.xml
       - install -Dm644 flatpak/icon.svg /app/share/icons/hicolor/scalable/apps/io.github.Turie_hermano.TufControl.svg
