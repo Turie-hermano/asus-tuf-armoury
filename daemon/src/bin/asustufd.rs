@@ -115,6 +115,26 @@ impl Control {
     fn set_touchpad(&self, enabled: bool) -> String {
         touchpad_set(enabled).to_string()
     }
+
+    #[zbus(name = "GetInstalledGames")]
+    fn get_installed_games(&self) -> String {
+        installed_games_list(&self.root).to_string()
+    }
+
+    #[zbus(name = "GetAddedGames")]
+    fn get_added_games(&self) -> String {
+        added_games_read().to_string()
+    }
+
+    #[zbus(name = "SaveAddedGames")]
+    fn save_added_games(&self, payload: String) -> String {
+        added_games_save(&payload).to_string()
+    }
+
+    #[zbus(name = "DetectAddedGames")]
+    fn detect_added_games(&self) -> String {
+        added_games_running(&self.root).to_string()
+    }
 }
 
 #[tokio::main]

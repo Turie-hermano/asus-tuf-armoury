@@ -2556,15 +2556,20 @@ fn gpu_mode_auto_mux(root: &Path, target: &str) -> Value {
             if !ac_online() {
                 return json!({"ok": false, "error": "auto-mux dgpu só é permitido na tomada"});
             }
+            let mut steps: Vec<Value> = Vec::new();
             let cw = cardwire_mode_lower();
             if cw != "hybrid" {
-                return json!({"ok": false, "error": format!("cardwire precisa estar em Hybrid (atual: {cw})"), "cardwire_mode": cw});
+                let r = cardwire_set("hybrid");
+                if r["ok"].as_bool() != Some(true) {
+                    return json!({"ok": false, "stage": "cardwire_hybrid", "cardwire_mode": cw, "result": r});
+                }
+                step_record(&mut steps, "cardwire_hybrid", r);
             }
             if panel_mux_state() == "dgpu" {
-                return json!({"ok": true, "changed": false, "target": "dgpu", "panel_mux": "dgpu"});
+                return json!({"ok": true, "changed": false, "target": "dgpu", "panel_mux": "dgpu", "steps": steps});
             }
             let sw = mux_switch(root, "dgpu");
-            json!({"ok": sw["ok"] == true, "changed": true, "target": "dgpu", "panel_mux": panel_mux_state(), "mux": sw})
+            json!({"ok": sw["ok"] == true, "changed": true, "target": "dgpu", "panel_mux": panel_mux_state(), "mux": sw, "steps": steps})
         }
         "igpu" => {
             if panel_mux_state() == "igpu" {

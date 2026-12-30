@@ -33,6 +33,10 @@ public:
     Q_INVOKABLE QString gpuProcesses();
     Q_INVOKABLE QString releaseProcesses(const QString &pidsCsv);
     Q_INVOKABLE QString setTouchpad(bool enabled);
+    Q_INVOKABLE QString installedGames();
+    Q_INVOKABLE QString addedGames();
+    Q_INVOKABLE QString saveAddedGames(const QString &json);
+    Q_INVOKABLE QString detectAddedGames();
 
 private:
     QString callDaemon(const QString &method, const QVariantList &args, int timeoutMs = 30000);

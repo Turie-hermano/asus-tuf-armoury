@@ -65,6 +65,13 @@ Kirigami.ApplicationWindow {
     property int manualBoost: 25
     property int manualTemp: 80
     property int manualTab: 0
+    property var addedGames: []
+    property var installedGames: []
+    property var runningAddedGames: []
+    property bool installedLoading: false
+    property bool gamesScannedOnce: false
+    property bool gamesWatchBusy: false
+    property int gameMissingTicks: 0
 
     readonly property var gpu: status.gpu || ({})
     readonly property var mon: status.monitoring || ({})
@@ -120,7 +127,8 @@ Kirigami.ApplicationWindow {
         { title: "Bateria", sub: "Energia, política de bateria e economia da RTX", eyebrow: "ENERGIA  /  BATERIA" },
         { title: "Aparência", sub: "Cores do aplicativo: fundo, texto e detalhes", eyebrow: "UTILIDADES  /  APARÊNCIA" },
         { title: "Sistema", sub: "Informações do notebook e manutenção", eyebrow: "UTILIDADES  /  SISTEMA" },
-        { title: "Atualizações", sub: "Pacotes do sistema e aplicativos", eyebrow: "UTILIDADES  /  ATUALIZAÇÕES" }
+        { title: "Atualizações", sub: "Pacotes do sistema e aplicativos", eyebrow: "UTILIDADES  /  ATUALIZAÇÕES" },
+        { title: "Jogos", sub: "Jogos adicionados para o modo Otimizado", eyebrow: "JOGOS" }
     ]
 
     // Navegação agrupada no espírito da sidebar original (Início, Dispositivos,
@@ -138,6 +146,9 @@ Kirigami.ApplicationWindow {
         ] },
         { label: "ENERGIA", items: [
             { page: 4, title: "Bateria", iconName: "battery", iconOn: "battery_on", fallback: "battery-good" }
+        ] },
+        { label: "JOGOS", items: [
+            { page: 8, title: "Jogos", iconName: "", iconOn: "", fallback: "applications-games" }
         ] },
         { label: "UTILIDADES", items: [
             { page: 5, title: "Aparência", iconName: "", iconOn: "", fallback: "preferences-desktop-theme" },
@@ -286,11 +297,32 @@ Kirigami.ApplicationWindow {
         if (root.ecoActive) return "Eco";
         return "Standard";
     }
+    function gameNameRunning() {
+        return root.runningAddedGames && root.runningAddedGames.length > 0
+            ? String(root.runningAddedGames[0].name || "Jogo") : "";
+    }
+    function optimizedTileExplanation() {
+        if (!root.optimizedActive)
+            return "Na tomada, a RTX 4060 assume a tela quando um jogo adicionado na aba Jogos roda. Na bateria, funciona como o modo Eco.";
+        if (root.power.on_ac !== true)
+            return "Em uso na bateria: modo Eco (RTX 4060 bloqueada para economizar).";
+        if (root.muxState === "dgpu") {
+            var n = root.gameNameRunning();
+            return n.length > 0
+                ? ("Em uso: " + n + " em execução — a RTX 4060 está conduzindo a tela.")
+                : "Em uso na tomada: a RTX 4060 está conduzindo a tela interna.";
+        }
+        return "Em uso na tomada: aguardando um jogo adicionado na aba Jogos (verificação com o TUF Control aberto).";
+    }
     function modeSummary() {
         if (root.optimizedActive) {
             if (root.power.on_ac !== true) return "Na bateria • economia como Eco (RTX 4060 bloqueada)";
-            if (root.muxState === "dgpu") return "Na tomada • RTX 4060 controlando a tela interna";
-            return "Na tomada • RTX 4060 assume a tela interna quando um jogo roda";
+            if (root.muxState === "dgpu") {
+                var gn = root.gameNameRunning();
+                return gn.length > 0 ? ("Na tomada • RTX 4060 na tela (" + gn + ")")
+                                     : "Na tomada • RTX 4060 controlando a tela interna";
+            }
+            return "Na tomada • RTX 4060 assume a tela quando um jogo adicionado roda (aba Jogos)";
         }
         if (root.ultimateActive) return "Painel conectado à RTX 4060";
         if (root.ecoActive) return "Painel conectado à Intel • RTX 4060 bloqueada";
@@ -491,6 +523,123 @@ Kirigami.ApplicationWindow {
         }
         runHelper("Ativar Otimizado", ["gpu-mode", "set", "optimized"]);
     }
+    function loadAddedGames() {
+        var r = parse(backend.addedGames());
+        if (r && r.ok === true) root.addedGames = r.games || [];
+        return root.addedGames;
+    }
+    function saveAddedGamesList(list) {
+        var r = parse(backend.saveAddedGames(JSON.stringify({ games: list })));
+        if (r && r.ok === true) {
+            root.addedGames = r.games || [];
+            showToast("Jogos", true, root.addedGames.length === 0 ? "Nenhum jogo adicionado." : "Lista de jogos salva.");
+            root.checkAddedRunning(true);
+        } else {
+            showToast("Jogos", false, friendlyError(r));
+        }
+    }
+    function isGameAdded(id) {
+        for (var i = 0; i < root.addedGames.length; i++) {
+            if (root.addedGames[i].id === id) return true;
+        }
+        return false;
+    }
+    function addGame(g) {
+        if (!g || !g.id) return;
+        if (root.isGameAdded(g.id)) return;
+        var arr = root.addedGames.slice();
+        arr.push({
+            id: String(g.id), name: String(g.name || g.id),
+            source: String(g.source || ""), kind: String(g.kind || ""),
+            exe: String(g.exe || ""), detail: String(g.detail || "")
+        });
+        root.saveAddedGamesList(arr);
+    }
+    function removeGame(id) {
+        var arr = [];
+        for (var i = 0; i < root.addedGames.length; i++) {
+            if (root.addedGames[i].id !== id) arr.push(root.addedGames[i]);
+        }
+        root.saveAddedGamesList(arr);
+        var run = [];
+        for (var j = 0; j < root.runningAddedGames.length; j++) {
+            if (root.runningAddedGames[j].id !== id) run.push(root.runningAddedGames[j]);
+        }
+        root.runningAddedGames = run;
+    }
+    function addCustomGame(path) {
+        var p = String(path || "").trim();
+        if (p.indexOf("file://") === 0) p = decodeURIComponent(p.slice(7));
+        if (p.length === 0) return false;
+        var parts = p.replace(/\\/g, "/").split("/");
+        var base = parts[parts.length - 1] || p;
+        var name = base.replace(/\.(exe|appimage|sh|bin)$/i, "").replace(/[_-]+/g, " ").trim();
+        if (name.length === 0) name = base;
+        name = name.charAt(0).toUpperCase() + name.slice(1);
+        var slug = base.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+        var id = "custom:" + slug + "-" + Date.now().toString(36);
+        root.addGame({ id: id, name: name, source: "custom", kind: "custom", exe: p, detail: p });
+        return true;
+    }
+    function scanInstalledGames() {
+        if (root.installedLoading) return;
+        root.installedLoading = true;
+        var r = parse(backend.installedGames());
+        root.installedLoading = false;
+        root.gamesScannedOnce = true;
+        if (r && r.ok === true) root.installedGames = r.games || [];
+        else {
+            root.installedGames = [];
+            showToast("Jogos", false, friendlyError(r));
+        }
+    }
+    // Detecta somente os jogos adicionados (não varre a lista de instalados).
+    // applyMux=true aplica a troca do MUX quando o modo Otimizado está ativo.
+    function checkAddedRunning(applyMux) {
+        if (root.gamesWatchBusy || root.busy) return;
+        if (root.addedGames.length === 0) {
+            root.runningAddedGames = [];
+            root.gameMissingTicks = 0;
+            if (applyMux === true && root.optimizedActive && root.power.on_ac === true
+                    && root.muxState === "dgpu" && !root.busy) {
+                root.autoMuxForGame(false);
+            }
+            return;
+        }
+        root.gamesWatchBusy = true;
+        var r = parse(backend.detectAddedGames());
+        root.gamesWatchBusy = false;
+        if (!(r && r.ok === true)) return;
+        var running = r.games || [];
+        root.runningAddedGames = running;
+        if (applyMux !== true || !root.optimizedActive) { root.gameMissingTicks = 0; return; }
+        if (root.power.on_ac !== true) { root.gameMissingTicks = 0; return; }
+        if (running.length > 0) {
+            root.gameMissingTicks = 0;
+            if (root.muxState !== "dgpu") root.autoMuxForGame(true);
+        } else if (root.muxState === "dgpu") {
+            root.gameMissingTicks += 1;
+            if (root.gameMissingTicks >= 2) root.autoMuxForGame(false);
+        } else {
+            root.gameMissingTicks = 0;
+        }
+    }
+    function autoMuxForGame(wantDgpu) {
+        if (root.busy) return;
+        root.busy = true;
+        root.busyText = wantDgpu ? "Ativando a RTX 4060 para o jogo…" : "Voltando a tela para a Intel…";
+        var r = parse(backend.runHelper(["gpu-mode", "auto-mux", wantDgpu ? "dgpu" : "igpu"]));
+        root.gameMissingTicks = 0;
+        if (r && r.ok === true) {
+            showToast("Modo Otimizado", true, wantDgpu
+                ? (root.gameNameRunning().length > 0 ? root.gameNameRunning() + " em execução: RTX 4060 conduzindo a tela." : "Jogo adicionado em execução: RTX 4060 conduzindo a tela.")
+                : "Jogo encerrado: tela de volta para a Intel.");
+        } else {
+            showToast("Modo Otimizado", false, friendlyError(r));
+        }
+        root.busy = false;
+        root.refresh();
+    }
     function openNotebook(tab) {
         root.notebookTab = tab;
         root.currentPage = 1;
@@ -666,10 +815,23 @@ Kirigami.ApplicationWindow {
         showToast("Informações do notebook", true, txt);
     }
 
-    Component.onCompleted: { loadModes(); refresh(); applyEcoRefreshAfterChange(); }
+    Component.onCompleted: { loadModes(); loadAddedGames(); refresh(); applyEcoRefreshAfterChange(); if (root.currentPage === 8) scanInstalledGames(); }
     onCurrentPageChanged: { if (root.bCurrent() !== null) brightnessDraft = root.bCurrent(); }
+    onOptimizedActiveChanged: {
+        if (root.optimizedActive) {
+            gameStartTimer.restart();
+        } else {
+            root.runningAddedGames = [];
+            root.gameMissingTicks = 0;
+        }
+    }
 
     Timer { id: refreshTimer; interval: 12000; running: true; repeat: true; onTriggered: if (!root.busy) root.refresh() }
+    Timer { id: gameStartTimer; interval: 500; running: false; repeat: false; onTriggered: { root.loadAddedGames(); root.checkAddedRunning(true); } }
+    // Só verifica os jogos adicionados enquanto o modo Otimizado estiver ativo,
+    // houver jogos adicionados, estiver na tomada e o TUF Control estiver aberto.
+    // Sem jogos adicionados não há nenhuma chamada ao detector.
+    Timer { id: gameWatchTimer; interval: 5000; running: root.optimizedActive && root.addedGames.length > 0 && root.power.on_ac === true; repeat: true; onTriggered: root.checkAddedRunning(true) }
     Timer { interval: 900; running: true; repeat: false; onTriggered: if (!root.busy) root.refresh() }
     Timer { id: toastTimer; interval: 6500; running: false; repeat: false; onTriggered: root.toastVisible = false }
 
@@ -1607,6 +1769,11 @@ Kirigami.ApplicationWindow {
                             }
                         }
                     }
+                }
+
+                // ================= 8: JOGOS =================
+                GamesPage {
+                    app: root
                 }
 
             }

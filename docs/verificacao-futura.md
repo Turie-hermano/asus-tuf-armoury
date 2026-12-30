@@ -292,3 +292,30 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
   `asustuf-policy.service` (`jogo detectado [...]`) a troca e o retorno do MUX;
   afinar limiares de fallback se necessário; recompilados sem `.desktop` fora
   das assinaturas conhecidas ainda dependem do fallback de GPU.
+
+
+## Rodada 8 (2026-12-30): detector movido para a aba Jogos (sem serviço em segundo plano)
+
+- **Arquitetura:** `asustuf-policy-daemon` voltou a fazer apenas a política
+  AC↔bateria (sem leitura de `/proc`, `nvidia-smi` ou auto-MUX). O detector
+  `asustuf-game-detect` roda sob demanda na nova página **JOGOS → Jogos** da
+  barra lateral: lista jogos instalados, o usuário adiciona/remove (ou adiciona
+  um executável manualmente) e a lista persiste em
+  `~/.config/asustuf/armoury/games.json` via `asustufd`
+  (`GetInstalledGames`/`GetAddedGames`/`SaveAddedGames`/`DetectAddedGames`).
+- **Automação:** com modo Otimizado ativo, TUF Control aberto e na tomada, a UI
+  consulta a cada 5 s apenas os jogos adicionados e chama `gpu-mode auto-mux
+  dgpu/igpu`; sem jogos adicionados ou na bateria o timer não chama o detector.
+  A volta para iGPU espera 2 verificações sem jogo.
+- **Detector:** novos modos `--installed` e `--added --config`; lista real
+  encontrou 5 jogos instalados (DMC5/Steam Proton, Hytale, NFS Carbon, Most
+  Wanted e Underground 2/Lutris); confirmação de Hytale/cliente vs launcher,
+  Proton via reaper/SteamAppId/compatdata, Lutris, desktop, recompilados,
+  RecompLauncher e exclusão de emuladores/launchers.
+- **Testes:** `game-detect --self-test` 16 PASS; `policy-daemon --self-test`
+  22 PASS; `final-test --static` 22 PASS; `cargo test` 17/17; D-Bus de jogos
+  testado (salvar 2, detectar 0, limpar); página Jogos capturada sem avisos QML.
+- **Trade-off documentado:** a troca automática pelos jogos adicionados só
+  ocorre com o TUF Control aberto (não há serviço de detecção em segundo
+  plano); na bateria o Otimizado segue como Eco. Validar em jogo real (Hytale e
+  DMC5) a troca/retorno do MUX pela UI.

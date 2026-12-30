@@ -181,6 +181,26 @@ QString Backend::setTouchpad(bool enabled)
     return callDaemon(QStringLiteral("SetTouchpad"), {enabled});
 }
 
+QString Backend::installedGames()
+{
+    return callDaemon(QStringLiteral("GetInstalledGames"), {}, 60000);
+}
+
+QString Backend::addedGames()
+{
+    return callDaemon(QStringLiteral("GetAddedGames"), {});
+}
+
+QString Backend::saveAddedGames(const QString &json)
+{
+    return callDaemon(QStringLiteral("SaveAddedGames"), {json});
+}
+
+QString Backend::detectAddedGames()
+{
+    return callDaemon(QStringLiteral("DetectAddedGames"), {}, 30000);
+}
+
 QString Backend::monitoring()
 {
     return callDaemon(QStringLiteral("GetMonitoring"), {});

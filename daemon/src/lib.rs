@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::env;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -1450,6 +1451,153 @@ pub fn read_control_settings() -> Value {
         .ok()
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
         .unwrap_or_else(|| json!({}))
+}
+
+/// Caminho do config de jogos adicionados pelo usuário na aba Jogos.
+pub fn games_config_path() -> PathBuf {
+    if let Ok(p) = env::var("ASUSTUF_GAMES_CONFIG") {
+        if !p.trim().is_empty() {
+            return PathBuf::from(p.trim());
+        }
+    }
+    desktop_home().join(".config/asustuf/armoury/games.json")
+}
+
+/// Lista os jogos adicionados pelo usuário (sem rodar detecção).
+pub fn added_games_read() -> Value {
+    let path = games_config_path();
+    let mut games: Vec<Value> = Vec::new();
+    if let Ok(text) = fs::read_to_string(&path) {
+        if let Ok(doc) = serde_json::from_str::<Value>(&text) {
+            if let Some(arr) = doc.get("games").and_then(|v| v.as_array()) {
+                for item in arr {
+                    if let Some(obj) = item.as_object() {
+                        let id = obj.get("id").and_then(|v| v.as_str()).unwrap_or("").trim();
+                        let name = obj.get("name").and_then(|v| v.as_str()).unwrap_or("").trim();
+                        if id.is_empty() || name.is_empty() {
+                            continue;
+                        }
+                        games.push(json!({
+                            "id": id,
+                            "name": name,
+                            "source": obj.get("source").and_then(|v| v.as_str()).unwrap_or(""),
+                            "kind": obj.get("kind").and_then(|v| v.as_str()).unwrap_or(""),
+                            "exe": obj.get("exe").and_then(|v| v.as_str()).unwrap_or(""),
+                            "detail": obj.get("detail").and_then(|v| v.as_str()).unwrap_or(""),
+                        }));
+                    }
+                }
+            }
+        }
+    }
+    json!({
+        "ok": true,
+        "path": path.to_string_lossy(),
+        "count": games.len(),
+        "games": games,
+    })
+}
+
+/// Salva a lista de jogos adicionados (JSON `{games:[...]}` ou array direto).
+pub fn added_games_save(raw: &str) -> Value {
+    let parsed: Value = match serde_json::from_str(raw) {
+        Ok(v) => v,
+        Err(e) => return json!({"ok": false, "error": format!("JSON inválido: {e}")}),
+    };
+    let arr = parsed
+        .get("games")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .or_else(|| parsed.as_array().cloned())
+        .unwrap_or_default();
+    let mut clean: Vec<Value> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for item in arr {
+        let Some(obj) = item.as_object() else { continue };
+        let id = obj.get("id").and_then(|v| v.as_str()).unwrap_or("").trim();
+        let name = obj.get("name").and_then(|v| v.as_str()).unwrap_or("").trim();
+        if id.is_empty() || name.is_empty() || id.len() > 200 || name.len() > 300 {
+            continue;
+        }
+        if !seen.insert(id.to_string()) {
+            continue;
+        }
+        let exe = obj.get("exe").and_then(|v| v.as_str()).unwrap_or("").trim();
+        let detail = obj.get("detail").and_then(|v| v.as_str()).unwrap_or("").trim();
+        clean.push(json!({
+            "id": id,
+            "name": name,
+            "source": obj.get("source").and_then(|v| v.as_str()).unwrap_or(""),
+            "kind": obj.get("kind").and_then(|v| v.as_str()).unwrap_or(""),
+            "exe": exe,
+            "detail": detail,
+        }));
+        if clean.len() >= 200 {
+            break;
+        }
+    }
+    let path = games_config_path();
+    if let Some(dir) = path.parent() {
+        if let Err(e) = fs::create_dir_all(dir) {
+            return json!({"ok": false, "error": format!("falha ao criar {}: {e}", dir.display())});
+        }
+    }
+    let text = serde_json::to_string_pretty(&json!({"version": 1, "games": clean}))
+        .unwrap_or_else(|_| "{\"games\":[]}".to_string())
+        + "\n";
+    let tmp = path.with_file_name(format!("games.json.tmp-{}", std::process::id()));
+    if let Err(e) = fs::write(&tmp, text) {
+        return json!({"ok": false, "error": format!("falha ao gravar {}: {e}", tmp.display())});
+    }
+    let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o644));
+    if let Err(e) = fs::rename(&tmp, &path) {
+        let _ = fs::remove_file(&tmp);
+        return json!({"ok": false, "error": format!("falha ao salvar {}: {e}", path.display())});
+    }
+    json!({
+        "ok": true,
+        "path": path.to_string_lossy(),
+        "count": clean.len(),
+        "games": clean,
+    })
+}
+
+fn run_game_detector(root: &Path, args: &[&str]) -> Value {
+    let script = root.join("bin/asustuf-game-detect");
+    if !script.is_file() {
+        return json!({"ok": false, "error": format!("detector ausente: {}", script.display())});
+    }
+    let script_s = script.to_string_lossy().to_string();
+    let (rc, out, err) = cmd_output(&script_s, args);
+    match serde_json::from_str::<Value>(out.trim()) {
+        Ok(mut v) => {
+            if rc != 0 && v.get("ok").and_then(|x| x.as_bool()) != Some(false) {
+                v["ok"] = Value::Bool(false);
+            }
+            if !err.trim().is_empty() {
+                v["stderr"] = Value::String(err.trim().to_string());
+            }
+            v
+        }
+        Err(e) => json!({
+            "ok": false,
+            "error": format!("detector retornou saída inválida (rc={rc}): {e}"),
+            "stdout": out.chars().rev().take(600).collect::<String>().chars().rev().collect::<String>(),
+            "stderr": err.chars().rev().take(600).collect::<String>().chars().rev().collect::<String>(),
+        }),
+    }
+}
+
+/// Lista jogos instalados (Steam/Proton, Lutris, Hytale, desktop, flatpaks/recompilados).
+pub fn installed_games_list(root: &Path) -> Value {
+    run_game_detector(root, &["--installed"])
+}
+
+/// Detecta somente os jogos que o usuário adicionou na aba Jogos.
+pub fn added_games_running(root: &Path) -> Value {
+    let cfg = games_config_path();
+    let cfg_s = cfg.to_string_lossy().to_string();
+    run_game_detector(root, &["--added", "--config", &cfg_s])
 }
 
 pub fn eco_refresh_state() -> Value {

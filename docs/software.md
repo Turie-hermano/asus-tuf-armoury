@@ -211,40 +211,38 @@ Integrated (Eco); na tomada aplicam painel iGPU + Performance + cardwire Hybrid
 loop; o log fica em `/var/log/asustuf-eco/policy.log` e o estado em
 `/var/lib/asustuf-policy/state.json`.
 
-Na tomada, o vigia de jogos do daemon usa **detecção explícita de processos**
-(`bin/asustuf-game-detect`) com fallback de uso da dGPU. O detector reconhece:
-- **Hytale:** processo `HytaleClient` (Flatpak `com.hypixel.HytaleLauncher`),
-  ignorando o launcher aberto sem jogo;
+O daemon **não detecta jogos**. A detecção roda sob demanda na aba **Jogos**
+do TUF Control, via `asustuf-game-detect` chamado pelos métodos D-Bus
+`GetInstalledGames` / `DetectAddedGames` do `asustufd`:
+- **Hytale:** `HytaleClient` (Flatpak `com.hypixel.HytaleLauncher`), ignorando o launcher;
 - **Steam/Proton:** sessão `reaper SteamLaunch AppId=<id>` válida por
-  `appmanifest`, variáveis `SteamAppId`/`SteamGameId`/`STEAM_COMPAT_DATA_PATH`/
-  `WINEPREFIX` e prefixos `compatdata/<appid>/pfx` (ex.: DMC5 appid 601150),
-  ignorando `steamwebhelper`, `pressure-vessel` e serviços Wine (`services.exe`,
-  `winedevice.exe`, `wineserver`, etc.);
-- **Lutris:** `~/.local/share/lutris/pga.db` + `~/.config/lutris/games/*.yml`
-  (exe/prefixo) e `LUTRIS_GAME_UUID`, casando prefixo Wine/executável do jogo;
-- **nativos/portas:** entradas `.desktop` `Categories=Game` cujo executável
-  casa com o processo (emuladores com `Emulator` são ignorados), AppImage pelo
-  `APPIMAGE` e flatpaks conhecidos;
-- **recompilados:** assinaturas conhecidas (Ship of Harkinian/`soh`/`soh.elf`,
-  2Ship/`2s2h.elf`, Zelda64 Recompiled, SM64, DK64, Star Fox 64, Perfect Dark,
-  re3/reVC/reLCS, OpenGOAL), Flatpaks `com.shipofharkinian.soh`/`.twoship` e
-  qualquer jogo com `RECOMPLAUNCHER`/`RECOMPLAUNCHER_DATA` cujo processo não
-  seja o launcher/helper/crash/updater.
+  `appmanifest`, `SteamAppId`/`SteamGameId`/`STEAM_COMPAT_DATA_PATH`/`WINEPREFIX`
+  e prefixos `compatdata/<appid>/pfx` (DMC5 `601150`), ignorando `steamwebhelper`,
+  `pressure-vessel` e serviços Wine (`services.exe`, `winedevice.exe`, `wineserver`);
+- **Lutris:** `pga.db` + `~/.config/lutris/games/*.yml` (exe/prefixo) e
+  `LUTRIS_GAME_UUID`, casando prefixo Wine/executável do jogo;
+- **nativos/portas:** `.desktop Categories=Game` cujo executável casa com o
+  processo (emuladores com `Emulator` são ignorados), AppImage pelo `APPIMAGE`;
+- **recompilados:** assinaturas conhecidas (SoH/`soh.elf`, 2Ship/`2s2h.elf`,
+  Zelda64 Recompiled, SM64, DK64, Star Fox 64, Perfect Dark, re3/reVC/reLCS,
+  OpenGOAL), Flatpaks `com.shipofharkinian.soh`/`.twoship` e
+  `RECOMPLAUNCHER`/`RECOMPLAUNCHER_DATA`.
 
-Sem jogo reconhecido, o fallback usa uso sustentado da dGPU (padrão ≥ 15 % ou
-memória ≥ 600 MiB com uso ≥ 3 %, `start_samples=2`) para jogos desconhecidos.
-Com jogo detectado, o vigia move o painel na 1ª amostra (`gpu-mode auto-mux
-dgpu`), mantém o painel na RTX enquanto o jogo existir (mesmo ocioso) e volta
-para a iGPU após `stop_samples=4` sem jogo/uso; falhas de MUX entram em cooldown
-de 60 s. O daemon roda como root para ler `/proc/<pid>/environ` de todos os
-usuários; o CLI `asustuf-game-detect --human` mostra os jogos detectados e
-`--self-test` cobre launchers, Proton/DMC5, Lutris, Hytale, desktop e
-recompilados (13 PASS). `gpu-mode status` mostra o modo efetivo; escolher
-Ultimate/Standard/Eco desliga a política (e o daemon) antes de aplicar o modo
-manual. A documentação oficial da ASUS descreve o Otimizado como Eco na bateria
-e Standard na tomada; a troca automática de MUX por jogo é inspirada no
-Advanced Optimus e usa o MUX ao vivo experimental já validado neste FX507VV.
-
+A aba **Jogos** (grupo JOGOS da barra lateral) lista os instalados quando o
+usuário abre a aba ou clica em **Procurar novamente**; o usuário adiciona os
+que quiser (ou escolhe um executável manualmente). A lista fica em
+`~/.config/asustuf/armoury/games.json` (métodos `GetAddedGames`,
+`SaveAddedGames`). Com o **modo Otimizado ativo**, o **TUF Control aberto** e
+na **tomada**, a UI verifica a cada ~5 s **somente** os jogos adicionados
+(`DetectAddedGames`) e chama `gpu-mode auto-mux dgpu` quando um deles está em
+execução, mantendo a RTX 4060 conduzindo o painel enquanto o jogo existir e
+voltando para a iGPU após 2 verificações sem jogo (`auto-mux igpu`). Sem jogos
+adicionados ou na bateria, o timer nem chama o detector. O fallback de uso de
+GPU no daemon foi removido; só entram na automação os jogos adicionados pelo
+usuário. O CLI `asustuf-game-detect --installed --human` lista instalados e
+`--added --human` mostra os adicionados em execução; `--self-test` cobre
+Hytale, Proton/DMC5, Lutris, desktop, recompilados, RecompLauncher e
+launchers/emuladores (16 PASS).
 A unit é instalada pelo `packaging/PKGBUILD` em `/usr/lib/systemd/system/`, mas
 **não é habilitada** (padrão desligado). Controle pelo helper (e pela UI na
 página Bateria):
@@ -363,9 +361,11 @@ barra lateral não exibe mais o indicador "Serviço conectado". A aba Iluminaç�
 via `kbd_rgb_mode`/`kbd_rgb_state` (Estático/Intermitente/Estroboscópio/Ciclo
 de cor, cor no círculo + brilho da cor, tempo e brilho do teclado 0–3 em
 sliders de pontos `StepSlider` com os nomes abaixo). O modo Otimizado usa o
-detector `bin/asustuf-game-detect` (Steam/Proton via reaper/SteamAppId/compatdata,
-Lutris via pga.db/YAML, Hytale via HytaleClient, `.desktop` Game, recompilados e
-RecompLauncher) com fallback de uso de GPU. A aba Áudio integra o Easy Effects e a aba
+detector `bin/asustuf-game-detect` sob demanda na aba **Jogos** (Steam/Proton
+via reaper/SteamAppId/compatdata, Lutris via pga.db/YAML, Hytale via
+HytaleClient, `.desktop` Game, recompilados e RecompLauncher); a UI monitora
+somente os jogos adicionados enquanto o Otimizado está ativo e o TUF Control
+está aberto. A aba Áudio integra o Easy Effects e a aba
 Monitor de recursos mostra histórico local de CPU/RAM, temperaturas,
 ventoinhas, GPU e memória/armazenamento. Página Sistema mantém resumo,
 suspensão/retorno, verificação, logs e seção **Avançado** recolhida; Atualizações

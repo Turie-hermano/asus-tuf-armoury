@@ -388,7 +388,7 @@ Item {
                             ToggleCard {
                                 width: (toggleRow2.width - toggleRow2.spacing) / 2
                                 title: "Sincronização do modo de energia"
-                                description: "Ativa o modo Otimizado: na tomada a RTX assume em jogos; na bateria aplica Silencioso e bloqueia a RTX."
+                                description: "Ativa o modo Otimizado: na tomada a RTX assume a tela nos jogos adicionados; na bateria aplica Silencioso e bloqueia a RTX."
                                 iconName: "power_sync"; iconFallback: "system-run"
                                 checked: app.policyAutoEnabled === true
                                 busy: app.busy
@@ -583,15 +583,9 @@ Item {
                             title: "Otimizado"
                             subtitle: "Automático: RTX em jogos; Eco na bateria"
                             icon: "gpu_auto"; iconOn: "gpu_auto_on"; iconFallback: "emblem-system"
-                            explanation: app.optimizedActive
-                                ? (app.power.on_ac === true
-                                    ? (app.muxState === "dgpu"
-                                        ? "Em uso: a RTX 4060 está controlando a tela interna para o jogo."
-                                        : "Em uso na tomada: a RTX 4060 assume a tela quando um jogo roda.")
-                                    : "Em uso na bateria: modo Eco (RTX 4060 bloqueada para economizar).")
-                                : "Na tomada, a RTX 4060 assume a tela interna quando um jogo roda. Na bateria, funciona como o modo Eco."
+                            explanation: app.optimizedTileExplanation()
                             active: app.optimizedActive
-                            bullets: ["Tomada: RTX assume a tela em jogos", "Bateria: economia como no modo Eco"]
+                            bullets: ["Tomada: RTX assume a tela nos jogos adicionados", "Bateria: economia como no modo Eco"]
                             buttonText: app.optimizedActive ? "Em uso" : "Ativar Otimizado"
                             buttonEnabled: !app.busy && !app.optimizedActive
                             onClicked: app.activateOptimized()
@@ -614,10 +608,12 @@ Item {
                                     Layout.fillWidth: true
                                     text: app.muxState === "dgpu"
                                           ? (app.optimizedActive
-                                              ? "Modo Otimizado: a RTX 4060 assumiu a tela interna para o jogo em execução."
+                                              ? (app.gameNameRunning().length > 0
+                                                  ? "Modo Otimizado: a RTX 4060 assumiu a tela para " + app.gameNameRunning() + "."
+                                                  : "Modo Otimizado: a RTX 4060 está conduzindo a tela interna.")
                                               : "A RTX 4060 controla diretamente a tela interna, com máximo desempenho.")
                                           : (app.optimizedActive
-                                              ? "Modo Otimizado: a tela fica na iGPU e passa para a RTX 4060 quando um jogo roda."
+                                              ? "Modo Otimizado: a tela fica na iGPU e passa para a RTX 4060 quando um jogo adicionado roda."
                                               : (app.cwIntegrated
                                                   ? "A RTX 4060 está bloqueada e a tela interna é controlada pela iGPU."
                                                   : "A tela interna é gerenciada pela iGPU; a RTX 4060 renderiza sob demanda."))

@@ -45,6 +45,10 @@ Capturas com ícones genéricos (sem assets proprietários; a pasta local `ui/qm
 |---|---|
 | ![Aparência — tema padrão](docs/img/tuf-control-aparencia.png) | ![Aparência — tema Meia-noite](docs/img/tuf-control-aparencia-meia-noite.png) |
 
+| Jogos — adicionar jogos ao modo Otimizado |
+|---|
+| ![Jogos](docs/img/tuf-control-jogos.png) |
+
 ## Dependência obrigatória: driver `asus-tuf-control`
 
 - Submódulo git: `driver/` aponta para `asus-tuf-control` (branch
@@ -166,29 +170,27 @@ sudo asustuf-helper gpu-mode set ultimate|standard|eco|optimized
   ~5 s de estabilidade (debounce), registrando em
   `/var/log/asustuf-eco/policy.log`. Na **bateria** o modo vira Eco (painel na
   iGPU, cardwire Integrated e perfil Quiet). Na **tomada** a base é Standard
-  (painel na iGPU, cardwire Hybrid e perfil Performance) e, quando um jogo ou
-  aplicativo exigente usa a dGPU de forma sustentada, o vigia do daemon move o
-  MUX para a RTX 4060 (a dGPU passa a conduzir a tela interna); após
-  ociosidade, o painel volta para a iGPU. O limiar padrão é uso ≥ 15 % ou
-  memória ≥ 600 MiB com uso ≥ 3 %, em amostras consecutivas, com cooldown em
-  caso de falha (`--game-util-pct`/`--game-mem-mb` ou `ASUSTUF_OPT_GPU_*`).
-  Escolher Ultimate/Standard/Eco desativa o modo Otimizado automaticamente.
-  A detecção combina processos de jogo (`bin/asustuf-game-detect`, também
-  instalado como `asustuf-game-detect`) com fallback de uso de GPU: reconhece
-  **Hytale** (`HytaleClient` no Flatpak, sem contar o launcher), **Steam/Proton**
-  (`reaper SteamLaunch AppId=...`, `SteamAppId`/`STEAM_COMPAT_DATA_PATH` e
-  prefixos `compatdata/<appid>/pfx`; ex.: DMC5), **Lutris** (`pga.db` + YAML do
-  jogo + prefixo Wine/executável), jogos nativos com `.desktop`
-  `Categories=Game`, recompilados conhecidos (Ship of Harkinian/2Ship/SM64/DK64/
-  Star Fox/Perfect Dark/re3/reVC/OpenGOAL e Flatpaks `com.shipofharkinian.*`) e
-  jogos do **RecompLauncher** (`RECOMPLAUNCHER`/`RECOMPLAUNCHER_DATA`). Launchers,
-  serviços Wine auxiliares e emuladores são ignorados. Para depurar:
-  `asustuf-game-detect --human` (ou `--self-test`).
+  (painel na iGPU, cardwire Hybrid e perfil Performance). O serviço **não
+  varre processos nem detecta jogos**.
+- **Jogos adicionados (aba Jogos na barra lateral):** o detector
+  `bin/asustuf-game-detect` roda **sob demanda** na aba **Jogos** (botão
+  Procurar jogos instalados), listando Steam/Proton (DMC5), Lutris (NFS),
+  Hytale, atalhos `.desktop` e recompilados conhecidos. O usuário escolhe o que
+  adicionar (também é possível adicionar um executável manualmente); a lista
+  fica em `~/.config/asustuf/armoury/games.json`. Com o modo Otimizado ativo e
+  o **TUF Control aberto** na tomada, a UI verifica somente esses jogos
+  adicionados (sem serviço em segundo plano) e, quando um deles roda, chama
+  `gpu-mode auto-mux dgpu` para a RTX 4060 conduzir a tela interna; ao fechar o
+  jogo, volta para a iGPU. Na bateria o modo age como Eco. O detector também
+  reconhece `reaper SteamLaunch AppId=...`, `SteamAppId`/`STEAM_COMPAT_DATA_PATH`/
+  `compatdata/<appid>/pfx`, Lutris (`pga.db`+YAML+`WINEPREFIX`/`LUTRIS_GAME_UUID`),
+  `HytaleClient`, `.desktop Categories=Game`, `RECOMPLAUNCHER`/`RECOMPLAUNCHER_DATA`
+  e assinaturas de SoH/2Ship/SM64/DK64/Star Fox/Perfect Dark/re3/reVC/OpenGOAL.
+  Depurar: `asustuf-game-detect --installed --human` ou `--added --human`.
   **Risco:** a troca automática do MUX ao vivo é experimental e pode piscar a
   tela ou exigir cuidado com suspensão; desative o modo Otimizado com
   `sudo asustuf-helper policy auto disable` ou escolha Standard/Eco — e antes
   dos testes de eco-boot/bateria/laboratório noturno.
-
 Ambos têm `--dry-run` no `enable`/`disable` para prévia sem root. Detalhes e
 como desfazer estão em [docs/software.md](docs/software.md).
 
@@ -219,7 +221,7 @@ A página **Definições do sistema** (acessível pelo notebook na Visão geral 
 
 - **Configuração do sistema:** núcleos P-Core/E-Core online, touchpad (KWin D-Bus), atalho da Tecla AC (em integração), suspensão assistida opt-in (`suspend-then-hibernate` do systemd), sincronização do modo de energia (política automática AC↔bateria) e 60 Hz somente no modo Eco.
 - **Memória:** processos do usuário que não são do sistema, com seleção e botão **Liberar** (SIGTERM com confirmação e proteção de processos críticos).
-- **Desempenho da GPU:** quatro modos mutuamente exclusivos, cada um com explicação simples em texto: **Ultimate** (dGPU conduz a tela direto), **Standard** (iGPU conduz a tela o tempo todo; dGPU renderiza sob demanda, inclusive em jogos), **Eco** (dGPU bloqueada) e **Otimizado** (na tomada a RTX assume a tela quando um jogo roda; na bateria age como Eco), além dos processos usando a RTX 4060. A pesquisa oficial/foruns indica que o Otimizado do Armoury Crate é Eco na bateria + Standard na tomada e a troca de MUX por jogo é semelhante ao Advanced Optimus; no projeto ela é feita pelo vigia do daemon usando o MUX ao vivo já suportado no FX507VV.
+- **Desempenho da GPU:** quatro modos mutuamente exclusivos, cada um com explicação simples em texto: **Ultimate** (dGPU conduz a tela direto), **Standard** (iGPU conduz a tela o tempo todo; dGPU renderiza sob demanda, inclusive em jogos), **Eco** (dGPU bloqueada) e **Otimizado** (na tomada a RTX assume a tela quando um jogo adicionado na aba Jogos roda; na bateria age como Eco), além dos processos usando a RTX 4060. A pesquisa oficial/foruns indica que o Otimizado do Armoury Crate é Eco na bateria + Standard na tomada e a troca de MUX por jogo é semelhante ao Advanced Optimus; no projeto ela é feita pela UI com o MUX ao vivo já suportado no FX507VV, somente para os jogos adicionados e com o TUF Control aberto.
 - **Iluminação:** efeitos do RGB do teclado (Estático, Intermitente, Estroboscópio e Ciclo de cor), cor escolhida em círculo de cores + brilho da cor; tempo e brilho do teclado 0–3 agora usam sliders de pontos (`StepSlider`) com os nomes abaixo de cada marcação, via interface sysfs do `asus-nb-wmi`; o brilho da tela continua separado em Exibição → Tela e brilho.
 - **Áudio:** Easy Effects (presets de alto-falantes e microfone, bypass) migrado para dentro do notebook.
 - **Monitor de recursos:** histórico local de CPU/RAM, temperaturas, ventoinhas, estado da GPU, memória/armazenamento e atalhos de diagnóstico.

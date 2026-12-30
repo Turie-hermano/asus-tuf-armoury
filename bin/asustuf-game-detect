@@ -992,6 +992,225 @@ def detect_games(proc_root="/proc", homes=None, processes=None, cache_ttl=0.0):
     }
 
 
+def _default_config_path():
+    return os.path.join(os.path.expanduser("~"), ".config/asustuf/armoury/games.json")
+
+
+def _load_added_config(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            doc = json.load(f)
+    except Exception:
+        return []
+    arr = doc.get("games") if isinstance(doc, dict) else doc
+    if not isinstance(arr, list):
+        return []
+    out = []
+    for item in arr:
+        if isinstance(item, dict) and item.get("id") and item.get("name"):
+            out.append(item)
+    return out
+
+
+def list_installed_games(homes=None, cache_ttl=0.0):
+    """Lista jogos instalados/conhecidos para o usuário escolher na aba Jogos."""
+    homes_use = _home_dirs(homes)
+    data = _collect_static(homes_use, cache_ttl=cache_ttl)
+    entries = []
+    seen = set()
+
+    def add(entry):
+        gid = str(entry.get("id") or "")
+        if not gid or gid in seen:
+            return
+        seen.add(gid)
+        entries.append(entry)
+
+    for appid, g in sorted(data["steam"].items(), key=lambda kv: kv[1].get("name", "").lower()):
+        add({
+            "id": f"steam:{appid}",
+            "name": g["name"],
+            "source": "steam",
+            "kind": "steam-proton" if g.get("is_proton") else "steam-native",
+            "exe": "",
+            "detail": g.get("install_path") or g.get("installdir") or "",
+        })
+
+    for g in data["lutris"]:
+        add({
+            "id": g["id"],
+            "name": g["name"],
+            "source": "lutris",
+            "kind": g.get("kind") or "lutris-wine",
+            "exe": g.get("exe") or "",
+            "detail": g.get("exe") or g.get("prefix") or g.get("directory") or "",
+        })
+
+    # Hytale instalado via Flatpak?
+    hytale_installed = False
+    for home in homes_use:
+        for rel in (
+            ".var/app/com.hypixel.HytaleLauncher/data/Hytale",
+            ".local/share/flatpak/app/com.hypixel.HytaleLauncher",
+        ):
+            if os.path.isdir(os.path.join(home, rel)):
+                hytale_installed = True
+    if os.path.isdir("/var/lib/flatpak/app/com.hypixel.HytaleLauncher"):
+        hytale_installed = True
+    if hytale_installed:
+        add({
+            "id": "hytale:client",
+            "name": "Hytale",
+            "source": "hytale",
+            "kind": "native-flatpak",
+            "exe": "",
+            "detail": "Flatpak com.hypixel.HytaleLauncher (cliente HytaleClient)",
+        })
+
+    # Flatpaks de jogos conhecidos (SoH / 2Ship)
+    fp_roots = ["/var/lib/flatpak/app"]
+    for home in homes_use:
+        fp_roots.append(os.path.join(home, ".local/share/flatpak/app"))
+    for fid, (name, kind) in KNOWN_FLATPAK_GAMES.items():
+        if any(os.path.isdir(os.path.join(root, fid)) for root in fp_roots):
+            add({
+                "id": f"flatpak:{fid}",
+                "name": name,
+                "source": "recompiled",
+                "kind": kind,
+                "exe": "",
+                "detail": f"Flatpak {fid}",
+            })
+
+    # Entradas .desktop Categories=Game (nativos/AppImage/recompilados)
+    seen_desktop = set()
+    for ent in data["desktop_by_exec"].values():
+        if ent["file"] in seen_desktop:
+            continue
+        seen_desktop.add(ent["file"])
+        if ent.get("flatpak_id"):
+            fid = ent["flatpak_id"]
+            if fid.lower() == "com.hypixel.hytalelauncher":
+                continue
+            add({
+                "id": f"flatpak:{fid}",
+                "name": ent["name"],
+                "source": "flatpak",
+                "kind": "native-flatpak",
+                "exe": "",
+                "detail": f"Flatpak {fid}",
+            })
+        else:
+            add({
+                "id": f"desktop:{ent['file']}",
+                "name": ent["name"],
+                "source": "desktop",
+                "kind": "native",
+                "exe": ent.get("exe_path") or "",
+                "detail": ent.get("exe_path") or ent.get("exec") or "",
+            })
+
+    entries.sort(key=lambda g: (str(g.get("name", "")).lower(), str(g.get("id", ""))))
+    return {
+        "ok": True,
+        "app": APP_NAME,
+        "checked_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "count": len(entries),
+        "games": entries,
+        "sources": {
+            "steam_games_installed": len(data["steam"]),
+            "lutris_games_installed": len(data["lutris"]),
+            "desktop_game_entries": len(data["desktop_by_exec"]),
+            "flatpak_game_entries": len(data["desktop_by_flatpak"]),
+        },
+    }
+
+
+def detect_added_games(config_path=None, proc_root="/proc", homes=None, cache_ttl=0.0,
+                       processes=None):
+    """Detecta somente jogos que o usuário adicionou em ~/.config/asustuf/armoury/games.json.
+
+    Usa o detector normal para os jogos conhecidos (Steam/Proton, Lutris, Hytale,
+    desktop, flatpaks/recompilados) e casa por executável para entradas
+    personalizadas (ex.: um port/recompilado adicionado manualmente)."""
+    cfg = config_path or _default_config_path()
+    added = _load_added_config(cfg)
+    added_by_id = {str(g.get("id")): g for g in added}
+    out = {
+        "ok": True,
+        "app": APP_NAME,
+        "checked_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "config": os.path.normpath(os.path.abspath(os.path.expanduser(cfg))),
+        "added_count": len(added_by_id),
+        "running": False,
+        "count": 0,
+        "games": [],
+    }
+    if not added_by_id:
+        return out
+    procs = processes if processes is not None else _list_processes(proc_root)
+    normal = detect_games(proc_root=proc_root, homes=homes, processes=procs, cache_ttl=cache_ttl)
+    games = []
+    seen = set()
+    for g in normal.get("games", []):
+        if g.get("id") in added_by_id:
+            entry = dict(g)
+            cfg_name = str(added_by_id[g["id"]].get("name") or "").strip()
+            if cfg_name:
+                entry["name"] = cfg_name
+            entry["added"] = True
+            games.append(entry)
+            seen.add(g["id"])
+
+    # Entradas personalizadas ou cujo id não foi reconhecido pelo detector normal:
+    # casa pelo executável configurado (nome/caminho/AppImage).
+    for gid, entry in added_by_id.items():
+        if gid in seen:
+            continue
+        exe = str(entry.get("exe") or "").strip()
+        if not exe:
+            continue
+        exe_norm = _norm_path(exe)
+        base = _basename_any(exe).lower()
+        stem = _strip_exe_ext(base)
+        if not base:
+            continue
+        pids = []
+        names_found = []
+        for proc in procs:
+            if _is_launcher(proc) or _is_wine_system(proc) or _is_generic_interpreter(proc):
+                continue
+            names = _proc_names(proc)
+            appimg = proc.get("env", {}).get("APPIMAGE", "")
+            pexe = _norm_path(proc.get("exe") or "") if proc.get("exe") else ""
+            if (base in names or (stem and stem in names)
+                    or (appimg and _norm_path(appimg) == exe_norm)
+                    or (pexe and pexe == exe_norm)):
+                pids.append(proc.get("pid"))
+                nm = proc.get("comm") or _basename_any(proc.get("exe") or "")
+                if nm and nm not in names_found:
+                    names_found.append(nm)
+        if pids:
+            nm = str(entry.get("name") or "").strip()
+            if not nm:
+                nm = _strip_exe_ext(_basename_any(exe)).replace("_", " ").replace("-", " ").strip().title() or base
+            games.append({
+                "id": gid,
+                "name": nm,
+                "source": str(entry.get("source") or "custom"),
+                "kind": str(entry.get("kind") or "custom"),
+                "evidence": "executável adicionado",
+                "pids": pids,
+                "processes": names_found[:8],
+                "added": True,
+            })
+    games.sort(key=lambda g: (str(g.get("name", "")).lower(), str(g.get("id", ""))))
+    out["games"] = games
+    out["count"] = len(games)
+    out["running"] = bool(games)
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Self-test
 # ---------------------------------------------------------------------------
@@ -1176,6 +1395,44 @@ def _selftest():
         res = detect_games(proc_root=proc, homes=[home])
         check("Launcher: steamwebhelper não conta", res["running"] is False, str(res))
 
+        # ---- Lista de jogos instalados (para a aba Jogos da UI)
+        os.makedirs(os.path.join(home, ".var/app/com.hypixel.HytaleLauncher/data/Hytale"), exist_ok=True)
+        inst = list_installed_games([home])
+        names = [g["name"] for g in inst["games"]]
+        check("Instalados: lista Steam/DMC5, Lutris, Hytale e desktop sem emulador/launcher",
+              "Devil May Cry 5" in names and "Need for Speed Underground 2" in names
+              and "Hytale" in names and "My Native Adventure" in names
+              and "Some Emulator" not in names and "RecompLauncher" not in names, str(names))
+
+        # ---- Detecta somente jogos adicionados (config JSON) + executável personalizado
+        cfg_dir = os.path.join(td, "cfg")
+        os.makedirs(cfg_dir)
+        cfg_path = os.path.join(cfg_dir, "games.json")
+        with open(cfg_path, "w") as f:
+            json.dump({"games": [
+                {"id": "steam:601150", "name": "Devil May Cry 5", "source": "steam", "kind": "steam-proton", "exe": ""},
+                {"id": "custom:myport", "name": "My Port", "source": "custom", "kind": "custom", "exe": "/opt/ports/myport"},
+            ]}, f)
+        os.remove(os.path.join(proc, "701", "status"))
+        mkproc(proc, 801, "wine64-preloader", "/opt/GE-Proton/files/bin/wine64-preloader",
+               ["C:\\Games\\DevilMayCry5.exe"],
+               {"SteamAppId": "601150", "STEAM_COMPAT_DATA_PATH": os.path.join(sa, "compatdata", "601150")})
+        mkproc(proc, 802, "myport", "/opt/ports/myport", ["/opt/ports/myport"])
+        # Hytale em execução mas NÃO adicionado: não deve aparecer
+        mkproc(proc, 803, "HytaleClient", "/app/bin/HytaleClient", ["HytaleClient"])
+        add_res = detect_added_games(config_path=cfg_path, proc_root=proc, homes=[home])
+        add_names = sorted(g["name"] for g in add_res["games"])
+        check("Adicionados: só DMC5 e My Port (Hytale não adicionado fica de fora)",
+              add_res["running"] and add_names == ["Devil May Cry 5", "My Port"]
+              and add_res["added_count"] == 2, str(add_res))
+        for pid in (801, 802, 803):
+            os.remove(os.path.join(proc, str(pid), "status"))
+        empty_cfg = os.path.join(cfg_dir, "vazio.json")
+        with open(empty_cfg, "w") as f:
+            json.dump({"games": []}, f)
+        add0 = detect_added_games(config_path=empty_cfg, proc_root=proc, homes=[home])
+        check("Adicionados: lista vazia não detecta nada", add0["running"] is False and add0["count"] == 0)
+
     print(f"\nSELF-TEST: {len(passes)} PASS, {len(fails)} FAIL")
     return 0 if not fails else 1
 
@@ -1187,16 +1444,29 @@ def main(argv=None):
     ap.add_argument("--self-test", action="store_true", help="testes internos sem jogos reais")
     ap.add_argument("--proc-root", default="/proc")
     ap.add_argument("--home", action="append", default=None, help="diretório home a considerar")
+    ap.add_argument("--installed", action="store_true", help="lista jogos instalados/conhecidos para adicionar")
+    ap.add_argument("--added", action="store_true", help="detecta somente os jogos adicionados na configuração")
+    ap.add_argument("--config", default=None, help="caminho do JSON de jogos adicionados (padrão ~/.config/asustuf/armoury/games.json)")
     args = ap.parse_args(argv)
     if args.self_test:
         return _selftest()
-    res = detect_games(proc_root=args.proc_root, homes=args.home)
+    if args.installed:
+        res = list_installed_games(homes=args.home)
+    elif args.added:
+        res = detect_added_games(config_path=args.config, proc_root=args.proc_root, homes=args.home)
+    else:
+        res = detect_games(proc_root=args.proc_root, homes=args.home)
     if args.human:
-        if not res["running"]:
+        if args.installed:
+            print(f"{res['count']} jogo(s) instalado(s):")
+            for g in res["games"]:
+                print(f"- {g['name']} [{g['source']}/{g['kind']}] {g.get('detail', '')}")
+            return 0
+        if not res.get("running"):
             print("Nenhum jogo em execução.")
         else:
             for g in res["games"]:
-                print(f"- {g['name']} [{g['source']}/{g['kind']}] pids={g['pids']} ({g['evidence']})")
+                print(f"- {g['name']} [{g['source']}/{g['kind']}] pids={g.get('pids', [])} ({g.get('evidence', '')})")
         return 0
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0
