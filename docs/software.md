@@ -450,52 +450,19 @@ instalado `/usr/local/lib/asustuf-armoury/daemon/target/release/asustuf-helper`.
   daemon/helper/UI funcionando).
 
 
-## Segurança, escopo de hardware e suporte futuro (não-ASUS)
+## Escopo de hardware e suporte futuro (não-ASUS)
 
-O único modelo atualmente validado em hardware é o **ASUS TUF Gaming F15
-FX507VV** (issue #1). O instalador recusa instalar o backend em outros modelos
-(`asustuf-install-host` verifica `/sys/class/dmi/id/product_name`; a variável
-experimental `ASUSTUF_ALLOW_UNSUPPORTED_MODEL=1` só libera a instalação de
-desenvolvimento). O helper bloqueia escritas de hardware fora do FX507VV
-(`model_supported: false`), o daemon bloqueia GameVisual e a UI exibe aviso.
+O suporte atual é **exclusivo para notebooks ASUS** (validado no TUF Gaming F15
+FX507VV) e depende de `asusctl`/`asusd` para perfis de energia, `armoury`
+(limites de CPU/GPU) e curvas de ventoinha. O instalador do Flatpak instala
+`asusctl` via `pacman` somente quando detecta fabricante ASUS
+(`/sys/class/dmi/id/sys_vendor`/`board_vendor`/`product_name`); em hardware de
+outro fabricante ele apenas avisa e não instala o `asusctl`.
 
-A segurança do `pkexec` foi dividida em duas vias, detalhadas em
-[`seguranca-pkexec.md`](seguranca-pkexec.md):
-
-- **`asustuf-helper`** — coberto pela regra polkit sem senha para `wheel`:
-  leitura/status e operações rotineiras/reversíveis; recusa comandos
-  administrativos quando chamado via `pkexec` (`PKEXEC_UID`).
-- **`asustuf-admin`** — binário root-owned fora da regra polkit, exige
-  autenticação no primeiro comando administrativo do login e então mantém um
-  daemon root de sessão isolado (socket `0600` do UID + `SO_PEERCRED`,
-  allowlist estrita de comandos/argumentos, hardening systemd, `BindsTo` no
-  `user@UID.service`, até 8 h/logout) para os comandos da UI funcionarem sem
-  senha no dia a dia. `keyboard-rgb --persist` e comandos fora da allowlist
-  exigem autenticação individual. O `mux_switch` tem defesa em profundidade e
-  só roda com autorização explícita ou modo Otimizado já habilitado.
-- **Fallback de MUX:** depois de qualquer comando que possa trocar o painel
-  (`gpu-mode set`, `gpu-mode auto-mux`, `mux switch`), o backend consulta
-  `kscreen-doctor -o` como usuário; se o KWin ficar sem saída ativa, reverte
-  automaticamente para o MUX anterior (iGPU por padrão) e devolve `ok: false`,
-  `rolled_back: true`, `rollback_target` e `display_recovered`, evitando tela
-  preta. Detalhes e allowlist em [`seguranca-pkexec.md`](seguranca-pkexec.md).
-- O instalador de dependências (`asusctl` via pacman em ASUS FX507VV, Easy
-  Effects + presets via Flathub) só roda após confirmação explícita na UI; o
-  `modern-standby enable` recusa sobrescrever arquivos de terceiros e faz backup
-  dos gerenciados em `/var/lib/asustuf/backups/modern-standby/`.
-
-**Pesquisa multi-modelo concluída:** os dados públicos de TUF (**28 modelos/
-famílias**) e ROG (**45 modelos/famílias**) lançados a partir de 2021, incluindo
-diferenças de MUX/Optimus, perfis de desempenho, atributos `asus-armoury`, fan
-curves, RGB, tela e riscos Linux, estão consolidados em
-[`docs/pesquisa-multimodelo/`](pesquisa-multimodelo/), com o modelo de
-referência FX507VV e os gates de capacidade necessários para evitar chamadas
-incorretas de hardware.
-
-**Planejado (ainda não implementado):** suporte a outros modelos TUF/ROG e ao
-**Acer Nitro V15**/outros fabricantes exigirá perfis de capacidade + um
-substituto/abstração do `asusctl`/`asusd` (perfis de energia, ventoinhas,
-limites de CPU/GPU e RGB por fabricante), além de adaptar driver/MUX e
-detecção de hardware. Até que essa camada exista, o software deve ser tratado
-como **somente FX507VV**. Pendência registrada em
+**Planejado (ainda não implementado):** suporte ao **Acer Nitro V15** e a
+outros fabricantes. Isso exigirá um substituto/abstração do `asusctl` — uma
+camada de controle por fabricante para perfis de energia, curvas de ventoinha,
+limites de CPU/GPU e iluminação, além de adaptar driver/MUX e detecção de
+hardware. Até que essa camada exista, o software deve ser tratado como
+somente-ASUS. Pendência registrada em
 [checklist-implementacao.md](checklist-implementacao.md).

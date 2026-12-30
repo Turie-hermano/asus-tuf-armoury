@@ -1075,19 +1075,3 @@ fabricantes será necessário criar um substituto/abstração do `asusctl`
 adaptar driver/MUX/detecção de hardware; até lá, não prometer suporte
 não-ASUS. Registrado também em `README.md`, `docs/software.md` e
 `docs/checklist-implementacao.md`.
-
----
-
-## Correções de segurança aplicadas (issue #1)
-
-O modelo de privilégios foi endurecido: `asustuf-helper` (seguro, na regra
-polkit) e `asustuf-admin` (fora da regra, exige autenticação para MUX, Eco,
-Modo manual, modern-standby, política automática, power-sync, cardwire e RGB
-persistente); `mux_switch` tem defesa adicional; o instalador/helper/daemon
-bloqueiam modelos diferentes do FX507VV; o instalador de dependências exige
-confirmação explícita; e `modern-standby` recusa sobrescrever configs de
-terceiros, com backup dos arquivos gerenciados. Detalhes em
-`docs/seguranca-pkexec.md`. Ainda pendentes da issue #1: CI (item 3), testes
-de regressão de parsing (item 4), aviso de `preferAccuracy` na UI (item 5) e
-build do Rust dentro do Flatpak (item 9). O mapa de pesquisa TUF/ROG 2021+ está
-em `docs/pesquisa-multimodelo/`.

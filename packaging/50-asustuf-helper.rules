@@ -1,14 +1,7 @@
-/* TUF Control — permite executar apenas o helper de baixo risco instalado
- * (/usr/local/lib/asustuf-armoury/daemon/target/release/asustuf-helper) via
- * pkexec sem pedir senha para usuários locais ativos do grupo wheel.
- *
- * O binário asustuf-admin NÃO é coberto por esta regra: operações destrutivas
- * (mux switch, gpu-mode set, eco enable/disable, manual apply/reset,
- * modern-standby, policy auto, power-sync, cardwire set e keyboard-rgb
- * --persist) exigem autenticação polkit/pkexec. O próprio helper também
- * rejeita esses comandos quando chamado via pkexec (PKEXEC_UID).
- * O caminho é fixo e root-owned; nunca permita caminhos em diretórios
- * graváveis pelo usuário. */
+/* TUF Control — permite executar o helper root instalado via pkexec sem pedir
+ * senha para usuários locais ativos do grupo wheel. O caminho é fixo no helper
+ * instalado em /usr/local/lib/asustuf-armoury (root-owned); nunca permita
+ * caminhos em diretórios graváveis pelo usuário. */
 polkit.addRule(function(action, subject) {
     if (action.id !== "org.freedesktop.policykit.exec") {
         return;

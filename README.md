@@ -74,20 +74,17 @@ Requisitos: CachyOS/Arch com Qt6/QML + Kirigami, Rust/cargo, gcc, libdrm,
 lcms2, `cardwire`, `asusctl`, `kscreen`, `power-profiles-daemon`, `flatpak`.
 O driver precisa estar compilado/instalado para as funções de MUX
 (`driver/` ou `asus-tuf-control`). No Flatpak, o próprio instalador instala
-`asusctl` via `pacman` em hardware ASUS FX507VV e o Easy Effects (Flathub) com os
+`asusctl` via `pacman` em hardware ASUS e o Easy Effects (Flathub) com os
 presets de áudio do projeto; `cardwire`, `kscreen`, `power-profiles-daemon`,
 `qt6-tools`/`python`/`polkit`, `nvidia-smi` e o driver continuam vindo dos
 pacotes do sistema.
 
-> **Escopo atual (somente ASUS TUF FX507VV):** o TUF Control ainda depende de
-> `asusctl`/`asusd` e o único modelo validado em hardware é o **FX507VV**. O
-> instalador recusa outros modelos (issue #1) e o helper bloqueia operações de
-> hardware fora dele para evitar chamadas incorretas (ex.: MUX/tela apagada em
-> A16 FA607NUQ). O suporte futuro a outros TUF/ROG, **Acer Nitro V15** e demais
-> fabricantes exigirá perfis de capacidade + substituto/abstração do `asusctl`
-> (perfis de energia, ventoinhas, limites de CPU/GPU e RGB por fabricante). Ver
-> [docs/seguranca-pkexec.md](docs/seguranca-pkexec.md),
-> [docs/pesquisa-multimodelo/](docs/pesquisa-multimodelo/),
+> **Escopo atual (somente ASUS):** o TUF Control ainda depende de
+> `asusctl`/`asusd` e é suportado apenas em notebooks ASUS. Em hardware não-ASUS
+> o instalador **não** instala `asusctl` automaticamente. O suporte futuro a
+> **Acer Nitro V15** e outros fabricantes exigirá um substituto/abstração do
+> `asusctl` (perfis de energia, curvas de ventoinha, limites de CPU/GPU e RGB
+> por fabricante); a pendência está registrada em
 > [docs/checklist-implementacao.md](docs/checklist-implementacao.md) e
 > [docs/software.md](docs/software.md).
 
@@ -123,30 +120,6 @@ atualizar as cópias instaladas. A regra fica em
 `packaging/PKGBUILD` também a instala. O Flatpak depende desse backend no host
 (veja [flatpak/README.md](flatpak/README.md)).
 
-### Segurança do pkexec e escopo de modelo
-
-- O helper seguro `asustuf-helper` é liberado sem senha apenas para operações
-  de leitura/baixo risco. Operações destrutivas usam `asustuf-admin`, que
-  **não** está na regra polkit: o **primeiro** comando administrativo do login
-  pede senha via `pkexec` e abre uma **sessão root isolada** (socket `0600` do
-  UID, checagem `SO_PEERCRED`, allowlist estrita, hardening systemd, até 8 h ou
-  logout); os comandos seguintes da UI funcionam **sem pedir senha**. Comandos
-  fora da allowlist (ex.: `keyboard-rgb --persist`) continuam exigindo
-  autenticação individual.
-- Após qualquer troca de MUX, o backend verifica se o KWin tem saída ativa via
-  `kscreen-doctor -o`; se a tela ficar sem saída, reverte automaticamente para
-  o MUX anterior (iGPU) e informa o erro, evitando tela preta.
-- O instalador recusa modelos diferentes do FX507VV; o helper bloqueia
-  escritas de hardware fora desse modelo e o daemon bloqueia GameVisual. A UI
-  mostra aviso de modelo não validado.
-- O botão de instalação da UI exibe uma confirmação explícita antes de instalar
-  backend, `asusctl` (somente em ASUS FX507VV via pacman), Easy Effects e os
-  presets/efeitos.
-- `modern-standby enable` recusa sobrescrever arquivos de terceiros e faz backup
-  dos arquivos gerenciados em `/var/lib/asustuf/backups/modern-standby/`.
-- Detalhes, tabela de autenticação e limitações:
-  [docs/seguranca-pkexec.md](docs/seguranca-pkexec.md).
-
 ## Conteúdo
 
 - `ui/`: UI `TUF Control` (Qt6/QML + Kirigami) no estilo Armoury Crate,
@@ -168,8 +141,6 @@ atualizar as cópias instaladas. A regra fica em
   opt-in, instalada mas não habilitada).
 - `tools/`: `mk-icc.c`, `drm-lut.c`, extrator de LUTs.
 - `docs/`: [software.md](docs/software.md),
-  [seguranca-pkexec.md](docs/seguranca-pkexec.md),
-  [pesquisa-multimodelo/](docs/pesquisa-multimodelo/),
   [design-armoury-gpt-6-luna.md](docs/design-armoury-gpt-6-luna.md),
   [checklist-implementacao.md](docs/checklist-implementacao.md),
   [pesquisa-recursos-asus.md](docs/pesquisa-recursos-asus.md),

@@ -22,25 +22,6 @@
   <url type="homepage">https://github.com/Turie-hermano/asus-tuf-armoury</url>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.6.0" date="2026-12-30">
-      <description>
-        <ul>
-          <li>Sessão administrativa isolada: primeiro comando administrativo pede senha via pkexec e abre daemon root transiente com socket 0600/UID, SO_PEERCRED, allowlist estrita e hardening systemd (até 8h/logout); comandos seguintes da UI rodam sem senha</li>
-          <li>Fallback automático de MUX: verifica saída ativa do KWin via kscreen-doctor após a troca e reverte para o MUX anterior se a tela ficar sem saída</li>
-          <li>Validação de allowlist: keyboard-rgb --persist permanece fora da sessão e exige autenticação individual; CLI --run-helper para diagnóstico</li>
-        </ul>
-      </description>
-    </release>
-    <release version="0.5.0" date="2026-12-30">
-      <description>
-        <ul>
-          <li>Segurança (issue #1): separação entre asustuf-helper seguro (regra polkit) e asustuf-admin (exige autenticação para MUX, Eco, Modo manual, modern-standby, política automática, power-sync, cardwire e RGB persistente)</li>
-          <li>Gate de modelo: suporte validado somente no ASUS TUF FX507VV; instalador recusa outros modelos, helper/daemon bloqueiam escrita de hardware e GameVisual fora dele e a UI mostra aviso</li>
-          <li>modern-standby recusa sobrescrever arquivos de terceiros e faz backup dos arquivos gerenciados; confirmação explícita na UI antes de instalar backend, asusctl, Easy Effects e efeitos</li>
-          <li>Documentação de segurança (docs/seguranca-pkexec.md) e pesquisa multi-modelo TUF/ROG 2021+ em docs/pesquisa-multimodelo/</li>
-        </ul>
-      </description>
-    </release>
     <release version="0.4.0" date="2026-12-30">
       <description>
         <ul>

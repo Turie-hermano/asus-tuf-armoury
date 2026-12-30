@@ -1,6 +1,6 @@
 [package]
 name = "asustuf-control"
-version = "0.6.0"
+version = "0.4.0"
 edition = "2021"
 license = "MIT"
 description = "Daemon e helper de controle para ASUS TUF FX507VV no Linux"
@@ -23,7 +23,6 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "tim
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-libc = "0.2"
 
 [profile.release]
 opt-level = 2

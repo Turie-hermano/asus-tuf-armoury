@@ -19,10 +19,6 @@ else
 fi
 test -x daemon/target/release/asustufd
 test -x daemon/target/release/asustuf-helper
-# Cópia administrativa: exige autenticação polkit (não coberta pela regra do helper seguro).
-cp -f daemon/target/release/asustuf-helper daemon/target/release/asustuf-admin
-chmod 755 daemon/target/release/asustuf-admin
-test -x daemon/target/release/asustuf-admin
 
 echo "== UI Qt6/QML + Kirigami =="
 sh bin/asustuf-build-ui

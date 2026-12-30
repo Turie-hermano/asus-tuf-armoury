@@ -439,108 +439,67 @@ QString Backend::setAudioBypass(bool bypass)
     return callDaemon(QStringLiteral("SetAudioBypass"), {bypass}, 60000);
 }
 
-static bool helperNeedsAuth(const QStringList &args)
+QString Backend::runHelper(const QStringList &args)
 {
-    if (args.isEmpty())
-        return false;
-    const QString cmd = args.value(0);
-    const QString sub = args.value(1);
-    const QString sub2 = args.value(2);
-    if (cmd == QStringLiteral("mux"))
-        return sub == QStringLiteral("switch");
-    if (cmd == QStringLiteral("gpu-mode"))
-        return sub == QStringLiteral("set");
-    if (cmd == QStringLiteral("eco"))
-        return sub == QStringLiteral("enable") || sub == QStringLiteral("disable")
-            || sub == QStringLiteral("apply-boot-profile");
-    if (cmd == QStringLiteral("manual"))
-        return sub == QStringLiteral("apply") || sub == QStringLiteral("reset");
-    if (cmd == QStringLiteral("modern-standby"))
-        return sub == QStringLiteral("enable") || sub == QStringLiteral("disable");
-    if (cmd == QStringLiteral("policy")) {
-        if (sub == QStringLiteral("auto"))
-            return sub2 == QStringLiteral("enable") || sub2 == QStringLiteral("disable");
-        return args.contains(QStringLiteral("--execute"));
-    }
-    if (cmd == QStringLiteral("power-sync"))
-        return sub == QStringLiteral("enable") || sub == QStringLiteral("disable");
-    if (cmd == QStringLiteral("cardwire"))
-        return sub == QStringLiteral("start") || sub == QStringLiteral("stop") || sub == QStringLiteral("set");
-    if (cmd == QStringLiteral("keyboard-rgb"))
-        return args.contains(QStringLiteral("--persist"));
-    return false;
-}
+    const bool flatpak = isFlatpak();
+    const QString installedRoot = QStringLiteral("/usr/local/lib/asustuf-armoury");
+    const QString installedHelper = installedRoot + QStringLiteral("/daemon/target/release/asustuf-helper");
+    QString hostRoot;
+    const QString envRoot = qEnvironmentVariable("ASUSTUF_HOST_ROOT");
+    if (!envRoot.isEmpty())
+        hostRoot = envRoot;
+    else if (flatpak)
+        hostRoot = installedRoot;
+    else if (QFileInfo::exists(installedHelper))
+        hostRoot = installedRoot;
+    else
+        hostRoot = m_root;
+    const QString helper = hostRoot + QStringLiteral("/daemon/target/release/asustuf-helper");
+    if (!flatpak && !QFileInfo::exists(helper))
+        return errorJson(QStringLiteral("helper não compilado: %1 (rode bin/asustuf-build-all)").arg(helper));
 
-static bool helperMaySwitchMux(const QStringList &args)
-{
-    const QString cmd = args.value(0);
-    const QString sub = args.value(1);
-    if (cmd == QStringLiteral("mux") && sub == QStringLiteral("switch"))
-        return true;
-    if (cmd == QStringLiteral("gpu-mode")
-        && (sub == QStringLiteral("set") || sub == QStringLiteral("auto-mux")))
-        return true;
-    return false;
-}
-
-static QString runHelperClient(bool flatpak, const QString &spawn, const QString &helper,
-                               const QStringList &args, int timeoutMs, int *rcOut)
-{
-    QStringList fullArgs;
-    QString prog;
-    if (flatpak) {
-        prog = spawn;
-        fullArgs << QStringLiteral("--host") << helper;
-    } else {
-        prog = helper;
-    }
-    fullArgs << args;
-    return runSpawnCapture(prog, fullArgs, timeoutMs, rcOut);
-}
-
-static QString runPkexecHelper(bool flatpak, const QString &spawn, const QString &pkexec,
-                               const QString &helper, const QStringList &args, int timeoutMs, int *rcOut)
-{
+    // Executa o helper diretamente via pkexec (sem /usr/bin/env na frente) para
+    // que a regra polkit reconheça o caminho exato do helper instalado. O helper
+    // descobre a própria raiz root-owned a partir do executável; não aceitamos
+    // --root vindo da UI.
     QStringList prog;
+    QString launcher;
     if (flatpak) {
+        launcher = QStandardPaths::findExecutable(QStringLiteral("flatpak-spawn"));
+        if (launcher.isEmpty())
+            return errorJson(QStringLiteral("flatpak-spawn não encontrado; execute: flatpak run --command=flatpak-spawn ..."));
         prog << QStringLiteral("--host") << QStringLiteral("/usr/bin/pkexec") << helper;
     } else {
+        launcher = QStandardPaths::findExecutable(QStringLiteral("pkexec"));
+        if (launcher.isEmpty())
+            return errorJson(QStringLiteral("pkexec não encontrado"));
         prog << helper;
     }
     prog << args;
+
     QProcess proc;
     proc.setProcessChannelMode(QProcess::SeparateChannels);
-    proc.start(flatpak ? spawn : pkexec, prog);
-    if (!proc.waitForStarted(5000)) {
-        if (rcOut) *rcOut = -1;
-        QJsonObject o;
-        o.insert(QStringLiteral("ok"), false);
-        o.insert(QStringLiteral("error"), QStringLiteral("falha ao iniciar pkexec: %1").arg(proc.errorString()));
-        return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
-    }
-    bool timedOut = false;
-    QEventLoop loop;
-    QTimer timer;
-    timer.setSingleShot(true);
-    timer.setInterval(timeoutMs);
-    QObject::connect(&proc, &QProcess::finished, &loop, &QEventLoop::quit);
-    QObject::connect(&timer, &QTimer::timeout, [&]() {
-        timedOut = true;
+    proc.start(launcher, prog);
+    if (!proc.waitForStarted(5000))
+        return errorJson(QStringLiteral("falha ao iniciar pkexec: %1").arg(proc.errorString()));
+    bool helperTimedOut = false;
+    QEventLoop helperLoop;
+    QTimer helperTimer;
+    helperTimer.setSingleShot(true);
+    helperTimer.setInterval(240000);
+    QObject::connect(&proc, &QProcess::finished, &helperLoop, &QEventLoop::quit);
+    QObject::connect(&helperTimer, &QTimer::timeout, [&]() {
+        helperTimedOut = true;
         proc.kill();
-        loop.quit();
+        helperLoop.quit();
     });
-    timer.start();
+    helperTimer.start();
     if (proc.state() != QProcess::NotRunning)
-        loop.exec();
-    if (timedOut) {
+        helperLoop.exec();
+    if (helperTimedOut) {
         proc.waitForFinished(2000);
-        if (rcOut) *rcOut = -2;
-        QJsonObject o;
-        o.insert(QStringLiteral("ok"), false);
-        o.insert(QStringLiteral("error"), QStringLiteral("tempo esgotado aguardando o helper (autenticação ou operação)"));
-        return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+        return errorJson(QStringLiteral("tempo esgotado aguardando o helper (autenticação ou operação)"));
     }
-    if (rcOut) *rcOut = proc.exitCode();
     const QString out = QString::fromUtf8(proc.readAllStandardOutput()).trimmed();
     const QString err = QString::fromUtf8(proc.readAllStandardError()).trimmed();
     if (out.startsWith('{'))
@@ -554,142 +513,6 @@ static QString runPkexecHelper(bool flatpak, const QString &spawn, const QString
     o.insert(QStringLiteral("stdout"), out);
     o.insert(QStringLiteral("stderr"), err);
     return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
-}
-
-// Retorna true se o KWin ficou sem saída ativa depois da troca de MUX.
-// Em caso de ferramenta indisponível/erro desconhecido retorna false (não
-// arrisca reverter sem diagnóstico confiável).
-static bool displayOutputsMissing(bool flatpak, const QString &spawn, QString *detail)
-{
-    QString last;
-    for (int attempt = 0; attempt < 4; ++attempt) {
-        QThread::msleep(attempt == 0 ? 250 : 450);
-        int rc = 0;
-        QString out;
-        if (flatpak)
-            out = runSpawnCapture(spawn, {QStringLiteral("--host"), QStringLiteral("kscreen-doctor"), QStringLiteral("-o")}, 5000, &rc);
-        else
-            out = runSpawnCapture(QStringLiteral("kscreen-doctor"), {QStringLiteral("-o")}, 5000, &rc);
-        last = out;
-        const bool noOutputs = out.contains(QStringLiteral("There are no outputs"), Qt::CaseInsensitive)
-            || out.contains(QStringLiteral("no outputs"), Qt::CaseInsensitive);
-        const bool hasOutput = out.contains(QStringLiteral("Output:"));
-        if (!noOutputs && rc == 0 && hasOutput) {
-            if (detail) *detail = QStringLiteral("saída ativa presente");
-            return false;
-        }
-        if (!noOutputs && rc != 0) {
-            if (detail) *detail = out.left(200);
-            return false;
-        }
-        if (!noOutputs && rc == 0 && !hasOutput)
-            continue;
-    }
-    if (detail) *detail = last.left(300);
-    return true;
-}
-
-QString Backend::runHelper(const QStringList &args)
-{
-    const bool flatpak = isFlatpak();
-    const bool admin = helperNeedsAuth(args);
-    const QString installedRoot = QStringLiteral("/usr/local/lib/asustuf-armoury");
-    const QString installedHelper = installedRoot + QStringLiteral("/daemon/target/release/asustuf-helper");
-    const QString installedAdmin = installedRoot + QStringLiteral("/daemon/target/release/asustuf-admin");
-    QString hostRoot;
-    const QString envRoot = qEnvironmentVariable("ASUSTUF_HOST_ROOT");
-    if (!envRoot.isEmpty())
-        hostRoot = envRoot;
-    else if (flatpak)
-        hostRoot = installedRoot;
-    else if (QFileInfo::exists(installedAdmin) || QFileInfo::exists(installedHelper))
-        hostRoot = installedRoot;
-    else
-        hostRoot = m_root;
-    const QString safeHelper = hostRoot + QStringLiteral("/daemon/target/release/asustuf-helper");
-    const QString adminHelper = hostRoot + QStringLiteral("/daemon/target/release/asustuf-admin");
-    const QString helper = admin ? adminHelper : safeHelper;
-    if (!flatpak && !QFileInfo::exists(helper))
-        return errorJson(admin
-            ? QStringLiteral("asustuf-admin não encontrado: %1 (rode bin/asustuf-build-all e reinstale o backend)").arg(helper)
-            : QStringLiteral("helper não compilado: %1 (rode bin/asustuf-build-all)").arg(helper));
-
-    QString spawn;
-    QString pkexecPath;
-    if (flatpak) {
-        spawn = QStandardPaths::findExecutable(QStringLiteral("flatpak-spawn"));
-        if (spawn.isEmpty())
-            return errorJson(QStringLiteral("flatpak-spawn não encontrado; execute: flatpak run --command=flatpak-spawn ..."));
-    } else {
-        pkexecPath = QStandardPaths::findExecutable(QStringLiteral("pkexec"));
-        if (pkexecPath.isEmpty())
-            return errorJson(QStringLiteral("pkexec não encontrado"));
-    }
-
-    const bool maySwitch = helperMaySwitchMux(args);
-    QString prevMux;
-    if (maySwitch) {
-        const QString st = callDaemon(QStringLiteral("GetStatus"), {}, 5000);
-        const QJsonDocument d = QJsonDocument::fromJson(st.toUtf8());
-        if (d.isObject())
-            prevMux = d.object().value(QStringLiteral("gpu")).toObject().value(QStringLiteral("panel_mux")).toString();
-    }
-
-    QString result;
-    if (admin) {
-        // Primeiro tenta a sessão administrativa já autenticada (sem senha).
-        int crc = 0;
-        const QString clientOut = runHelperClient(flatpak, spawn, helper, args, 240000, &crc);
-        const QJsonDocument cdoc = QJsonDocument::fromJson(clientOut.toUtf8());
-        if (cdoc.isObject() && !cdoc.object().value(QStringLiteral("session_unavailable")).toBool(false))
-            result = QString::fromUtf8(QJsonDocument(cdoc.object()).toJson(QJsonDocument::Compact));
-    }
-    if (result.isEmpty()) {
-        int prc = 0;
-        result = runPkexecHelper(flatpak, spawn, pkexecPath, helper, args, 240000, &prc);
-    }
-
-    QJsonDocument rdoc = QJsonDocument::fromJson(result.toUtf8());
-    if (maySwitch && rdoc.isObject() && rdoc.object().value(QStringLiteral("ok")).toBool()) {
-        QString detail;
-        if (displayOutputsMissing(flatpak, spawn, &detail)) {
-            const QString prev = (prevMux == QStringLiteral("dgpu") || prevMux == QStringLiteral("igpu"))
-                ? prevMux : QStringLiteral("igpu");
-            QString rollbackOut;
-            if (args.value(0) == QStringLiteral("gpu-mode") && args.value(1) == QStringLiteral("auto-mux")) {
-                int rrc = 0;
-                rollbackOut = runPkexecHelper(flatpak, spawn, pkexecPath, safeHelper,
-                    {QStringLiteral("gpu-mode"), QStringLiteral("auto-mux"), prev}, 240000, &rrc);
-            } else {
-                const QStringList rbArgs = {QStringLiteral("mux"), QStringLiteral("switch"), prev};
-                int crc = 0;
-                const QString clientOut = runHelperClient(flatpak, spawn, adminHelper, rbArgs, 120000, &crc);
-                const QJsonDocument cdoc = QJsonDocument::fromJson(clientOut.toUtf8());
-                if (cdoc.isObject() && !cdoc.object().value(QStringLiteral("session_unavailable")).toBool(false)) {
-                    rollbackOut = QString::fromUtf8(QJsonDocument(cdoc.object()).toJson(QJsonDocument::Compact));
-                } else {
-                    int rrc = 0;
-                    rollbackOut = runPkexecHelper(flatpak, spawn, pkexecPath, adminHelper, rbArgs, 240000, &rrc);
-                }
-            }
-            QString afterDetail;
-            const bool stillMissing = displayOutputsMissing(flatpak, spawn, &afterDetail);
-            QJsonObject obj = rdoc.object();
-            obj.insert(QStringLiteral("ok"), false);
-            obj.insert(QStringLiteral("rolled_back"), true);
-            obj.insert(QStringLiteral("rollback_target"), prev);
-            obj.insert(QStringLiteral("display_recovered"), !stillMissing);
-            obj.insert(QStringLiteral("display_check"), detail.left(200));
-            obj.insert(QStringLiteral("error"), stillMissing
-                ? QStringLiteral("troca de MUX revertida para %1, mas o KWin ainda não tem saída ativa").arg(prev)
-                : QStringLiteral("troca de MUX revertida automaticamente para %1: o KWin ficou sem saída ativa após a troca").arg(prev));
-            const QJsonDocument rbDoc = QJsonDocument::fromJson(rollbackOut.toUtf8());
-            if (rbDoc.isObject())
-                obj.insert(QStringLiteral("rollback"), rbDoc.object());
-            result = QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
-        }
-    }
-    return result;
 }
 
 QString Backend::openLogs()

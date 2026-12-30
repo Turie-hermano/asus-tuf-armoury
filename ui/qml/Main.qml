@@ -86,7 +86,6 @@ Kirigami.ApplicationWindow {
     readonly property var audioState: status.audio || ({})
     readonly property var services: status.services || ({})
     readonly property var systemInfo: status.system || ({})
-    readonly property bool modelSupported: root.systemInfo.model_supported !== false
     readonly property var asusctl: status.asusctl || ({})
     readonly property var keyboardRgb: status.keyboard_rgb || ({})
     readonly property var cpuCores: status.cpu_cores || ({})
@@ -1061,24 +1060,8 @@ Kirigami.ApplicationWindow {
                         variant: "primary"
                         implicitHeight: 30
                         enabled: !root.busy
-                        onClicked: installHostDialog.open()
+                        onClicked: root.installHostBackend()
                     }
-                }
-            }
-
-            // Modelo ainda não validado: bloqueia chamadas incorretas de hardware
-            Rectangle {
-                visible: root.modelSupported === false
-                Layout.fillWidth: true
-                Layout.preferredHeight: visible ? 38 : 0
-                color: theme.accentWashToast
-                border.color: theme.accentBorder
-                border.width: 1
-                Text {
-                    anchors.fill: parent; anchors.leftMargin: 28; anchors.rightMargin: 20
-                    verticalAlignment: Text.AlignVCenter
-                    text: "Modelo não validado (" + root.deviceName() + "). O suporte atual é somente para o ASUS TUF FX507VV; operações de hardware (MUX, GameVisual, brilho por modo, curvas e limites) estão bloqueadas para evitar chamadas incorretas."
-                    color: theme.textStrong; font.pixelSize: 11; elide: Text.ElideRight
                 }
             }
 
@@ -1931,44 +1914,6 @@ Kirigami.ApplicationWindow {
             Item { Layout.fillWidth: true }
             AppButton { text: "Fechar"; variant: "ghost"; onClicked: manualDialog.close() }
             AppButton { text: "Aplicar (" + root.profileLabel(root.profileNow) + ")"; variant: "primary"; enabled: !root.busy; onClicked: { root.manualApplyConfig(); manualDialog.close(); } }
-        }
-        background: Rectangle { color: theme.panel; radius: 2; border.color: theme.accentBorder; border.width: 1 }
-    }
-
-    // Confirmação explícita antes de instalar backend/dependências no sistema
-    C.Dialog {
-        id: installHostDialog
-        title: "Instalar backend e dependências"
-        modal: true
-        anchors.centerIn: parent
-        width: 640
-        contentItem: ColumnLayout {
-            width: 590
-            spacing: 10
-            Text {
-                Layout.fillWidth: true
-                text: "O TUF Control solicitará autorização de administrador (pkexec) e instalará no sistema:"
-                color: theme.text; font.pixelSize: 13; wrapMode: Text.Wrap
-            }
-            Text {
-                Layout.fillWidth: true
-                text: "• Backend em /usr/local/lib/asustuf-armoury (daemon, helper seguro, helper administrativo, scripts, regras polkit e units)\n" +
-                      "• asusctl/asusd via pacman caso faltem, somente em hardware ASUS FX507VV\n" +
-                      "• Easy Effects (com.github.wwmm.easyeffects) pelo Flathub\n" +
-                      "• Presets, IRs e autoload em ~/.var/app/com.github.wwmm.easyeffects/data/easyeffects (arquivos diferentes vão para backup em ~/.config/asustuf/backups)"
-                color: theme.text2; font.pixelSize: 12; wrapMode: Text.Wrap; lineHeight: 1.25
-            }
-            Text {
-                Layout.fillWidth: true
-                text: "Modelo atual: " + root.deviceName() + ". O instalador recusa modelos não validados (suporte atual: FX507VV). Operações destrutivas (MUX, Eco, Modo manual, suspensão assistida, política automática e RGB persistente) pedem autenticação separadamente."
-                color: theme.muted; font.pixelSize: 11; wrapMode: Text.Wrap; lineHeight: 1.2
-            }
-        }
-        footer: RowLayout {
-            spacing: 8
-            Item { Layout.fillWidth: true }
-            AppButton { text: "Cancelar"; variant: "ghost"; onClicked: installHostDialog.close() }
-            AppButton { text: "Instalar e autorizar"; variant: "primary"; enabled: !root.busy; onClicked: { installHostDialog.close(); root.installHostBackend(); } }
         }
         background: Rectangle { color: theme.panel; radius: 2; border.color: theme.accentBorder; border.width: 1 }
     }

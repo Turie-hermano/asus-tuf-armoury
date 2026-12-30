@@ -103,23 +103,6 @@ pub fn read_trim(path: impl AsRef<Path>) -> Option<String> {
     fs::read_to_string(path).ok().map(|s| s.trim().to_string())
 }
 
-/// Único modelo atualmente validado em hardware para operações de baixo nível.
-/// Outros modelos ASUS (TUF/ROG) exigem perfis/capacidades próprios antes de
-/// habilitar MUX, GameVisual, brilho por modo, curvas e limites.
-pub const SUPPORTED_MODEL: &str = "FX507VV";
-
-pub fn current_model_name() -> String {
-    read_trim("/sys/class/dmi/id/product_name").unwrap_or_default()
-}
-
-pub fn model_name_supported(name: &str) -> bool {
-    name.to_ascii_uppercase().contains(SUPPORTED_MODEL)
-}
-
-pub fn model_is_supported() -> bool {
-    model_name_supported(&current_model_name())
-}
-
 pub fn read_first_line(path: impl AsRef<Path>) -> Option<String> {
     read_trim(path)
 }
@@ -2048,13 +2031,6 @@ pub fn gamevisual_status(root: &Path) -> Value {
 }
 
 pub fn gamevisual_apply(root: &Path, mode: &str, tradeoff: &str) -> Value {
-    if !model_is_supported() {
-        return json!({
-            "ok": false,
-            "error": format!("GameVisual bloqueado: modelo {:?} não validado (suporte atual: {SUPPORTED_MODEL})", current_model_name()),
-            "model_supported": false,
-        });
-    }
     let valid_mode = gamevisual_modes(root)
         .get("modes")
         .and_then(|m| m.as_array())
@@ -2078,13 +2054,6 @@ pub fn gamevisual_apply(root: &Path, mode: &str, tradeoff: &str) -> Value {
 }
 
 pub fn gamevisual_revert(root: &Path) -> Value {
-    if !model_is_supported() {
-        return json!({
-            "ok": false,
-            "error": format!("GameVisual bloqueado: modelo {:?} não validado (suporte atual: {SUPPORTED_MODEL})", current_model_name()),
-            "model_supported": false,
-        });
-    }
     let script = root.join("bin/asustuf-gamevisual");
     let (rc, out, err) = cmd_output(script.to_str().unwrap_or(""), &["revert", "--json"]);
     match serde_json::from_str::<Value>(&out) {
@@ -2462,8 +2431,6 @@ pub fn status_snapshot(root: &Path, read_running_dsdt: bool) -> Value {
         "root": root.to_string_lossy(),
         "system": {
             "model": read_trim("/sys/class/dmi/id/product_name"),
-            "model_supported": model_is_supported(),
-            "supported_model": SUPPORTED_MODEL,
             "vendor": read_trim("/sys/class/dmi/id/sys_vendor"),
             "bios": read_trim("/sys/class/dmi/id/bios_version"),
             "kernel": read_trim("/proc/sys/kernel/osrelease"),
@@ -2648,13 +2615,5 @@ mod tests {
         assert_eq!(with["icon"], "data:image/jpeg;base64,ZmFrZS1qcGc=");
         assert_eq!(with["icon_path"], icon.to_string_lossy().as_ref());
         let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn modelo_suportado_apenas_fx507vv() {
-        assert!(model_name_supported("ASUS TUF Gaming F15 FX507VV_FX507VV"));
-        assert!(model_name_supported("FX507VV"));
-        assert!(!model_name_supported("ASUS TUF Gaming A16 FA607NUQ"));
-        assert!(!model_name_supported(""));
     }
 }

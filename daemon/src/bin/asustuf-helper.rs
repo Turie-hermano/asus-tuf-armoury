@@ -28,13 +28,11 @@ use serde_json::{json, Value};
 use std::env;
 use std::fs;
 use std::fs::OpenOptions;
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::io::AsRawFd;
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn is_root() -> bool {
     // geteuid sem libc: /proc/self/status "Uid:"
@@ -58,426 +56,6 @@ fn need_root(cmd: &str) -> Result<(), Value> {
     }
 }
 
-/// O binário `asustuf-admin` é a via autenticada (pkexec pede senha, pois a
-/// regra polkit cobre somente `asustuf-helper`). O helper comum nunca aceita
-/// comandos destrutivos quando chamado por pkexec.
-fn invoked_as_admin() -> bool {
-    env::args_os()
-        .next()
-        .and_then(|a| {
-            Path::new(&a)
-                .file_name()
-                .and_then(|n| n.to_str())
-                .map(|n| n == "asustuf-admin")
-        })
-        .unwrap_or(false)
-}
-
-fn admin_authorized() -> bool {
-    if invoked_as_admin() {
-        return true;
-    }
-    // Serviços systemd/root diretos (sem pkexec) podem usar o helper;
-    // chamadas via pkexec para o helper comum não podem.
-    env::var_os("PKEXEC_UID").is_none()
-}
-
-fn is_admin_command(cmd: &str, rest: &[&str]) -> bool {
-    match cmd {
-        "mux" => rest.first().copied() == Some("switch"),
-        "gpu-mode" => rest.first().copied() == Some("set"),
-        "eco" => matches!(rest.first().copied(), Some("enable") | Some("disable") | Some("apply-boot-profile")),
-        "manual" => matches!(rest.first().copied(), Some("apply") | Some("reset")),
-        "modern-standby" => matches!(rest.first().copied(), Some("enable") | Some("disable")),
-        "policy" => {
-            if rest.first().copied() == Some("auto") {
-                matches!(rest.get(1).copied(), Some("enable") | Some("disable"))
-            } else {
-                rest.iter().any(|a| *a == "--execute")
-            }
-        }
-        "power-sync" => matches!(rest.first().copied(), Some("enable") | Some("disable")),
-        "cardwire" => matches!(rest.first().copied(), Some("start") | Some("stop") | Some("set")),
-        "keyboard-rgb" => rest.iter().any(|a| *a == "--persist"),
-        _ => false,
-    }
-}
-
-fn valid_u64(s: &str, min: u64, max: u64) -> bool {
-    s.parse::<u64>().map(|n| n >= min && n <= max).unwrap_or(false)
-}
-
-fn valid_csv8(s: &str, min: i64, max: i64) -> bool {
-    let parts: Vec<&str> = s.split(',').collect();
-    if parts.len() != 8 {
-        return false;
-    }
-    parts.iter().all(|p| p.trim().parse::<i64>().map(|n| n >= min && n <= max).unwrap_or(false))
-}
-
-fn valid_manual_apply_args(rest: &[&str]) -> bool {
-    // manual apply --pl1 N --pl2 N --boost N --temp N --cpu-temps CSV --cpu-pwm CSV
-    // --cpu-enabled bool --gpu-temps CSV --gpu-pwm CSV --gpu-enabled bool
-    if rest.len() != 21 || rest[0] != "apply" {
-        return false;
-    }
-    let mut seen = std::collections::HashSet::new();
-    let mut i = 1;
-    while i + 1 < rest.len() {
-        let flag = rest[i];
-        let val = rest[i + 1];
-        if !seen.insert(flag) {
-            return false;
-        }
-        let ok = match flag {
-            "--pl1" => valid_u64(val, 28, 135),
-            "--pl2" => valid_u64(val, 28, 135),
-            "--boost" => valid_u64(val, 5, 25),
-            "--temp" => valid_u64(val, 75, 87),
-            "--cpu-temps" | "--gpu-temps" => valid_csv8(val, 30, 100),
-            "--cpu-pwm" | "--gpu-pwm" => valid_csv8(val, 0, 100),
-            "--cpu-enabled" | "--gpu-enabled" => val == "true" || val == "false",
-            _ => false,
-        };
-        if !ok {
-            return false;
-        }
-        i += 2;
-    }
-    seen.len() == 10
-}
-
-/// Allowlist mínima da sessão administrativa: só comandos usados pela UI
-/// (ou equivalentes de linha de comando), com argumentos estritamente
-/// validados. Operações fora dela (ex.: keyboard-rgb --persist) exigem
-/// autenticação individual via pkexec asustuf-admin.
-fn is_session_command(cmd: &str, rest: &[&str]) -> bool {
-    match cmd {
-        "mux" => rest.len() == 2 && rest[0] == "switch" && matches!(rest[1], "dgpu" | "igpu"),
-        "gpu-mode" => rest.len() == 2 && rest[0] == "set"
-            && matches!(rest[1], "ultimate" | "standard" | "eco" | "optimized"),
-        "eco" => {
-            matches!(rest.first().copied(), Some("enable") | Some("disable"))
-                && (rest.len() == 1 || (rest.len() == 2 && rest[1] == "--dry-run"))
-        }
-        "manual" => {
-            (rest.len() == 1 && rest[0] == "reset") || valid_manual_apply_args(rest)
-        }
-        "modern-standby" => {
-            matches!(rest.first().copied(), Some("enable") | Some("disable"))
-                && (rest.len() == 1
-                    || (rest.len() == 3 && rest[1] == "--delay-min" && valid_u64(rest[2], 5, 720)))
-        }
-        "policy" => {
-            if rest.first().copied() == Some("auto") {
-                matches!(rest.get(1).copied(), Some("enable") | Some("disable"))
-                    && (rest.len() == 2 || (rest.len() == 3 && rest[2] == "--dry-run"))
-            } else {
-                rest.first().copied() == Some("--execute")
-                    && (rest.len() == 1
-                        || (rest.len() == 3
-                            && rest[1] == "--simulate-ac"
-                            && matches!(rest[2], "auto" | "1" | "0")))
-            }
-        }
-        "power-sync" => rest.len() == 1 && matches!(rest[0], "enable" | "disable"),
-        "cardwire" => match rest.first().copied() {
-            Some("start") | Some("stop") => rest.len() == 1,
-            Some("set") => rest.len() == 2 && matches!(rest[1], "integrated" | "hybrid"),
-            _ => false,
-        },
-        _ => false,
-    }
-}
-
-/// Comandos que escrevem hardware/configuração específica do modelo validado.
-/// Leitura/status permanece permitida em qualquer máquina para diagnóstico.
-fn requires_supported_model(cmd: &str, rest: &[&str]) -> bool {
-    match cmd {
-        "mux" => rest.first().copied() == Some("switch"),
-        "gpu-mode" => matches!(rest.first().copied(), Some("set") | Some("auto-mux")),
-        "brightness" => matches!(rest.first().copied(), Some("set") | Some("apply") | Some("record")),
-        "keyboard-rgb" => matches!(rest.first().copied(), Some("set") | Some("apply-saved") | Some("brightness")),
-        "cpu-cores" => rest.first().copied() == Some("set"),
-        "eco-refresh" => matches!(rest.first().copied(), Some("enable") | Some("disable")),
-        "modern-standby" => matches!(rest.first().copied(), Some("enable") | Some("disable")),
-        "power-sync" => matches!(rest.first().copied(), Some("enable") | Some("disable")),
-        "manual" => matches!(rest.first().copied(), Some("apply") | Some("reset")),
-        "cardwire" => matches!(rest.first().copied(), Some("start") | Some("stop") | Some("set")),
-        "profile" => rest.first().copied() == Some("set"),
-        "eco" => matches!(rest.first().copied(), Some("enable") | Some("disable") | Some("apply-boot-profile")),
-        "policy" => {
-            (rest.first().copied() == Some("auto")
-                && matches!(rest.get(1).copied(), Some("enable") | Some("disable")))
-                || rest.iter().any(|a| *a == "--execute")
-        }
-        _ => false,
-    }
-}
-
-const SESSION_MAX_SECS: u64 = 28800; // 8 h ou até o logout (BindsTo=user@UID.service)
-
-fn current_uid() -> u32 {
-    fs::read_to_string("/proc/self/status")
-        .ok()
-        .and_then(|s| {
-            s.lines()
-                .find(|l| l.starts_with("Uid:"))
-                .and_then(|l| l.split_whitespace().nth(1))
-                .and_then(|v| v.parse::<u32>().ok())
-        })
-        .unwrap_or(u32::MAX)
-}
-
-fn session_socket_path(uid: u32) -> String {
-    format!("/run/asustuf-admin-{uid}.sock")
-}
-
-fn gid_for_uid(uid: u32) -> Option<u32> {
-    let passwd = fs::read_to_string("/etc/passwd").ok()?;
-    for line in passwd.lines() {
-        let fields: Vec<&str> = line.split(':').collect();
-        if fields.len() >= 4 && fields[2].parse::<u32>().ok() == Some(uid) {
-            return fields[3].parse::<u32>().ok();
-        }
-    }
-    None
-}
-
-fn secure_socket_for_user(socket: &str, uid: u32) -> bool {
-    if let Some(gid) = gid_for_uid(uid) {
-        if let Ok(cpath) = std::ffi::CString::new(socket) {
-            let rc = unsafe { libc::chown(cpath.as_ptr(), uid, gid) };
-            if rc == 0 {
-                let _ = fs::set_permissions(socket, fs::Permissions::from_mode(0o600));
-                return true;
-            }
-        }
-    }
-    // Fallback seguro: mantém 0666 (peer UID ainda é verificado) somente se
-    // não foi possível descobrir o gid; nunca deixa o socket sem checagem.
-    let _ = fs::set_permissions(socket, fs::Permissions::from_mode(0o666));
-    false
-}
-
-#[cfg(target_os = "linux")]
-fn peer_uid(stream: &UnixStream) -> Option<u32> {
-    let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
-    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
-    let rc = unsafe {
-        libc::getsockopt(
-            stream.as_raw_fd(),
-            libc::SOL_SOCKET,
-            libc::SO_PEERCRED,
-            &mut cred as *mut _ as *mut libc::c_void,
-            &mut len,
-        )
-    };
-    if rc == 0 { Some(cred.uid) } else { None }
-}
-
-fn admin_usage_error() -> Value {
-    json!({
-        "ok": false,
-        "requires_auth": true,
-        "session_unavailable": true,
-        "error": "sessão administrativa não ativa; autentique com pkexec asustuf-admin ...",
-    })
-}
-
-/// Cliente executado como usuário: envia o comando administrativo ao daemon
-/// root da sessão (socket Unix) e imprime a resposta JSON. Sem senha enquanto
-/// a sessão autenticada estiver ativa.
-fn session_client(raw_args: &[String]) -> Value {
-    let mut filtered: Vec<&str> = Vec::new();
-    let mut i = 1;
-    while i < raw_args.len() {
-        if raw_args[i] == "--root" && i + 1 < raw_args.len() {
-            i += 2;
-            continue;
-        }
-        filtered.push(&raw_args[i]);
-        i += 1;
-    }
-    if filtered.is_empty() {
-        return admin_usage_error();
-    }
-    let cmd = filtered[0];
-    let rest = &filtered[1..];
-    if !is_admin_command(cmd, rest) {
-        return json!({"ok": false, "error": "comando não é administrativo; use asustuf-helper"});
-    }
-    if !is_session_command(cmd, rest) {
-        return json!({
-            "ok": false,
-            "requires_auth": true,
-            "session_unavailable": true,
-            "error": "comando fora da allowlist da sessão; exige autenticação individual via pkexec asustuf-admin",
-        });
-    }
-    let uid = current_uid();
-    let socket = session_socket_path(uid);
-    let mut stream = match UnixStream::connect(&socket) {
-        Ok(s) => s,
-        Err(_) => return admin_usage_error(),
-    };
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(300)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(15)));
-    let req = json!({"args": filtered});
-    if stream.write_all(format!("{req}\n").as_bytes()).is_err() {
-        return admin_usage_error();
-    }
-    let mut line = String::new();
-    let mut reader = BufReader::new(stream);
-    if reader.read_line(&mut line).is_err() || line.trim().is_empty() {
-        return json!({"ok": false, "error": "sessão administrativa não respondeu"});
-    }
-    serde_json::from_str::<Value>(line.trim()).unwrap_or_else(|e| {
-        json!({"ok": false, "error": format!("resposta inválida da sessão administrativa: {e}")})
-    })
-}
-
-fn execute_session_request(root: &Path, line: &str) -> Value {
-    let doc: Value = match serde_json::from_str(line) {
-        Ok(v) => v,
-        Err(e) => return json!({"ok": false, "error": format!("JSON inválido: {e}")}),
-    };
-    let arr = match doc.get("args").and_then(|v| v.as_array()) {
-        Some(a) if !a.is_empty() => a,
-        _ => return json!({"ok": false, "error": "args ausente"}),
-    };
-    let mut owned: Vec<String> = Vec::new();
-    for v in arr {
-        match v.as_str() {
-            Some(s) => owned.push(s.to_string()),
-            None => return json!({"ok": false, "error": "argumento não textual"}),
-        }
-    }
-    let refs: Vec<&str> = owned.iter().map(|s| s.as_str()).collect();
-    let cmd = refs[0];
-    let rest = &refs[1..];
-    if !is_admin_command(cmd, rest) || !is_session_command(cmd, rest) {
-        return json!({"ok": false, "error": "comando ou argumentos não permitidos na sessão administrativa"});
-    }
-    dispatch_command(root, cmd, rest)
-}
-
-fn run_session_daemon(root: &Path, uid: u32, socket: &str, idle_secs: u64) -> i32 {
-    let _ = fs::remove_file(socket);
-    let listener = match UnixListener::bind(socket) {
-        Ok(l) => l,
-        Err(e) => {
-            eprintln!("falha ao criar socket {socket}: {e}");
-            return 1;
-        }
-    };
-    secure_socket_for_user(socket, uid);
-    let _ = listener.set_nonblocking(true);
-    let started = Instant::now();
-    let mut last = Instant::now();
-    loop {
-        if last.elapsed().as_secs() >= idle_secs || started.elapsed().as_secs() >= SESSION_MAX_SECS {
-            break;
-        }
-        match listener.accept() {
-            Ok((mut stream, _)) => {
-                last = Instant::now();
-                let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-                let _ = stream.set_write_timeout(Some(Duration::from_secs(60)));
-                if peer_uid(&stream) != Some(uid) {
-                    let resp = json!({"ok": false, "error": "uid não autorizado para esta sessão administrativa"});
-                    let _ = stream.write_all(format!("{resp}\n").as_bytes());
-                    continue;
-                }
-                let mut reader = match stream.try_clone() {
-                    Ok(s) => BufReader::new(s),
-                    Err(_) => continue,
-                };
-                let mut line = String::new();
-                let _ = reader.read_line(&mut line);
-                let resp = if line.trim().is_empty() {
-                    json!({"ok": false, "error": "requisição vazia"})
-                } else {
-                    execute_session_request(root, line.trim())
-                };
-                last = Instant::now();
-                let _ = stream.write_all(format!("{resp}\n").as_bytes());
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                thread::sleep(Duration::from_millis(100));
-            }
-            Err(_) => {
-                thread::sleep(Duration::from_millis(100));
-            }
-        }
-    }
-    let _ = fs::remove_file(socket);
-    0
-}
-
-/// Após um comando administrativo autenticado via pkexec, inicia (uma vez)
-/// um daemon root de sessão limitado ao UID autenticado e vinculado ao
-/// user@UID.service (some no logout/reboot ou após 8h).
-fn ensure_session_daemon() {
-    let uid: u32 = match env::var("PKEXEC_UID").ok().and_then(|s| s.parse().ok()) {
-        Some(u) if u > 0 => u,
-        _ => return,
-    };
-    let socket = session_socket_path(uid);
-    if UnixStream::connect(&socket).is_ok() {
-        return;
-    }
-    let exe = match env::current_exe() {
-        Ok(e) => e,
-        Err(_) => return,
-    };
-    let exe_s = exe.to_string_lossy().to_string();
-    let unit = format!("asustuf-admin-session-{uid}");
-    let _ = cmd_output("systemctl", &["reset-failed", &unit]);
-    let runtime = format!("--property=RuntimeMaxSec={SESSION_MAX_SECS}");
-    let binds = format!("--property=BindsTo=user@{uid}.service");
-    let after = format!("--property=After=user@{uid}.service");
-    let unit_arg = format!("--unit={unit}");
-    let uid_s = uid.to_string();
-    let idle_s = SESSION_MAX_SECS.to_string();
-    let _ = cmd_output(
-        "systemd-run",
-        &[
-            "--quiet",
-            "--collect",
-            &unit_arg,
-            &runtime,
-            &binds,
-            &after,
-            "--property=NoNewPrivileges=yes",
-            "--property=PrivateTmp=yes",
-            "--property=ProtectHome=yes",
-            "--property=ProtectSystem=strict",
-            "--property=ReadWritePaths=/etc /var/lib /var/log /run",
-            "--property=RestrictAddressFamilies=AF_UNIX AF_NETLINK",
-            "--property=ProtectClock=yes",
-            "--property=RestrictRealtime=yes",
-            "--property=LockPersonality=yes",
-            "--property=RestrictSUIDSGID=yes",
-            "--property=SystemCallArchitectures=native",
-            &exe_s,
-            "__session-daemon",
-            "--uid",
-            &uid_s,
-            "--socket",
-            &socket,
-            "--idle",
-            &idle_s,
-        ],
-    );
-    for _ in 0..60 {
-        if UnixStream::connect(&socket).is_ok() {
-            break;
-        }
-        thread::sleep(Duration::from_millis(50));
-    }
-}
-
 fn tail(s: &str, max_lines: usize) -> String {
     let lines: Vec<&str> = s.lines().collect();
     lines[lines.len().saturating_sub(max_lines)..].join("\n")
@@ -486,16 +64,6 @@ fn tail(s: &str, max_lines: usize) -> String {
 fn mux_switch(root: &Path, target: &str) -> Value {
     if let Err(e) = need_root("mux switch") {
         return e;
-    }
-    // Defesa em profundidade: troca de MUX só roda com autorização explícita
-    // (asustuf-admin/root direto) ou com o modo Otimizado (policy auto) já
-    // habilitado pelo usuário; o helper seguro via pkexec não pode chamar.
-    if !(invoked_as_admin() || env::var_os("PKEXEC_UID").is_none() || policy_auto_is_enabled(root)) {
-        return json!({
-            "ok": false,
-            "requires_auth": true,
-            "error": "troca de MUX exige autenticação de administrador (asustuf-admin via pkexec) ou o modo Otimizado habilitado",
-        });
     }
     if target != "dgpu" && target != "igpu" {
         return json!({"ok": false, "error": format!("alvo invalido: {target}")});
@@ -515,8 +83,6 @@ fn mux_switch(root: &Path, target: &str) -> Value {
     let brightness_tool_s = brightness_tool.to_string_lossy().to_string();
     let unit_arg = format!("--unit={unit}");
     let systemd_ok = Path::new("/run/systemd/system").is_dir();
-    // O opt-in do script de MUX só é repassado depois do gate de modelo e de
-    // autorização (asustuf-admin/pkexec ou política Otimizado já habilitada).
     let (rc, out, err) = if systemd_ok {
         cmd_output(
             "systemd-run",
@@ -1154,38 +720,6 @@ fn modern_standby_cmd(rest: &[&str]) -> Value {
                     return json!({"ok": false, "error": format!("falha ao criar {}: {e}", dir.display())});
                 }
             }
-            // Nunca sobrescreve arquivo de terceiros; e guarda backup dos
-            // arquivos gerenciados antes de regravá-los.
-            for p in [&sleep_path, &logind_path] {
-                if p.is_file() {
-                    let txt = fs::read_to_string(p).unwrap_or_default();
-                    if !txt.contains(marker) {
-                        return json!({
-                            "ok": false,
-                            "error": format!("{} existe e não foi criado pelo asustuf-helper; recusando sobrescrever", p.display()),
-                        });
-                    }
-                }
-            }
-            let backup_dir = PathBuf::from("/var/lib/asustuf/backups/modern-standby");
-            let mut backups: Vec<String> = Vec::new();
-            let stamp = now_epoch();
-            for (p, name) in [
-                (&sleep_path, "sleep.conf.d-10-asustuf-modern-standby.conf"),
-                (&logind_path, "logind.conf.d-10-asustuf-modern-standby.conf"),
-            ] {
-                if p.is_file() {
-                    if let Err(e) = fs::create_dir_all(&backup_dir) {
-                        return json!({"ok": false, "error": format!("falha ao criar {}: {e}", backup_dir.display())});
-                    }
-                    let bak = backup_dir.join(format!("{name}.{stamp}.bak"));
-                    if let Err(e) = fs::copy(p, &bak) {
-                        return json!({"ok": false, "error": format!("falha ao fazer backup de {}: {e}", p.display())});
-                    }
-                    let _ = fs::set_permissions(&bak, fs::Permissions::from_mode(0o600));
-                    backups.push(bak.to_string_lossy().to_string());
-                }
-            }
             let sleep_text = format!("{marker}\n[Sleep]\nAllowSuspendThenHibernate=yes\nHibernateDelaySec={delay}min\n");
             let logind_text = format!("{marker}\n[Login]\nHandleLidSwitch=suspend-then-hibernate\nHandleLidSwitchDocked=ignore\nHandleSuspendKey=suspend-then-hibernate\n");
             if let Err(e) = fs::write(&sleep_path, sleep_text) {
@@ -1204,7 +738,6 @@ fn modern_standby_cmd(rest: &[&str]) -> Value {
                 "delay_min": delay,
                 "sleep_conf": sleep_path.to_string_lossy(),
                 "logind_conf": logind_path.to_string_lossy(),
-                "backups": backups,
                 "logind_reload": {"ok": rrc == 0, "rc": rrc, "stdout": rout.trim(), "stderr": rerr.trim()},
                 "note": "Suspensão assistida ativada: ao suspender via logind/tampa, o sistema hiberna após o atraso configurado. O PowerDevil pode precisar usar suspender-e-hibernar; desative para voltar ao comportamento anterior.",
                 "preflight": pre,
@@ -3215,25 +2748,22 @@ fn selftest(root: &Path) -> Value {
     })
 }
 
-fn dispatch_command(root: &Path, cmd: &str, rest: &[&str]) -> Value {
-    let root = root.to_path_buf();
-    if is_admin_command(cmd, rest) && !admin_authorized() {
-        json!({
-            "ok": false,
-            "requires_auth": true,
-            "error": format!("operação '{cmd}' exige autenticação de administrador (use asustuf-admin via pkexec)"),
-        })
-    } else if requires_supported_model(cmd, rest) && !model_is_supported() {
-        json!({
-            "ok": false,
-            "model_supported": false,
-            "error": format!(
-                "modelo {:?} não validado (suporte atual: {}); operação '{cmd}' bloqueada para evitar chamada incorreta de hardware",
-                current_model_name(), SUPPORTED_MODEL
-            ),
-        })
-    } else {
-        match cmd {
+fn main() {
+    let args: Vec<String> = env::args().collect();
+    let mut root = root_dir();
+    let mut i = 1;
+    while i < args.len() {
+        if args[i] == "--root" && i + 1 < args.len() {
+            root = PathBuf::from(&args[i + 1]);
+            i += 2;
+        } else {
+            break;
+        }
+    }
+    let root = fs::canonicalize(&root).unwrap_or(root);
+    let cmd = args.get(i).map(|s| s.as_str()).unwrap_or("");
+    let rest: Vec<&str> = args.iter().skip(i + 1).map(|s| s.as_str()).collect();
+    let out: Value = match cmd {
         "status" => status_snapshot(&root, is_root()),
         "selftest" => selftest(&root),
         "wake-check" => wake_checks(is_root()),
@@ -3254,15 +2784,15 @@ fn dispatch_command(root: &Path, cmd: &str, rest: &[&str]) -> Value {
             }
             _ => json!({"ok": false, "error": "uso: mux preflight|status|switch <dgpu|igpu>"}),
         },
-        "brightness" => brightness_cmd(&root, rest),
-        "keyboard-rgb" => keyboard_rgb_cmd(&root, rest),
-        "cpu-cores" => cpu_cores_cmd(&root, rest),
-        "eco-refresh" => eco_refresh_cmd(rest),
-        "modern-standby" => modern_standby_cmd(rest),
-        "power-sync" => power_sync_cmd(&root, rest),
-        "gpu-mode" => gpu_mode_cmd(&root, rest),
-        "manual" => manual_mode_cmd(rest),
-        "shortcut" => shortcut_cmd(rest),
+        "brightness" => brightness_cmd(&root, &rest),
+        "keyboard-rgb" => keyboard_rgb_cmd(&root, &rest),
+        "cpu-cores" => cpu_cores_cmd(&root, &rest),
+        "eco-refresh" => eco_refresh_cmd(&rest),
+        "modern-standby" => modern_standby_cmd(&rest),
+        "power-sync" => power_sync_cmd(&root, &rest),
+        "gpu-mode" => gpu_mode_cmd(&root, &rest),
+        "manual" => manual_mode_cmd(&rest),
+        "shortcut" => shortcut_cmd(&rest),
         "cardwire" => match rest.first().copied() {
             Some("status") => json!({"ok": true, "state": cardwire_state(), "panel_mux": panel_mux_state()}),
             Some("start") => {
@@ -3331,75 +2861,7 @@ fn dispatch_command(root: &Path, cmd: &str, rest: &[&str]) -> Value {
             "error": "comando desconhecido",
             "usage": "asustuf-helper [--root DIR] status|selftest|wake-check|mux ...|gpu-mode ...|brightness ...|keyboard-rgb ...|cpu-cores ...|cardwire ...|eco ...|policy auto ...|policy ...",
         }),
-        }
-    }
-}
-
-fn main() {
-    let args: Vec<String> = env::args().collect();
-    // asustuf-admin executado como usuário comum = cliente da sessão administrativa.
-    if invoked_as_admin() && !is_root() {
-        let out = session_client(&args);
-        println!("{}", serde_json::to_string_pretty(&out).unwrap_or_else(|_| "{}".into()));
-        if out.get("ok").and_then(|v| v.as_bool()) != Some(true) {
-            std::process::exit(1);
-        }
-        return;
-    }
-    let mut root = root_dir();
-    let mut i = 1;
-    while i < args.len() {
-        if args[i] == "--root" && i + 1 < args.len() {
-            root = PathBuf::from(&args[i + 1]);
-            i += 2;
-        } else {
-            break;
-        }
-    }
-    let root = fs::canonicalize(&root).unwrap_or(root);
-    let cmd = args.get(i).map(|s| s.as_str()).unwrap_or("");
-    let rest: Vec<&str> = args.iter().skip(i + 1).map(|s| s.as_str()).collect();
-    if cmd == "__session-daemon" {
-        if !is_root() {
-            println!("{}", json!({"ok": false, "error": "__session-daemon exige root"}));
-            std::process::exit(1);
-        }
-        let mut uid: Option<u32> = None;
-        let mut socket = String::new();
-        let mut idle: u64 = SESSION_MAX_SECS;
-        let mut j = 0;
-        while j < rest.len() {
-            match rest[j] {
-                "--uid" => {
-                    uid = rest.get(j + 1).and_then(|s| s.parse().ok());
-                    j += 2;
-                }
-                "--socket" => {
-                    socket = rest.get(j + 1).copied().unwrap_or("").to_string();
-                    j += 2;
-                }
-                "--idle" => {
-                    idle = rest.get(j + 1).and_then(|s| s.parse().ok()).unwrap_or(SESSION_MAX_SECS);
-                    j += 2;
-                }
-                _ => j += 1,
-            }
-        }
-        match uid {
-            Some(u) if !socket.is_empty() => std::process::exit(run_session_daemon(&root, u, &socket, idle)),
-            _ => {
-                println!("{}", json!({"ok": false, "error": "uso: __session-daemon --uid N --socket CAMINHO [--idle SEG]"}));
-                std::process::exit(1);
-            }
-        }
-    }
-    let out = dispatch_command(&root, cmd, &rest);
-    if invoked_as_admin() && is_root()
-        && out.get("ok").and_then(|v| v.as_bool()) == Some(true)
-        && env::var_os("PKEXEC_UID").is_some()
-    {
-        ensure_session_daemon();
-    }
+    };
     println!("{}", serde_json::to_string_pretty(&out).unwrap_or_else(|_| "{}".into()));
     let ok = out.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
     if !ok {
