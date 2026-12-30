@@ -493,7 +493,10 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
 - **Documentação:** novo `docs/seguranca-pkexec.md` + atualizações em README,
   `flatpak/README.md`, `docs/software.md`, `docs/checklist-implementacao.md` e
   `docs/pendencias-tecnicas.md`.
-- **Pesquisa multi-modelo:** dois agentes com `opencode/deepseek-v4.1-flash-free`
-  (ROG 2021+ e TUF 2021+) instanciados para `docs/pesquisa-multimodelo/`,
-  incluindo dados do FX507VV e gates de capacidade para evitar chamadas
-  incorretas de hardware.
+- **Pesquisa multi-modelo concluída:** dois agentes com
+  `opencode/deepseek-v4.1-flash-free` (ROG 2021+ e TUF 2021+) entregaram
+  `docs/pesquisa-multimodelo/tuf-2021+.md/.json` (28 modelos/famílias, 12
+  gates, 47 fontes) e `rog-2021+.md/.json` (45 modelos/famílias, 20 checks,
+  14 gates, 14 riscos), mais o índice `docs/pesquisa-multimodelo/README.md`.
+  Os relatórios incluem os dados/checks do FX507VV e os gates para evitar
+  chamadas incorretas de hardware; o suporte continua somente FX507VV.

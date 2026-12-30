@@ -476,10 +476,11 @@ A segurança do `pkexec` foi dividida em duas vias, detalhadas em
   `modern-standby enable` recusa sobrescrever arquivos de terceiros e faz backup
   dos gerenciados em `/var/lib/asustuf/backups/modern-standby/`.
 
-**Pesquisa multi-modelo:** os dados públicos de TUF e ROG lançados a partir de
-2021, incluindo diferenças de MUX/Optimus, perfis de desempenho, atributos
-`asus-armoury`, fan curves, RGB, tela e riscos Linux, estão sendo consolidados
-em [`docs/pesquisa-multimodelo/`](pesquisa-multimodelo/) com o modelo de
+**Pesquisa multi-modelo concluída:** os dados públicos de TUF (**28 modelos/
+famílias**) e ROG (**45 modelos/famílias**) lançados a partir de 2021, incluindo
+diferenças de MUX/Optimus, perfis de desempenho, atributos `asus-armoury`, fan
+curves, RGB, tela e riscos Linux, estão consolidados em
+[`docs/pesquisa-multimodelo/`](pesquisa-multimodelo/), com o modelo de
 referência FX507VV e os gates de capacidade necessários para evitar chamadas
 incorretas de hardware.
 
