@@ -1668,8 +1668,11 @@ def run_self_test() -> int:
         (passes if cond else fails).append(name)
         print(f"[{'PASS' if cond else 'FAIL'}] {name}" + (f" — {detail}" if detail else ""))
 
-    # compilação do próprio script e execução
-    p = subprocess.run([sys.executable, "-m", "py_compile", str(Path(__file__).resolve())], capture_output=True, text=True)
+    # compilação do próprio script e execução (cache fora de instalação root-owned)
+    import tempfile
+    with tempfile.TemporaryDirectory() as _pycache:
+        p = subprocess.run([sys.executable, "-m", "py_compile", str(Path(__file__).resolve())], capture_output=True, text=True,
+                           env=dict(os.environ, PYTHONPYCACHEPREFIX=_pycache))
     check("py_compile asustuf-eco-boot", p.returncode == 0, p.stderr.strip()[:200])
     check("arquivo executável", os.access(Path(__file__).resolve(), os.X_OK))
 

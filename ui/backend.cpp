@@ -59,6 +59,11 @@ bool Backend::iconsOriginalAvailable() const
     return QFileInfo::exists(m_root + QStringLiteral("/ui/qml/icons-original"));
 }
 
+bool Backend::isFlatpak() const
+{
+    return ::isFlatpak();
+}
+
 QString Backend::errorJson(const QString &message) const
 {
     QJsonObject o;
@@ -75,13 +80,117 @@ static void tryStartHostDaemon(const QString &root)
             return;
         QProcess p;
         p.start(spawn, {QStringLiteral("--host"), QStringLiteral("systemctl"),
-                        QStringLiteral("--user"), QStringLiteral("start"), QStringLiteral("asustufd.service")});
+                        QStringLiteral("--user"), QStringLiteral("daemon-reload")});
         p.waitForFinished(4000);
+        QProcess p2;
+        p2.start(spawn, {QStringLiteral("--host"), QStringLiteral("systemctl"),
+                         QStringLiteral("--user"), QStringLiteral("start"), QStringLiteral("asustufd.service")});
+        p2.waitForFinished(4000);
         return;
     }
     const QString daemon = root + QStringLiteral("/daemon/target/release/asustufd");
     if (QFileInfo::exists(daemon))
         QProcess::startDetached(daemon, {QStringLiteral("--root"), root});
+}
+
+static QString runSpawnCapture(const QString &spawn, const QStringList &args, int timeoutMs, int *exitCode = nullptr)
+{
+    QProcess p;
+    p.start(spawn, args);
+    if (!p.waitForStarted(3000)) {
+        if (exitCode) *exitCode = -1;
+        return QString();
+    }
+    bool timedOut = false;
+    QEventLoop loop;
+    QTimer timer;
+    timer.setSingleShot(true);
+    timer.setInterval(timeoutMs);
+    QObject::connect(&p, &QProcess::finished, &loop, &QEventLoop::quit);
+    QObject::connect(&timer, &QTimer::timeout, [&]() {
+        timedOut = true;
+        p.kill();
+        loop.quit();
+    });
+    timer.start();
+    if (p.state() != QProcess::NotRunning)
+        loop.exec();
+    if (timedOut) {
+        p.waitForFinished(1000);
+        if (exitCode) *exitCode = -2;
+        return QStringLiteral("tempo esgotado");
+    }
+    const QString out = QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+    const QString err = QString::fromUtf8(p.readAllStandardError()).trimmed();
+    if (exitCode) *exitCode = p.exitCode();
+    return out.isEmpty() ? err : out;
+}
+
+QString Backend::installHostBackend()
+{
+    if (!isFlatpak())
+        return errorJson(QStringLiteral("a instalação do backend pelo pacote só se aplica ao Flatpak"));
+    const QString spawn = QStandardPaths::findExecutable(QStringLiteral("flatpak-spawn"));
+    if (spawn.isEmpty())
+        return errorJson(QStringLiteral("flatpak-spawn não encontrado"));
+    // Localiza a implantação do Flatpak no host para executar o instalador
+    // incluído no próprio pacote (o sandbox não pode gravar em /usr/local).
+    int rc = 0;
+    const QString loc = runSpawnCapture(spawn, {QStringLiteral("--host"), QStringLiteral("flatpak"),
+                                                QStringLiteral("info"), QStringLiteral("--show-location"),
+                                                QStringLiteral("io.github.Turie_hermano.TufControl")}, 8000, &rc);
+    if (rc != 0 || loc.isEmpty() || loc.contains('\n'))
+        return errorJson(QStringLiteral("não foi possível localizar o pacote Flatpak no host: %1").arg(loc));
+    const QString payload = loc + QStringLiteral("/files/share/asustuf-armoury");
+    const QString installer = payload + QStringLiteral("/bin/asustuf-install-host");
+    QProcess probe;
+    probe.start(spawn, {QStringLiteral("--host"), QStringLiteral("test"), QStringLiteral("-x"), installer});
+    probe.waitForFinished(4000);
+    if (probe.exitCode() != 0)
+        return errorJson(QStringLiteral("instalador do backend ausente no pacote: %1").arg(installer));
+    QProcess proc;
+    proc.setProcessChannelMode(QProcess::SeparateChannels);
+    proc.start(spawn, {QStringLiteral("--host"), QStringLiteral("/usr/bin/pkexec"), installer});
+    if (!proc.waitForStarted(5000))
+        return errorJson(QStringLiteral("falha ao iniciar pkexec: %1").arg(proc.errorString()));
+    bool timedOut = false;
+    QEventLoop loop;
+    QTimer timer;
+    timer.setSingleShot(true);
+    timer.setInterval(300000);
+    QObject::connect(&proc, &QProcess::finished, &loop, &QEventLoop::quit);
+    QObject::connect(&timer, &QTimer::timeout, [&]() {
+        timedOut = true;
+        proc.kill();
+        loop.quit();
+    });
+    timer.start();
+    if (proc.state() != QProcess::NotRunning)
+        loop.exec();
+    if (timedOut) {
+        proc.waitForFinished(2000);
+        return errorJson(QStringLiteral("tempo esgotado aguardando a autorização/instalação do backend"));
+    }
+    const QString out = QString::fromUtf8(proc.readAllStandardOutput()).trimmed();
+    const QString err = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+    if (proc.exitCode() != 0) {
+        return errorJson(proc.exitCode() == 126 || proc.exitCode() == 127
+                             ? QStringLiteral("autenticação cancelada/negada ou pkexec indisponível")
+                             : QStringLiteral("instalação do backend falhou (rc=%1): %2").arg(proc.exitCode()).arg(err.isEmpty() ? out : err));
+    }
+    // Recarrega units de usuário e inicia o daemon recém-instalado.
+    runSpawnCapture(spawn, {QStringLiteral("--host"), QStringLiteral("systemctl"),
+                            QStringLiteral("--user"), QStringLiteral("daemon-reload")}, 5000);
+    const QString startOut = runSpawnCapture(spawn, {QStringLiteral("--host"), QStringLiteral("systemctl"),
+                                                     QStringLiteral("--user"), QStringLiteral("enable"),
+                                                     QStringLiteral("--now"), QStringLiteral("asustufd.service")}, 10000, &rc);
+    QJsonObject o;
+    o.insert(QStringLiteral("ok"), true);
+    o.insert(QStringLiteral("message"), QStringLiteral("Backend instalado em /usr/local/lib/asustuf-armoury"));
+    o.insert(QStringLiteral("installer"), installer);
+    if (rc != 0)
+        o.insert(QStringLiteral("warning"), QStringLiteral("backend instalado, mas o daemon não iniciou: %1").arg(startOut));
+    return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
 }
 
 QString Backend::callDaemon(const QString &method, const QVariantList &args, int timeoutMs)
@@ -140,7 +249,7 @@ QString Backend::callDaemon(const QString &method, const QVariantList &args, int
             continue;
         }
         return errorJson(isFlatpak()
-                             ? QStringLiteral("Serviço hospedeiro indisponível. Instale o backend do TUF Control no host (helper/daemon + driver) e execute: systemctl --user enable --now asustufd.service")
+                             ? QStringLiteral("Serviço hospedeiro indisponível. Use o botão “Instalar backend no sistema” para instalar o backend incluído neste Flatpak (o driver e os pacotes do sistema continuam no host).")
                              : QStringLiteral("daemon indisponível (%1): %2").arg(method, msg.errorMessage()));
     }
     return errorJson(QStringLiteral("daemon indisponível"));

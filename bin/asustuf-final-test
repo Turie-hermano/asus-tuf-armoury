@@ -544,7 +544,7 @@ def run_static(as_json: bool = False) -> int:
     def record(status: str, check: str, detail: str = "") -> None:
         results.append({"status": status, "check": check, "detail": detail})
 
-    def run_cmd(cmd: list[str], timeout: int):
+    def run_cmd(cmd: list[str], timeout: int, env: dict | None = None):
         try:
             return subprocess.run(
                 cmd,
@@ -552,6 +552,7 @@ def run_static(as_json: bool = False) -> int:
                 capture_output=True,
                 text=True,
                 timeout=timeout,
+                env=env,
             ), None
         except subprocess.TimeoutExpired:
             return None, f"timeout após {timeout}s"
@@ -604,7 +605,9 @@ def run_static(as_json: bool = False) -> int:
     if missing_py:
         record(STATUS_FAIL, name, "ausentes: " + ", ".join(missing_py))
     else:
-        proc, err = run_cmd([sys.executable, "-m", "py_compile", *[str(p) for p in py_scripts]], timeout=60)
+        with tempfile.TemporaryDirectory() as _pycache:
+            proc, err = run_cmd([sys.executable, "-m", "py_compile", *[str(p) for p in py_scripts]], timeout=60,
+                                env=dict(os.environ, PYTHONPYCACHEPREFIX=_pycache))
         if err:
             record(STATUS_FAIL, name, err)
         elif proc.returncode != 0:
@@ -798,10 +801,12 @@ def run_self_test() -> int:
 
     here = Path(__file__).resolve()
     try:
-        proc = subprocess.run(
-            [sys.executable, "-m", "py_compile", str(here)],
-            capture_output=True, text=True, timeout=60,
-        )
+        with tempfile.TemporaryDirectory() as _pycache:
+            proc = subprocess.run(
+                [sys.executable, "-m", "py_compile", str(here)],
+                capture_output=True, text=True, timeout=60,
+                env=dict(os.environ, PYTHONPYCACHEPREFIX=_pycache),
+            )
         check("py_compile asustuf-final-test", proc.returncode == 0,
               last_nonempty_line(proc.stderr) or "ok")
     except Exception as e:

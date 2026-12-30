@@ -298,14 +298,22 @@ suporte), mantendo todos os recursos e uma experiência mais simples.
 
 O manifesto Flatpak está na raiz (`io.github.Turie_hermano.TufControl.yml`)
 e os metadados em `flatpak/` (desktop, metainfo, ícone e instruções em
-[flatpak/README.md](flatpak/README.md)). O Flatpak fornece a **interface**; o
-driver, o helper root, o daemon `asustufd` e os scripts ficam instalados no
-**host** (`sudo ./bin/asustuf-install-host`) e são acessados via D-Bus de
-sessão (`org.asustuf.Control`) + `flatpak-spawn --host pkexec` (sem senha para
-`wheel` graças à regra polkit do helper instalado). O build Flatpak foi
-validado com `flatpak-builder` + `org.kde.Sdk//6.11` e o instalável
-`io.github.Turie_hermano.TufControl.flatpak` é publicado nas releases do
-GitHub:
+[flatpak/README.md](flatpak/README.md)). O pacote Flatpak inclui a
+**interface** e o **backend do software** (daemon `asustufd`, helper root,
+scripts, regras polkit/units, GameVisual e scripts do driver). Na primeira
+execução sem backend, aparece a barra **“Serviço hospedeiro indisponível”** com
+o botão **“Instalar backend no sistema”**: ele instala o backend incluído no
+pacote em `/usr/local/lib/asustuf-armoury` (root-owned) via `pkexec` e inicia
+`asustufd.service` no host. O mesmo pode ser feito por
+`flatpak run io.github.Turie_hermano.TufControl --install-host`. Depois a UI
+fala com o daemon via D-Bus de sessão (`org.asustuf.Control`) e chama o helper
+via `flatpak-spawn --host pkexec` (sem senha para `wheel` graças à regra
+polkit instalada). O driver de MUX (`asus-tuf-control`) e os pacotes do
+sistema (`asusctl`, `cardwire`, `power-profiles-daemon`, `kscreen`,
+`qt6-tools`, Easy Effects, `python`, `polkit`, `nvidia-smi`) continuam sendo
+dependências do host — um Flatpak não instala módulos de kernel nem pacotes
+do sistema. O instalável `io.github.Turie_hermano.TufControl.flatpak` é
+publicado nas releases do GitHub:
 
 ```bash
 flatpak install --user flathub org.kde.Platform//6.11
@@ -313,8 +321,9 @@ flatpak install --user ./io.github.Turie_hermano.TufControl.flatpak
 flatpak run io.github.Turie_hermano.TufControl
 ```
 
-O pacote Flatpak contém apenas a interface; o backend no host continua
-obrigatório (veja [flatpak/README.md](flatpak/README.md)). Os ícones dos jogos
-listados pela aba Jogos são embutidos pelo daemon como `data:` URI para
-funcionar dentro do sandbox sem acesso ao sistema de arquivos do host.
+O teste de instalação limpa (remoção total do backend/configs/Flatpak anterior
+e instalação só pelo bundle) está documentado em
+[flatpak/README.md](flatpak/README.md). Os ícones dos jogos listados pela aba
+Jogos são embutidos pelo daemon como `data:` URI para funcionar dentro do
+sandbox sem acesso ao sistema de arquivos do host.
 

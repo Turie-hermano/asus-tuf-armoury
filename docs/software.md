@@ -415,12 +415,19 @@ instalado `/usr/local/lib/asustuf-armoury/daemon/target/release/asustuf-helper`.
   crus ficam na seção **Avançado** (oculta por padrão) na página Sistema.
   Layout validado por screenshots offscreen em `docs/img/`; falta a revisão
   visual do usuário lado a lado com o Armoury Crate em uso real.
-- **Flatpak:** manifesto na raiz + metadados em `flatpak/` (UI no sandbox;
-  host fornece driver/helper/daemon via D-Bus + `flatpak-spawn --host pkexec`).
-  `backend.cpp` detecta Flatpak (`/.flatpak-info`), usa `/app/share/asustuf-armoury`
-  como raiz, inicia o daemon do host via `systemctl --user start asustufd.service`
-  se necessário e chama o helper com `flatpak-spawn --host pkexec`. Build validado
-  com `flatpak-builder` 1.4.12 + `org.kde.Sdk//6.11` (qmake do SDK): bundle
-  `io.github.Turie_hermano.TufControl.flatpak` instalado e executado offscreen
-  contra o `asustufd` do host; os ícones dos jogos são embutidos pelo daemon
-  como `data:` URI para atravessar o sandbox.
+- **Flatpak:** manifesto na raiz + metadados em `flatpak/`; o bundle inclui a
+  UI e o backend do software (`bin/`, daemon/helper compilados, `driver/`,
+  `packaging/`, `systemd/`, `tools/`, `docs/`, `gamevisual/`). Na primeira
+  execução sem backend, `Backend::installHostBackend()` localiza a implantação
+  do Flatpak no host, executa o instalador incluído via `flatpak-spawn --host
+  pkexec` (botão **Instalar backend no sistema** ou
+  `flatpak run io.github.Turie_hermano.TufControl --install-host`), instala os
+  arquivos root-owned em `/usr/local/lib/asustuf-armoury` e inicia
+  `asustufd.service`. `backend.cpp` detecta Flatpak (`/.flatpak-info`), usa
+  `/app/share/asustuf-armoury` como raiz, fala com o daemon via D-Bus e chama
+  o helper com `flatpak-spawn --host pkexec`; os ícones dos jogos são
+  embutidos pelo daemon como `data:` URI para atravessar o sandbox. O driver
+  de MUX e os pacotes do sistema continuam dependências do host. Build validado
+  com `flatpak-builder` 1.4.12 + `org.kde.Sdk//6.11` e teste de instalação
+  limpa completo em 30/12/2026 (bundle → instalação do backend via pkexec →
+  daemon/helper/UI funcionando).

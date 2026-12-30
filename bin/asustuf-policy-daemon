@@ -406,7 +406,10 @@ def run_self_test() -> int:
         print(f"[{'PASS' if cond else 'FAIL'}] {name}" + (f" — {detail}" if detail else ""))
 
     script = Path(__file__).resolve()
-    p = subprocess.run([sys.executable, "-m", "py_compile", str(script)], capture_output=True, text=True)
+    import tempfile
+    with tempfile.TemporaryDirectory() as _pycache:
+        p = subprocess.run([sys.executable, "-m", "py_compile", str(script)], capture_output=True, text=True,
+                           env=dict(os.environ, PYTHONPYCACHEPREFIX=_pycache))
     check("py_compile asustuf-policy-daemon", p.returncode == 0, p.stderr.strip()[:200])
     check("arquivo executável", os.access(script, os.X_OK))
 

@@ -2,6 +2,7 @@
 #include "theme.h"
 
 #include <QDir>
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
@@ -14,9 +15,24 @@
 #include <QTimer>
 
 #include <cstdio>
+#include <cstring>
 
 int main(int argc, char *argv[])
 {
+    bool installHost = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--install-host") == 0) {
+            installHost = true;
+            break;
+        }
+    }
+    if (installHost) {
+        QCoreApplication core(argc, argv);
+        Backend backend;
+        const QString result = backend.installHostBackend();
+        fprintf(stdout, "%s\n", qPrintable(result));
+        return result.contains(QStringLiteral("\"ok\":true")) ? 0 : 1;
+    }
     QGuiApplication app(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("asustuf"));
     QCoreApplication::setApplicationName(QStringLiteral("asustuf-control"));

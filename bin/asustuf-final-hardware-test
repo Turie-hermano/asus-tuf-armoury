@@ -3838,7 +3838,9 @@ def run_self_test() -> int:
 
     here = Path(__file__).resolve()
     try:
-        p = subprocess.run([sys.executable, "-m", "py_compile", str(here)], capture_output=True, text=True, timeout=60)
+        with tempfile.TemporaryDirectory() as _pycache:
+            p = subprocess.run([sys.executable, "-m", "py_compile", str(here)], capture_output=True, text=True, timeout=60,
+                               env=dict(os.environ, PYTHONPYCACHEPREFIX=_pycache))
         check("py_compile asustuf-final-hardware-test", p.returncode == 0,
               last_nonempty_line(p.stderr) or "ok")
     except Exception as e:

@@ -20,10 +20,24 @@ modules:
       - qmake ui/asustuf-control.pro -o build/ui-obj/Makefile
       - make -C build/ui-obj -j${FLATPAK_BUILDER_N_JOBS:-2}
       - install -Dm755 build/asustuf-control /app/bin/asustuf-control
+      # Interface + backend do software (daemon, helper, scripts, driver
+      # scripts, regras, units e recursos) para instalação no host pelo próprio Flatpak.
       - install -d /app/share/asustuf-armoury
       - cp -a ui /app/share/asustuf-armoury/ui
-      - rm -rf /app/share/asustuf-armoury/ui/qml/icons-original
+      - rm -rf /app/share/asustuf-armoury/ui/qml/icons-original /app/share/asustuf-armoury/ui/qml/__pycache__
       - cp -a gamevisual /app/share/asustuf-armoury/gamevisual
+      - cp -a bin /app/share/asustuf-armoury/bin
+      - rm -rf /app/share/asustuf-armoury/bin/__pycache__
+      - cp -a tools docs driver packaging systemd /app/share/asustuf-armoury/
+      - rm -rf /app/share/asustuf-armoury/driver/.git /app/share/asustuf-armoury/docs/img-original-preview /app/share/asustuf-armoury/tools/__pycache__
+      - cp README.md LICENSE /app/share/asustuf-armoury/
+      - install -Dm755 build/asustuf-control /app/share/asustuf-armoury/build/asustuf-control
+      - install -Dm755 _drm-lut /app/share/asustuf-armoury/build/drm-lut
+      - install -Dm755 _mk-icc /app/share/asustuf-armoury/build/mk-icc
+      - install -Dm755 _asustufd /app/share/asustuf-armoury/daemon/target/release/asustufd
+      - install -Dm755 _asustuf-helper /app/share/asustuf-armoury/daemon/target/release/asustuf-helper
+      - rm -f _drm-lut _mk-icc _asustufd _asustuf-helper
+      - chmod 755 /app/share/asustuf-armoury/bin/asustuf-install-host
       - install -Dm644 flatpak/io.github.Turie_hermano.TufControl.desktop /app/share/applications/io.github.Turie_hermano.TufControl.desktop
       - install -Dm644 flatpak/io.github.Turie_hermano.TufControl.metainfo.xml /app/share/metainfo/io.github.Turie_hermano.TufControl.metainfo.xml
       - install -Dm644 flatpak/icon.svg /app/share/icons/hicolor/scalable/apps/io.github.Turie_hermano.TufControl.svg
@@ -34,15 +48,31 @@ modules:
           - .git
           - .gitmodules
           - .gitignore
-          - driver
+          - .flatpak-builder
           - results
           - build
           - daemon
-          - bin
-          - packaging
-          - systemd
-          - docs
           - data
+          - build-flatpak
+          - repo
           - PEDIDO-COLETA-WINDOWS-DADOS.md
+          - driver/.git
+          - docs/img-original-preview
+          - bin/__pycache__
+          - tools/__pycache__
           - ui/qml/icons-original
           - ui/qml/__pycache__
+          - ui/__pycache__
+          - __pycache__
+      - type: file
+        path: build/drm-lut
+        dest-filename: _drm-lut
+      - type: file
+        path: build/mk-icc
+        dest-filename: _mk-icc
+      - type: file
+        path: daemon/target/release/asustufd
+        dest-filename: _asustufd
+      - type: file
+        path: daemon/target/release/asustuf-helper
+        dest-filename: _asustuf-helper

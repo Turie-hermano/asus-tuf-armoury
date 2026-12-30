@@ -9,7 +9,7 @@
   <description>
     <p>Controle de GPU/MUX (Ultimate, Standard, Eco e Otimizado), GameVisual, perfis de energia, áudio (Easy Effects), bateria, economia da RTX 4060 e atualizações do sistema.</p>
     <p>Inclui página própria do notebook com abas de Configuração do sistema (núcleos P/E, touchpad, suspensão assistida, sincronização de energia e 60 Hz no Eco), Memória, Desempenho da GPU, Iluminação RGB do teclado, Áudio e Monitor de recursos, além do Modo manual por perfil com curvas de ventoinha.</p>
-    <p>Interface própria para Linux com estética inspirada no Armoury Crate. O driver de MUX e o backend privilegiado são instalados no sistema hospedeiro; o aplicativo Flatpak fornece a interface e se comunica com o serviço local.</p>
+    <p>Interface própria para Linux com estética inspirada no Armoury Crate. O pacote Flatpak inclui a interface e o backend do software; na primeira execução o aplicativo instala o backend root-owned no sistema hospedeiro via pkexec e inicia o serviço local. O driver de MUX e os pacotes do sistema continuam sendo dependências do host.</p>
   </description>
   <launchable type="desktop-id">io.github.Turie_hermano.TufControl.desktop</launchable>
   <provides>
@@ -22,6 +22,15 @@
   <url type="homepage">https://github.com/Turie-hermano/asus-tuf-armoury</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.3.0" date="2026-12-30">
+      <description>
+        <ul>
+          <li>Flatpak autossuficiente no software: o pacote inclui o daemon, o helper, scripts, regras polkit/units e recursos do backend; a instalação no host é feita pelo próprio aplicativo via pkexec (“Instalar backend no sistema”) ou por “flatpak run io.github.Turie_hermano.TufControl --install-host”</li>
+          <li>Teste de instalação limpa: remoção total do backend/configs/Flatpak anterior e reinstalação apenas pelo bundle Flatpak, com backend instalado e daemon iniciado automaticamente</li>
+          <li>Self-tests do backend instalado (root-owned) corrigidos para não tentar escrever __pycache__ no diretório de instalação</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-30">
       <description>
         <ul>

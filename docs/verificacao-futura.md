@@ -396,3 +396,36 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
   **Modo de operação** na Visão geral) teve o ícone aumentado de 24×24 para
   32×32 px (~35%), sem alterar o tamanho das caixas nem o seletor.
 - Captura `docs/img/tuf-control-visao-geral.png` regenerada sem avisos QML.
+
+
+## Rodada 14 (2026-12-30): teste de instalação limpa com Flatpak e backend incluído
+
+- **Backup:** estado anterior completo salvo em
+  `/home/turie/Backups/asustuf-armoury-backup-20261230-020714/` (tar.gz de
+  `/usr/local` backend/wrappers, polkit, units, `/etc/asustuf-policy-auto.json`,
+  `/var/lib/asustuf*`, configs/cache do usuário e dados do Flatpak, metadados e
+  `RESTORE.sh`).
+- **Problema encontrado:** o Flatpak levava somente a UI; removendo o backend
+  do host o aplicativo não funcionava. O manifesto passou a incluir o backend
+  do software (daemon/helper compilados, `bin/`, `driver/`, `packaging/`,
+  `systemd/`, `tools/`, `docs/`, GameVisual, `drm-lut`/`mk-icc`) e o
+  `Backend` ganhou `installHostBackend()`: localiza a implantação do Flatpak no
+  host, executa o instalador do pacote via `flatpak-spawn --host pkexec`,
+  instala root-owned em `/usr/local/lib/asustuf-armoury` e inicia
+  `asustufd.service`. A barra de erro da UI mostra o botão **Instalar backend
+  no sistema**; CLI equivalente: `flatpak run io.github.Turie_hermano.TufControl
+  --install-host`.
+- **Segundo problema encontrado:** após a instalação limpa, os self-tests
+  executados do backend root-owned falhavam ao tentar criar `__pycache__` em
+  `/usr/local/lib/asustuf-armoury/bin` (`policy-daemon` 21/22 e
+  `final-test --static` 17/22). Corrigido usando `PYTHONPYCACHEPREFIX` em
+  diretório temporário em todos os `py_compile` de self-test (e no
+  `build-all`); backend instalado passou a 22/22 e 22/22.
+- **Validação do teste limpo:** remoção total de backend, wrappers, regra
+  polkit, units, `/var/lib/asustuf*`, configs/cache e Flatpak; instalação
+  apenas do bundle; UI abriu com aviso e botão; `--install-host` instalou o
+  backend e iniciou `asustufd.service`; helper via pkexec sem regra temporária,
+  D-Bus, 7 jogos com ícones, 9 páginas + Modo manual sem avisos QML; bundle
+  gerado com `--runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo`.
+- **Release:** versão 0.3.0 (Cargo/PKGBUILD/metainfo), tag `v0.3` e release
+  GitHub com bundle + `SHA256SUMS`.

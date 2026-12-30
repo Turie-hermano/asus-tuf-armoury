@@ -492,6 +492,21 @@ Kirigami.ApplicationWindow {
             applyEcoRefreshAfterChange();
         }
     }
+    function installHostBackend() {
+        if (root.busy) return;
+        root.busy = true;
+        root.busyText = "Instalando backend no sistema…";
+        var r = parse(backend.installHostBackend());
+        root.busy = false;
+        if (r && r.ok === true) {
+            showToast("Backend instalado", true, r.warning ? String(r.warning) : "Backend instalado no sistema. Iniciando o serviço…");
+            root.refresh();
+            root.loadModes();
+            root.loadAddedGames();
+        } else {
+            showToast("Instalar backend", false, friendlyError(r));
+        }
+    }
     function applyEcoRefreshAfterChange() {
         if (root.ecoRefresh.enabled !== true || root.busy) return;
         var a = parse(backend.applyEcoRefresh());
@@ -1014,13 +1029,25 @@ Kirigami.ApplicationWindow {
             Rectangle {
                 visible: root.backendError.length > 0
                 Layout.fillWidth: true
-                Layout.preferredHeight: visible ? 34 : 0
+                Layout.preferredHeight: visible ? 42 : 0
                 color: theme.errorBg
-                Text {
-                    anchors.fill: parent; anchors.leftMargin: 28; anchors.rightMargin: 28
-                    verticalAlignment: Text.AlignVCenter
-                    text: root.backendError
-                    color: theme.errorText; font.pixelSize: 12; elide: Text.ElideRight
+                RowLayout {
+                    anchors.fill: parent; anchors.leftMargin: 28; anchors.rightMargin: 20; spacing: 12
+                    Text {
+                        Layout.fillWidth: true
+                        verticalAlignment: Text.AlignVCenter
+                        text: root.backendError
+                        color: theme.errorText; font.pixelSize: 12; elide: Text.ElideRight
+                    }
+                    AppButton {
+                        visible: backend.isFlatpak === true
+                        text: root.busy ? "Instalando…" : "Instalar backend no sistema"
+                        iconName: "settings"; iconFallback: "preferences-system"
+                        variant: "primary"
+                        implicitHeight: 30
+                        enabled: !root.busy
+                        onClicked: root.installHostBackend()
+                    }
                 }
             }
 

@@ -2390,12 +2390,15 @@ def run_self_test() -> int:
     for label, sp in shell_paths:
         p = subprocess.run(["sh", "-n", str(sp)], capture_output=True, text=True)
         check(f"sh -n {label}", p.returncode == 0, p.stderr.strip())
-    # python syntax
-    p = subprocess.run([sys.executable, "-m", "py_compile", str(ROOT / "bin/asustuf-gamevisual"),
-                        str(ROOT / "bin/asustuf-brightness"),
-                        str(ROOT / "bin/asustuf-eco-boot"), str(ROOT / "bin/asustuf-battery-test"),
-                        str(Path(__file__).resolve())],
-                       capture_output=True, text=True)
+    # python syntax (cache fora de instalação root-owned)
+    import tempfile
+    with tempfile.TemporaryDirectory() as _pycache:
+        p = subprocess.run([sys.executable, "-m", "py_compile", str(ROOT / "bin/asustuf-gamevisual"),
+                            str(ROOT / "bin/asustuf-brightness"),
+                            str(ROOT / "bin/asustuf-eco-boot"), str(ROOT / "bin/asustuf-battery-test"),
+                            str(Path(__file__).resolve())],
+                           capture_output=True, text=True,
+                           env=dict(os.environ, PYTHONPYCACHEPREFIX=_pycache))
     check("py_compile asustuf-gamevisual, brightness, eco-boot, battery-test e night-lab", p.returncode == 0, p.stderr.strip()[:200])
     check("bin/asustuf-eco-boot, asustuf-battery-test e asustuf-brightness presentes e executáveis",
           os.access(ROOT / "bin/asustuf-eco-boot", os.X_OK) and os.access(ROOT / "bin/asustuf-battery-test", os.X_OK)
