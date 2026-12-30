@@ -118,15 +118,22 @@ Uso: `asustuf-helper [--root DIR] <comando>`; saída sempre JSON.
   opt-in (ver seção própria abaixo); `enable`/`disable` exigem root, `status` e
   `--dry-run` funcionam sem root; `eco apply-boot-profile` é o comando interno
   da unit de boot;
+- `gpu-mode status|set <ultimate|standard|eco|optimized>|auto-mux <dgpu|igpu>` —
+  aplica os modos de GPU mutuamente exclusivos (escolher Ultimate/Standard/Eco
+  desliga o modo Otimizado; Otimizado ativa a política automática). `auto-mux` é
+  uso interno do daemon (exige modo Otimizado ativo; `dgpu` só na tomada com
+  cardwire Hybrid);
 - `policy auto status|enable [--dry-run]|disable [--dry-run]` — ativa/desativa o
-  serviço systemd opt-in da política automática AC↔bateria (ver seção própria);
-- `policy (--dry-run|--execute) [--simulate-ac auto|1|0]` — política Optimized:
-  AC → perfil Performance + cardwire Hybrid; bateria → painel iGPU (MUX ao vivo
-  se necessário) + perfil Quiet + cardwire Integrated (bloqueio eBPF). O PPD não
-  é alterado para não disputar o `platform_profile` com o asusd. Com a dGPU em
-  D3cold, a troca de `platform_profile` é **adiada** (`skipped=d3cold_preservado`)
-  para não acordar a GPU; `simulated` só é marcado quando a fonte simulada difere
-  da real; a ordem é perfil antes do cardwire.
+  serviço systemd opt-in da política automática AC↔bateria / modo Otimizado
+  (ver seção própria);
+- `policy (--dry-run|--execute) [--simulate-ac auto|1|0]` — política do modo
+  Otimizado: AC → painel na iGPU (MUX ao vivo se necessário) + perfil
+  Performance + cardwire Hybrid; bateria → painel na iGPU + perfil Quiet +
+  cardwire Integrated (bloqueio eBPF). O PPD não é alterado para não disputar o
+  `platform_profile` com o asusd. Com a dGPU em D3cold, a troca de
+  `platform_profile` é **adiada** (`skipped=d3cold_preservado`) para não acordar
+  a GPU; `simulated` só é marcado quando a fonte simulada difere da real; a ordem
+  é mux (se necessário) → perfil → cardwire.
 
 ### Eco no boot persistente (opt-in)
 
@@ -194,14 +201,26 @@ e restauram snapshot próprio.
 
 ### Política automática AC↔bateria (opt-in, padrão desligado)
 
-`bin/asustuf-policy-daemon` + `systemd/asustuf-policy.service` observam
-`/sys/class/power_supply` a cada 3 s (configurável com `--interval`). Quando a
-fonte muda (AC↔bateria) e permanece estável por 5 s (`--debounce`), o daemon
-executa `asustuf-helper --root <root> policy --execute` (política Optimized).
-Transições rápidas cancelam a pendência (sem debounce não há aplicação), cada
-mudança estável é aplicada uma única vez e falhas não entram em loop; o log
-fica em `/var/log/asustuf-eco/policy.log` e o último estado em
+`bin/asustuf-policy-daemon` + `systemd/asustuf-policy.service` são o **modo
+Otimizado** (também chamado de política automática AC↔bateria). Observam
+`/sys/class/power_supply` a cada 3 s (`--interval`); quando a fonte muda e
+permanece estável por 5 s (`--debounce`), executam `asustuf-helper --root
+<root> policy --execute`: na bateria aplicam painel iGPU + Quiet + cardwire
+Integrated (Eco); na tomada aplicam painel iGPU + Performance + cardwire Hybrid
+(base Standard). Transições rápidas cancelam a pendência e falhas não entram em
+loop; o log fica em `/var/log/asustuf-eco/policy.log` e o estado em
 `/var/lib/asustuf-policy/state.json`.
+
+Na tomada, o vigia de jogos do daemon consulta o uso da dGPU a cada ciclo (sem
+chamar `nvidia-smi` quando a dGPU está suspensa): se o uso ficar sustentado
+(padrão ≥ 15 % ou memória ≥ 600 MiB com uso ≥ 3 %, `start_samples=2`), chama
+`gpu-mode auto-mux dgpu` e o painel passa para a RTX 4060; após ociosidade
+sustentada (`stop_samples=4`) volta para a iGPU. Falhas de MUX entram em
+cooldown de 60 s. `gpu-mode status` mostra o modo efetivo; escolher
+Ultimate/Standard/Eco desliga a política (e o daemon) antes de aplicar o modo
+manual. A documentação oficial da ASUS descreve o Otimizado como Eco na bateria
+e Standard na tomada; a troca automática de MUX por jogo é inspirada no
+Advanced Optimus e usa o MUX ao vivo experimental já validado neste FX507VV.
 
 A unit é instalada pelo `packaging/PKGBUILD` em `/usr/lib/systemd/system/`, mas
 **não é habilitada** (padrão desligado). Controle pelo helper (e pela UI na
@@ -311,14 +330,16 @@ suspensão assistida opt-in (`suspend-then-hibernate` via drop-ins systemd),
 sincronização do modo de energia (política automática AC↔bateria) e 60 Hz no
 modo Eco (`asustuf-display-mode`). A aba Memória lista processos do usuário e
 permite encerrar selecionados (SIGTERM com confirmação e proteção de críticos).
-A aba Desempenho da GPU traz Ultimate/Standard/Eco/Otimizado com uma
-explicação simples em texto de como cada modo controla a tela interna (sem
-diagramas de ícones), alternância do painel com a sessão aberta, Eco no boot e
-processos usando a GPU. As 6 abas dividem a barra em partes iguais; a tela
+A aba Desempenho da GPU traz Ultimate/Standard/Eco/Otimizado (mutuamente
+exclusivos) com uma explicação simples em texto de como cada modo controla a
+tela interna (sem diagramas de ícones), alternância do painel com a sessão
+aberta, Eco no boot e processos usando a GPU; Otimizado é a política automática
+com auto-MUX em jogos na tomada e Eco na bateria. As 6 abas dividem a barra em partes iguais; a tela
 Início fixa o seletor de modos no rodapé acompanhando a altura da janela e a
 barra lateral não exibe mais o indicador "Serviço conectado". A aba Iluminação controla RGB do teclado
 via `kbd_rgb_mode`/`kbd_rgb_state` (Estático/Intermitente/Estroboscópio/Ciclo
-de cor, cor, tempo, brilho 0–3). A aba Áudio integra o Easy Effects e a aba
+de cor, cor no círculo + brilho da cor, tempo e brilho do teclado 0–3 em
+sliders de pontos `StepSlider` com os nomes abaixo). A aba Áudio integra o Easy Effects e a aba
 Monitor de recursos mostra histórico local de CPU/RAM, temperaturas,
 ventoinhas, GPU e memória/armazenamento. Página Sistema mantém resumo,
 suspensão/retorno, verificação, logs e seção **Avançado** recolhida; Atualizações

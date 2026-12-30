@@ -44,16 +44,20 @@ pub fn root_dir() -> PathBuf {
             return PathBuf::from(r);
         }
     }
-    if Path::new("bin/asustuf-gamevisual").is_file() {
-        if let Ok(cwd) = env::current_dir() {
-            return cwd;
-        }
-    }
+    // Prefere a raiz derivada do próprio executável (instalado em
+    // /usr/local/lib/asustuf-armoury ou no checkout de desenvolvimento) para
+    // não depender do diretório atual — importante para o helper root via
+    // pkexec e para o serviço do modo Otimizado.
     if let Ok(exe) = env::current_exe() {
         for anc in exe.ancestors().skip(1).take(4) {
             if anc.join("bin/asustuf-gamevisual").is_file() {
                 return anc.to_path_buf();
             }
+        }
+    }
+    if Path::new("bin/asustuf-gamevisual").is_file() {
+        if let Ok(cwd) = env::current_dir() {
+            return cwd;
         }
     }
     PathBuf::from("/usr/local/lib/asustuf-armoury")
@@ -927,7 +931,7 @@ pub fn policy_unit_text(root: &Path) -> String {
         "# {POLICY_UNIT_MARKER} (TUF Control; opt-in — desligado por padrão)\n\
 # Desative com: sudo asustuf-helper policy auto disable\n\
 [Unit]\n\
-Description=TUF Control — política automática AC/bateria (opt-in)\n\
+Description=TUF Control — modo Otimizado / política automática AC↔bateria (opt-in)\n\
 Documentation=file://{doc}\n\
 After=multi-user.target asusd.service cardwired.service\n\
 [Service]\n\

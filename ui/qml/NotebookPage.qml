@@ -388,7 +388,7 @@ Item {
                             ToggleCard {
                                 width: (toggleRow2.width - toggleRow2.spacing) / 2
                                 title: "Sincronização do modo de energia"
-                                description: "Na tomada: Desempenho e RTX liberada. Na bateria: Silencioso e RTX bloqueada (política automática)."
+                                description: "Ativa o modo Otimizado: na tomada a RTX assume em jogos; na bateria aplica Silencioso e bloqueia a RTX."
                                 iconName: "power_sync"; iconFallback: "system-run"
                                 checked: app.policyAutoEnabled === true
                                 busy: app.busy
@@ -547,24 +547,23 @@ Item {
                             subtitle: "Tela ligada direto na RTX 4060"
                             icon: "gpu_ultimate"; iconOn: "gpu_ultimate_on"; iconFallback: "video-display"
                             explanation: "A dGPU controla integralmente a tela interna, entregando o máximo de desempenho."
-                            active: app.muxState === "dgpu"
+                            active: app.ultimateActive
                             bullets: ["Maior desempenho em jogos e criação", "Mais consumo de energia — ideal na tomada"]
-                            buttonText: app.muxState === "dgpu" ? "Em uso" : "Ativar Ultimate"
+                            buttonText: app.ultimateActive ? "Em uso" : "Ativar Ultimate"
                             buttonVariant: "danger"
-                            buttonEnabled: !app.busy && app.muxState !== "dgpu" && !app.cwIntegrated
-                            disabledReason: app.cwIntegrated ? "Volte ao Standard e libere a RTX 4060 antes de ativar o Ultimate." : ""
+                            buttonEnabled: !app.busy && !app.ultimateActive
                             onClicked: app.activateUltimate()
                         }
                         ModeTile {
                             Layout.fillWidth: true
                             title: "Standard"
-                            subtitle: "Tela na Intel; RTX 4060 sob demanda"
+                            subtitle: "Tela sempre na Intel; RTX 4060 sob demanda"
                             icon: "gpu_standard"; iconOn: "gpu_standard_on"; iconFallback: "computer"
-                            explanation: "A tela interna é gerenciada pela iGPU; a dGPU precisa passar por ela para exibir a imagem."
-                            active: app.muxState !== "dgpu" && !app.cwIntegrated && !app.dgpuEco
-                            bullets: ["Equilíbrio para o uso diário", "A RTX pode ser usada por jogos e aplicativos"]
-                            buttonText: app.muxState === "dgpu" ? "Voltar ao Standard" : (app.cwIntegrated ? "Liberar RTX 4060" : "Em uso")
-                            buttonEnabled: !app.busy && (app.muxState === "dgpu" || app.cwIntegrated || app.dgpuEco)
+                            explanation: "A tela interna é gerenciada pela iGPU o tempo todo; a dGPU renderiza sob demanda e envia a imagem pela iGPU."
+                            active: app.standardActive
+                            bullets: ["Intel conduz a tela interna, inclusive em jogos", "RTX 4060 acelera jogos e aplicativos sob demanda"]
+                            buttonText: app.standardActive ? "Em uso" : "Usar Standard"
+                            buttonEnabled: !app.busy && !app.standardActive
                             onClicked: app.activateStandard()
                         }
                         ModeTile {
@@ -573,23 +572,28 @@ Item {
                             subtitle: "RTX 4060 bloqueada para economizar"
                             icon: "gpu_eco"; iconOn: "gpu_eco_on"; iconFallback: "battery-good"
                             explanation: "A dGPU fica bloqueada e desligada; a tela interna é controlada apenas pela iGPU, economizando bateria."
-                            active: app.muxState !== "dgpu" && app.cwIntegrated
+                            active: app.ecoActive
                             bullets: ["Menor consumo, temperatura e ruído", "Desempenho gráfico reduzido"]
-                            buttonText: app.muxState === "dgpu" ? "Indisponível no Ultimate" : (app.cwIntegrated ? "Em uso" : "Ativar Eco")
-                            buttonEnabled: !app.busy && app.muxState !== "dgpu" && !app.cwIntegrated
-                            disabledReason: app.muxState === "dgpu" ? "Volte ao Standard para escolher Eco." : ""
+                            buttonText: app.ecoActive ? "Em uso" : "Ativar Eco"
+                            buttonEnabled: !app.busy && !app.ecoActive
                             onClicked: app.activateEco()
                         }
                         ModeTile {
                             Layout.fillWidth: true
                             title: "Otimizado"
-                            subtitle: "Muda conforme a fonte e o uso"
+                            subtitle: "Automático: RTX em jogos; Eco na bateria"
                             icon: "gpu_auto"; iconOn: "gpu_auto_on"; iconFallback: "emblem-system"
-                            explanation: "Alterna automaticamente entre desempenho na tomada e economia na bateria."
-                            active: app.policyAutoEnabled === true
-                            bullets: ["Tomada: desempenho liberado", "Bateria: Silencioso e RTX bloqueada"]
-                            buttonText: app.policyAutoEnabled ? "Em uso" : "Ativar Otimizado"
-                            buttonEnabled: !app.busy && app.policyAutoEnabled !== true
+                            explanation: app.optimizedActive
+                                ? (app.power.on_ac === true
+                                    ? (app.muxState === "dgpu"
+                                        ? "Em uso: a RTX 4060 está controlando a tela interna para o jogo."
+                                        : "Em uso na tomada: a RTX 4060 assume a tela quando um jogo roda.")
+                                    : "Em uso na bateria: modo Eco (RTX 4060 bloqueada para economizar).")
+                                : "Na tomada, a RTX 4060 assume a tela interna quando um jogo roda. Na bateria, funciona como o modo Eco."
+                            active: app.optimizedActive
+                            bullets: ["Tomada: RTX assume a tela em jogos", "Bateria: economia como no modo Eco"]
+                            buttonText: app.optimizedActive ? "Em uso" : "Ativar Otimizado"
+                            buttonEnabled: !app.busy && !app.optimizedActive
                             onClicked: app.activateOptimized()
                         }
                     }
@@ -609,8 +613,14 @@ Item {
                                 Text {
                                     Layout.fillWidth: true
                                     text: app.muxState === "dgpu"
-                                          ? "A RTX 4060 controla diretamente a tela interna, com máximo desempenho."
-                                          : "A tela interna é gerenciada pela iGPU; a RTX 4060 entra quando necessário ou fica bloqueada no Eco."
+                                          ? (app.optimizedActive
+                                              ? "Modo Otimizado: a RTX 4060 assumiu a tela interna para o jogo em execução."
+                                              : "A RTX 4060 controla diretamente a tela interna, com máximo desempenho.")
+                                          : (app.optimizedActive
+                                              ? "Modo Otimizado: a tela fica na iGPU e passa para a RTX 4060 quando um jogo roda."
+                                              : (app.cwIntegrated
+                                                  ? "A RTX 4060 está bloqueada e a tela interna é controlada pela iGPU."
+                                                  : "A tela interna é gerenciada pela iGPU; a RTX 4060 renderiza sob demanda."))
                                     color: theme.textSoft; font.pixelSize: 12; wrapMode: Text.Wrap; lineHeight: 1.2
                                 }
                             }
@@ -619,8 +629,8 @@ Item {
                                 color: theme.textSoft; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true; lineHeight: 1.25
                             }
                             RowLayout { Layout.fillWidth: true; spacing: 8
-                                AppButton { text: "Ativar Ultimate"; variant: "danger"; enabled: !app.busy && app.muxState !== "dgpu" && !app.cwIntegrated; onClicked: app.activateUltimate() }
-                                AppButton { text: "Voltar para Standard"; variant: "ghost"; enabled: !app.busy && app.muxState === "dgpu"; onClicked: app.activateStandard() }
+                                AppButton { text: "Ativar Ultimate"; variant: "danger"; enabled: !app.busy && !app.ultimateActive; onClicked: app.activateUltimate() }
+                                AppButton { text: "Voltar para Standard"; variant: "ghost"; enabled: !app.busy && app.muxState === "dgpu" && !app.standardActive; onClicked: app.activateStandard() }
                             }
                         }
                         Card {
@@ -763,31 +773,30 @@ Item {
                                 colorValue: nb.lightColor
                                 swatches: ["#FFB000", "#FF3B30", "#34C759", "#00C7FF", "#5E5CE6", "#FF2D95", "#FFFFFF"]
                                 brightnessLabel: "Brilho da cor"
-                                hintText: "Escolha o tom e o brilho da cor. O brilho geral do teclado fica nos botões 0–3 abaixo."
+                                hintText: "Escolha o tom e o brilho da cor. O brilho geral do teclado fica na barra abaixo."
                                 wheelSize: 176
                                 onEdited: function(hex) { nb.lightColor = hex; }
                                 onCommitted: function(hex) { nb.lightColor = hex; }
                             }
                             Text { text: "Tempo"; color: theme.text2; font.pixelSize: 12; visible: nb.lightMode !== "static" }
-                            RowLayout {
-                                Layout.fillWidth: true; spacing: 8; visible: nb.lightMode !== "static"
-                                AppButton { text: "Lento"; variant: nb.lightSpeed === "slow" ? "primary" : "ghost"; implicitHeight: 34; onClicked: nb.lightSpeed = "slow" }
-                                AppButton { text: "Normal"; variant: nb.lightSpeed === "normal" ? "primary" : "ghost"; implicitHeight: 34; onClicked: nb.lightSpeed = "normal" }
-                                AppButton { text: "Rápido"; variant: nb.lightSpeed === "fast" ? "primary" : "ghost"; implicitHeight: 34; onClicked: nb.lightSpeed = "fast" }
-                            }
-                            Text { text: "Brilho do teclado: " + nb.brightnessLabel(nb.lightBrightness); color: theme.text2; font.pixelSize: 12 }
-                            RowLayout {
-                                Layout.fillWidth: true; spacing: 6
-                                Repeater {
-                                    model: [0, 1, 2, 3]
-                                    delegate: AppButton {
-                                        text: index === 0 ? "Off" : (index === 1 ? "Baixo" : (index === 2 ? "Médio" : "Alto"))
-                                        variant: nb.lightBrightness === index ? "primary" : "ghost"
-                                        implicitHeight: 34
-                                        Layout.fillWidth: true
-                                        onClicked: nb.lightBrightness = index
-                                    }
+                            StepSlider {
+                                Layout.fillWidth: true
+                                visible: nb.lightMode !== "static"
+                                labels: ["Lento", "Médio", "Rápido"]
+                                currentIndex: nb.lightSpeed === "slow" ? 0 : (nb.lightSpeed === "fast" ? 2 : 1)
+                                onSelected: function(index) {
+                                    nb.lightSpeed = index === 0 ? "slow" : (index === 2 ? "fast" : "normal");
                                 }
+                            }
+                            Text {
+                                text: "Brilho do teclado: " + nb.brightnessLabel(nb.lightBrightness)
+                                color: theme.text2; font.pixelSize: 12
+                            }
+                            StepSlider {
+                                Layout.fillWidth: true
+                                labels: ["Off", "Baixo", "Médio", "Alto"]
+                                currentIndex: Math.max(0, Math.min(3, Number(nb.lightBrightness || 0)))
+                                onSelected: function(index) { nb.lightBrightness = index; }
                             }
                             RowLayout {
                                 Layout.fillWidth: true; spacing: 8; Layout.topMargin: 4

@@ -22,7 +22,7 @@ Rectangle {
     property string explanation: ""   // texto simples sobre o modo (sem diagramas)
     signal clicked()
 
-    implicitHeight: explanation.length > 0 ? 332 : 250
+    implicitHeight: explanation.length > 0 ? 360 : 250
     color: "transparent"
 
     Canvas {

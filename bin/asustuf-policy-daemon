@@ -1,10 +1,19 @@
 #!/usr/bin/env python3
-"""Política automática AC↔bateria (opt-in) — TUF Control / ASUS TUF FX507VV.
+"""Modo Otimizado / política automática AC↔bateria (opt-in) — TUF Control / ASUS TUF FX507VV.
 
 Observa a fonte de energia em /sys/class/power_supply (poll simples, padrão 3 s)
 e, quando o estado AC↔bateria muda e permanece estável por um tempo de debounce
 (padrão 5 s), executa `asustuf-helper --root <root> policy --execute` (política
-Optimized). Roda como root via asustuf-policy.service; NÃO usa pkexec.
+Optimized): na tomada perfil Performance + cardwire Hybrid + painel na iGPU
+(base Standard); na bateria painel na iGPU + perfil Quiet + cardwire Integrated
+(comportamento Eco).
+
+Na tomada, o vigia de jogos consulta o uso da dGPU (sem acordá-la se estiver
+suspensa): com uso sustentado (>= 15% ou memória >= 600 MiB com uso >= 3%)
+move o painel para a dGPU via `gpu-mode auto-mux dgpu`; após ociosidade
+sustentada devolve o painel para a iGPU (`auto-mux igpu`). Na bateria não atua
+(o modo Otimizado vira Eco). Roda como root via asustuf-policy.service; NÃO
+usa pkexec.
 
 É OPT-IN e começa DESLIGADO: a unit é instalada (systemd/ e pacote) mas não é
 habilitada; `asustuf-helper policy auto enable` instala/ativa e
@@ -132,19 +141,19 @@ def summarize_result(res) -> str:
     return " ".join(parts)
 
 
-def run_helper_policy(root, helper) -> dict:
-    """Executa o helper (root) com policy --execute e devolve o JSON parseado."""
+def run_helper_json(root, helper, helper_args, timeout=180) -> dict:
+    """Executa o helper (root) com os argumentos dados e devolve o JSON parseado."""
     helper_p = Path(helper)
     if not helper_p.is_file():
         return {"ok": False, "error": f"helper não encontrado: {helper_p}"}
     env = os.environ.copy()
     env["ASUSTUF_ROOT"] = str(root)
     env["LC_ALL"] = "C"
-    cmd = [str(helper_p), "--root", str(root), "policy", "--execute"]
+    cmd = [str(helper_p), "--root", str(root)] + [str(a) for a in helper_args]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=180, env=env)
+        proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
-        return {"ok": False, "error": "timeout de 180s executando o helper policy --execute"}
+        return {"ok": False, "error": f"timeout de {timeout:g}s executando o helper {' '.join(map(str, helper_args))}"}
     except OSError as e:
         return {"ok": False, "error": f"falha ao executar helper: {e}"}
     out = (proc.stdout or "").strip()
@@ -164,6 +173,178 @@ def run_helper_policy(root, helper) -> dict:
         "stderr": err[-1000:],
         "error": "" if proc.returncode == 0 else "helper não retornou JSON",
     }
+
+
+def run_helper_policy(root, helper) -> dict:
+    """Executa o helper (root) com policy --execute e devolve o JSON parseado."""
+    return run_helper_json(root, helper, ["policy", "--execute"], timeout=180)
+
+
+def parse_nvidia_load_output(output: str) -> dict:
+    """Interpreta a saída de nvidia-smi --query-gpu=utilization.gpu,memory.used."""
+    for line in (output or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) < 2:
+            continue
+        try:
+            util = float(parts[0].replace("%", ""))
+            mem = float(parts[1].split()[0])
+        except Exception:
+            continue
+        return {"ok": True, "util": util, "mem_mb": mem}
+    return {"ok": False, "error": "saída inválida do nvidia-smi"}
+
+
+def nvidia_runtime_status() -> str:
+    """Lê power/runtime_status do dispositivo PCI NVIDIA (sem acordar a dGPU)."""
+    base = Path("/sys/bus/pci/devices")
+    try:
+        entries = sorted(base.iterdir())
+    except Exception:
+        return ""
+    for dev in entries:
+        try:
+            if read_text(dev / "vendor").lower() != "0x10de":
+                continue
+            cls = read_text(dev / "class").lower()
+            if not cls.startswith("0x03"):
+                continue
+            return read_text(dev / "power/runtime_status").lower()
+        except Exception:
+            continue
+    return ""
+
+
+def probe_gpu_load(timeout: float = 2.0) -> dict:
+    """Uso atual da dGPU. Não chama nvidia-smi se a dGPU estiver suspensa."""
+    state = nvidia_runtime_status()
+    if state in ("suspended", "d3cold"):
+        return {"ok": True, "util": 0.0, "mem_mb": 0.0, "runtime_status": state}
+    env = os.environ.copy()
+    env["LC_ALL"] = "C"
+    try:
+        proc = subprocess.run(
+            ["nvidia-smi", "--query-gpu=utilization.gpu,memory.used", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, errors="replace", timeout=timeout, env=env,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return {"ok": False, "error": f"nvidia-smi indisponível: {e}", "runtime_status": state}
+    if proc.returncode != 0:
+        return {"ok": False, "error": (proc.stderr or "").strip()[:200], "runtime_status": state}
+    parsed = parse_nvidia_load_output(proc.stdout)
+    parsed["runtime_status"] = state
+    return parsed
+
+
+class OptimizedGameWatcher:
+    """No modo Otimizado (AC), move o MUX para a dGPU quando um jogo/app exige
+    a GPU por amostras consecutivas e devolve o painel para a iGPU após
+    ociosidade sustentada. Na bateria não atua (política aplica Eco)."""
+
+    def __init__(self, root, helper, log_fn=None, probe_fn=None, mux_fn=None,
+                 threshold_util=15.0, threshold_mem_mb=600.0, min_mem_util=3.0,
+                 start_samples=2, stop_samples=4, cooldown_s=60.0, auto_active=False):
+        self.root = Path(root)
+        self.helper = Path(helper)
+        self.log_fn = log_fn or (lambda level, msg: None)
+        self.probe_fn = probe_fn or probe_gpu_load
+        self.mux_fn = mux_fn or (lambda target: run_helper_json(
+            self.root, self.helper, ["gpu-mode", "auto-mux", target], timeout=300))
+        self.threshold_util = float(threshold_util)
+        self.threshold_mem_mb = float(threshold_mem_mb)
+        self.min_mem_util = float(min_mem_util)
+        self.start_samples = max(1, int(start_samples))
+        self.stop_samples = max(1, int(stop_samples))
+        self.cooldown_s = max(0.0, float(cooldown_s))
+        self.active = bool(auto_active)
+        self.demand_count = 0
+        self.idle_count = 0
+        self.fail_until = 0.0
+
+    def log(self, level: str, msg: str) -> None:
+        try:
+            self.log_fn(level, msg)
+        except Exception as e:
+            print(f"falha ao logar: {e}: {msg}", file=sys.stderr)
+
+    def _demand(self, info) -> bool:
+        if not isinstance(info, dict) or info.get("ok") is not True:
+            return False
+        try:
+            util = float(info.get("util", 0) or 0)
+            mem = float(info.get("mem_mb", 0) or 0)
+        except Exception:
+            return False
+        return util >= self.threshold_util or (
+            mem >= self.threshold_mem_mb and util >= self.min_mem_util
+        )
+
+    def on_policy_applied(self, ac_online: bool, now: float) -> None:
+        # A política AC/bateria já deixou o painel na iGPU (baseline Standard/Eco).
+        self.active = False
+        self.demand_count = 0
+        self.idle_count = 0
+
+    def on_battery(self, now: float) -> None:
+        self.demand_count = 0
+        self.idle_count = 0
+        self.active = False
+
+    def step(self, ac_online: bool, now: float):
+        if not ac_online:
+            self.on_battery(now)
+            return None
+        if now < self.fail_until:
+            return None
+        info = self.probe_fn()
+        ok = isinstance(info, dict) and info.get("ok") is True
+        if self.active:
+            if ok and not self._demand(info):
+                self.idle_count += 1
+                if self.idle_count >= self.stop_samples:
+                    try:
+                        res = self.mux_fn("igpu")
+                    except Exception as e:
+                        res = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+                    ok2 = isinstance(res, dict) and res.get("ok") is True
+                    self.idle_count = 0
+                    if ok2:
+                        self.active = False
+                        self.demand_count = 0
+                        self.log("INFO", "modo Otimizado: uso intenso da GPU encerrado; painel de volta para a iGPU (Standard)")
+                        return {"action": "mux_igpu", "ok": True, "result": res}
+                    self.fail_until = now + self.cooldown_s
+                    self.log("WARN", f"modo Otimizado: falha ao voltar painel para a iGPU: {summarize_result(res)}")
+                    return {"action": "mux_igpu", "ok": False, "result": res}
+            else:
+                self.idle_count = 0
+            return None
+        if ok and self._demand(info):
+            self.demand_count += 1
+            if self.demand_count >= self.start_samples:
+                try:
+                    res = self.mux_fn("dgpu")
+                except Exception as e:
+                    res = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+                ok2 = isinstance(res, dict) and res.get("ok") is True
+                self.demand_count = 0
+                if ok2:
+                    self.active = True
+                    self.idle_count = 0
+                    self.log(
+                        "INFO",
+                        f"modo Otimizado: uso intenso da GPU detectado (util={info.get('util')}%, mem={info.get('mem_mb')} MiB); painel movido para a RTX 4060",
+                    )
+                    return {"action": "mux_dgpu", "ok": True, "result": res}
+                self.fail_until = now + self.cooldown_s
+                self.log("WARN", f"modo Otimizado: falha ao mover painel para a RTX 4060: {summarize_result(res)}")
+                return {"action": "mux_dgpu", "ok": False, "result": res}
+        else:
+            self.demand_count = 0
+        return None
 
 
 class PolicyRunner:
@@ -289,6 +470,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--log-file", default=str(DEFAULT_LOG))
     ap.add_argument("--state-file", default=str(DEFAULT_STATE))
     ap.add_argument("--power-supply-root", default=str(DEFAULT_POWER_ROOT))
+    ap.add_argument("--game-util-pct", type=float,
+                    default=float(os.environ.get("ASUSTUF_OPT_GPU_UTIL_PCT", "15")),
+                    help="uso mínimo da GPU (%%) para o modo Otimizado trocar o painel para a RTX (padrão 15)")
+    ap.add_argument("--game-mem-mb", type=float,
+                    default=float(os.environ.get("ASUSTUF_OPT_GPU_MEM_MB", "600")),
+                    help="memória mínima da GPU (MiB) com uso >= 3%% para o modo Otimizado (padrão 600)")
     ap.add_argument("--once", action="store_true", help="executa uma única avaliação (com --dry-run apenas imprime o plano)")
     ap.add_argument("--dry-run", action="store_true", help="não executa nem grava nada; imprime o plano JSON")
     ap.add_argument("--simulate-ac", choices=["auto", "1", "0"], default="auto", help="simula a fonte (somente com --dry-run)")
@@ -372,10 +559,22 @@ def cmd_daemon(args) -> int:
 
     signal.signal(signal.SIGTERM, handle)
     signal.signal(signal.SIGINT, handle)
+    watcher = OptimizedGameWatcher(
+        root=root,
+        helper=helper,
+        log_fn=lambda level, msg: append_log(args.log_file, level, msg),
+        threshold_util=args.game_util_pct,
+        threshold_mem_mb=args.game_mem_mb,
+    )
+    # Se o daemon reiniciou com o painel já na dGPU e o modo Otimizado ativo,
+    # assume que foi a troca automática de jogo (para poder voltar à iGPU).
+    init_st = run_helper_json(root, helper, ["gpu-mode", "status"], timeout=30)
+    if isinstance(init_st, dict) and init_st.get("mode") == "optimized" and init_st.get("panel_mux") == "dgpu":
+        watcher.active = True
     append_log(
         args.log_file,
         "INFO",
-        f"asustuf-policy-daemon iniciado: root={root} poll={args.interval:g}s debounce={args.debounce:g}s power_root={args.power_supply_root}",
+        f"asustuf-policy-daemon iniciado: root={root} poll={args.interval:g}s debounce={args.debounce:g}s power_root={args.power_supply_root} auto_game_mux={'dgpu' if watcher.active else 'igpu'}",
     )
     last_unknown = 0.0
     while not stop["flag"]:
@@ -386,8 +585,13 @@ def cmd_daemon(args) -> int:
                 append_log(args.log_file, "WARN", f"fonte AC/bateria indisponível em {args.power_supply_root}")
                 last_unknown = now
         else:
+            now = time.monotonic()
             try:
-                runner.step(ac, time.monotonic())
+                res = runner.step(ac, now)
+                if res is not None:
+                    watcher.on_policy_applied(ac, now)
+                else:
+                    watcher.step(ac, now)
             except Exception as e:
                 append_log(args.log_file, "WARN", f"erro no ciclo da política: {type(e).__name__}: {e}")
         end = time.monotonic() + args.interval
@@ -587,6 +791,78 @@ def run_self_test() -> int:
             "dry-run não criou log/estado",
             not dry_log.exists() and not dry_state.exists(),
         )
+
+        # --- vigia do modo Otimizado (auto-MUX por uso de GPU) ---
+        load = parse_nvidia_load_output("42, 350\n")
+        check(
+            "parse_nvidia_load_output lê utilização e memória",
+            load.get("ok") is True and load.get("util") == 42.0 and load.get("mem_mb") == 350.0
+            and parse_nvidia_load_output("lixo").get("ok") is False,
+        )
+        mux_calls: list[str] = []
+        def fake_mux(target):
+            mux_calls.append(target)
+            return {"ok": True, "changed": True, "panel_mux": target}
+        def probe(util, mem):
+            return lambda: {"ok": True, "util": util, "mem_mb": mem}
+        wlogs: list[tuple[str, str]] = []
+        w = OptimizedGameWatcher(
+            root=td, helper=td / "helper", log_fn=lambda lvl, msg: wlogs.append((lvl, msg)),
+            probe_fn=probe(0.0, 120.0), mux_fn=fake_mux,
+            threshold_util=15.0, threshold_mem_mb=600.0, start_samples=2, stop_samples=3, cooldown_s=60.0,
+        )
+        check("vigia: ocioso não troca o MUX", w.step(True, 1.0) is None and mux_calls == [])
+        check("vigia: bateria não aciona a dGPU", w.step(False, 2.0) is None and mux_calls == [])
+        w.probe_fn = probe(40.0, 200.0)
+        check("vigia: 1ª amostra de uso não troca", w.step(True, 3.0) is None and mux_calls == [])
+        r = w.step(True, 6.0)
+        check(
+            "vigia: uso sustentado move o painel para dgpu",
+            r is not None and r.get("action") == "mux_dgpu" and mux_calls == ["dgpu"] and w.active,
+        )
+        w.probe_fn = probe(0.0, 120.0)
+        check(
+            "vigia: ociosidade conta amostras antes de voltar",
+            w.step(True, 9.0) is None and w.step(True, 12.0) is None and mux_calls == ["dgpu"],
+        )
+        r = w.step(True, 15.0)
+        check(
+            "vigia: ociosidade sustentada devolve o painel para igpu",
+            r is not None and r.get("action") == "mux_igpu" and mux_calls == ["dgpu", "igpu"] and not w.active,
+        )
+        fail_calls: list[str] = []
+        def fail_mux(target):
+            fail_calls.append(target)
+            return {"ok": False, "error": "preflight falhou"}
+        w2 = OptimizedGameWatcher(
+            root=td, helper=td / "helper", probe_fn=probe(50.0, 100.0), mux_fn=fail_mux,
+            start_samples=2, stop_samples=3, cooldown_s=60.0,
+        )
+        w2.step(True, 0.0)
+        r = w2.step(True, 3.0)
+        check(
+            "vigia: falha no MUX não ativa e registra erro",
+            r is not None and r.get("ok") is False and not w2.active and fail_calls == ["dgpu"],
+        )
+        check(
+            "vigia: cooldown evita repetir a troca em loop",
+            w2.step(True, 10.0) is None and w2.step(True, 30.0) is None and fail_calls == ["dgpu"],
+        )
+        w2.step(True, 64.0)
+        w2.step(True, 67.0)
+        check("vigia: após cooldown tenta novamente", len(fail_calls) == 2)
+        w3 = OptimizedGameWatcher(
+            root=td, helper=td / "helper", probe_fn=probe(1.0, 2000.0), mux_fn=fake_mux,
+            start_samples=1, stop_samples=1, threshold_util=15.0, threshold_mem_mb=600.0,
+        )
+        check("vigia: memória alta com GPU parada não troca", w3.step(True, 1.0) is None)
+        w3.probe_fn = probe(5.0, 2000.0)
+        check(
+            "vigia: memória alta com uso mínimo move para dgpu",
+            w3.step(True, 2.0) is not None and w3.active and mux_calls[-1] == "dgpu",
+        )
+        w3.on_policy_applied(False, 3.0)
+        check("vigia: política aplicada limpa estado ativo", not w3.active and w3.demand_count == 0)
 
     print(f"\nSELF-TEST: {len(passes)} PASS, {len(fails)} FAIL")
     return 0 if not fails else 1

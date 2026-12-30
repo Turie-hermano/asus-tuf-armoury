@@ -145,9 +145,11 @@ helper (`asustuf-helper`) e pela página **Bateria** da UI:
 sudo asustuf-helper eco enable       # Eco no boot persistente (opt-in)
 asustuf-helper eco status            # JSON, sem root
 sudo asustuf-helper eco disable      # restaura drop-ins/configs/estado anterior
-sudo asustuf-helper policy auto enable   # política automática AC↔bateria (opt-in)
+sudo asustuf-helper policy auto enable   # modo Otimizado / política automática (opt-in)
 asustuf-helper policy auto status        # JSON, sem root
 sudo asustuf-helper policy auto disable  # desativa/remove a unit gerada
+asustuf-helper gpu-mode status           # modo de GPU ativo (JSON, sem root)
+sudo asustuf-helper gpu-mode set ultimate|standard|eco|optimized
 ```
 
 - **Eco no boot** grava drop-ins de systemd para o `cardwired` iniciar antes do
@@ -158,14 +160,23 @@ sudo asustuf-helper policy auto disable  # desativa/remove a unit gerada
   de boot e bloqueia a dGPU desde o boot (exige reboot para valer; um MUX dGPU
   posterior pode exigir logout/reboot). Desative antes de rodar
   `asustuf-eco-boot`, `asustuf-battery-test` e `asustuf-night-lab`.
-- **Política automática** é o serviço de sistema `asustuf-policy.service`
-  (`bin/asustuf-policy-daemon`), instalado mas não habilitado. Ele observa
-  AC↔bateria a cada ~3 s e só aplica a política Optimized após ~5 s de
-  estabilidade (debounce), registrando em `/var/log/asustuf-eco/policy.log`.
-  **Risco:** troca cardwire/perfil (e pode trocar o MUX ao vivo para iGPU) ao
-  conectar/desconectar o carregador. Desative com
-  `sudo asustuf-helper policy auto disable` — e antes dos testes de
-  eco-boot/bateria/laboratório noturno.
+- **Modo Otimizado / política automática** é o serviço de sistema
+  `asustuf-policy.service` (`bin/asustuf-policy-daemon`), instalado mas não
+  habilitado. Ele observa AC↔bateria a cada ~3 s e só aplica a política após
+  ~5 s de estabilidade (debounce), registrando em
+  `/var/log/asustuf-eco/policy.log`. Na **bateria** o modo vira Eco (painel na
+  iGPU, cardwire Integrated e perfil Quiet). Na **tomada** a base é Standard
+  (painel na iGPU, cardwire Hybrid e perfil Performance) e, quando um jogo ou
+  aplicativo exigente usa a dGPU de forma sustentada, o vigia do daemon move o
+  MUX para a RTX 4060 (a dGPU passa a conduzir a tela interna); após
+  ociosidade, o painel volta para a iGPU. O limiar padrão é uso ≥ 15 % ou
+  memória ≥ 600 MiB com uso ≥ 3 %, em amostras consecutivas, com cooldown em
+  caso de falha (`--game-util-pct`/`--game-mem-mb` ou `ASUSTUF_OPT_GPU_*`).
+  Escolher Ultimate/Standard/Eco desativa o modo Otimizado automaticamente.
+  **Risco:** a troca automática do MUX ao vivo é experimental e pode piscar a
+  tela ou exigir cuidado com suspensão; desative o modo Otimizado com
+  `sudo asustuf-helper policy auto disable` ou escolha Standard/Eco — e antes
+  dos testes de eco-boot/bateria/laboratório noturno.
 
 Ambos têm `--dry-run` no `enable`/`disable` para prévia sem root. Detalhes e
 como desfazer estão em [docs/software.md](docs/software.md).
@@ -197,8 +208,8 @@ A página **Definições do sistema** (acessível pelo notebook na Visão geral 
 
 - **Configuração do sistema:** núcleos P-Core/E-Core online, touchpad (KWin D-Bus), atalho da Tecla AC (em integração), suspensão assistida opt-in (`suspend-then-hibernate` do systemd), sincronização do modo de energia (política automática AC↔bateria) e 60 Hz somente no modo Eco.
 - **Memória:** processos do usuário que não são do sistema, com seleção e botão **Liberar** (SIGTERM com confirmação e proteção de processos críticos).
-- **Desempenho da GPU:** modos Ultimate, Standard, Eco e Otimizado, cada um com uma explicação simples em texto de como a tela interna é controlada, além dos processos usando a RTX 4060.
-- **Iluminação:** efeitos do RGB do teclado (Estático, Intermitente, Estroboscópio e Ciclo de cor), cor escolhida em círculo de cores + brilho da cor, tempo e brilho do teclado 0–3 via interface sysfs do `asus-nb-wmi`; o brilho da tela continua separado em Exibição → Tela e brilho.
+- **Desempenho da GPU:** quatro modos mutuamente exclusivos, cada um com explicação simples em texto: **Ultimate** (dGPU conduz a tela direto), **Standard** (iGPU conduz a tela o tempo todo; dGPU renderiza sob demanda, inclusive em jogos), **Eco** (dGPU bloqueada) e **Otimizado** (na tomada a RTX assume a tela quando um jogo roda; na bateria age como Eco), além dos processos usando a RTX 4060. A pesquisa oficial/foruns indica que o Otimizado do Armoury Crate é Eco na bateria + Standard na tomada e a troca de MUX por jogo é semelhante ao Advanced Optimus; no projeto ela é feita pelo vigia do daemon usando o MUX ao vivo já suportado no FX507VV.
+- **Iluminação:** efeitos do RGB do teclado (Estático, Intermitente, Estroboscópio e Ciclo de cor), cor escolhida em círculo de cores + brilho da cor; tempo e brilho do teclado 0–3 agora usam sliders de pontos (`StepSlider`) com os nomes abaixo de cada marcação, via interface sysfs do `asus-nb-wmi`; o brilho da tela continua separado em Exibição → Tela e brilho.
 - **Áudio:** Easy Effects (presets de alto-falantes e microfone, bypass) migrado para dentro do notebook.
 - **Monitor de recursos:** histórico local de CPU/RAM, temperaturas, ventoinhas, estado da GPU, memória/armazenamento e atalhos de diagnóstico.
 

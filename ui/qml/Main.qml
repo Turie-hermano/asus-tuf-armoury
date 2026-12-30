@@ -46,6 +46,7 @@ Kirigami.ApplicationWindow {
     property int currentPage: 0
     property string tradeoff: "preferEfficiency"
     property string muxTarget: ""
+    property string pendingGpuMode: "standard"
     property string ecoAction: "enable"
     property bool showAdvanced: false
     property string advancedResult: ""
@@ -95,6 +96,13 @@ Kirigami.ApplicationWindow {
     readonly property bool ecoEnabled: root.ecoBoot.enabled === true
     readonly property bool ecoEffective: root.ecoBoot.fully_applied === true
     readonly property bool policyAutoEnabled: root.policyAuto.enabled === true
+    // Modos de GPU mutuamente exclusivos. Em Otimizado, o comportamento do
+    // Eco na bateria e o painel na RTX durante jogos fazem parte do próprio
+    // modo (não marcam Eco/Ultimate/Standard como ativos).
+    readonly property bool optimizedActive: policyAutoEnabled
+    readonly property bool ultimateActive: !optimizedActive && muxState === "dgpu"
+    readonly property bool ecoActive: !optimizedActive && muxState !== "dgpu" && cwIntegrated
+    readonly property bool standardActive: !optimizedActive && !ultimateActive && !ecoActive
     readonly property bool driverCompatible: root.gpu.abi_ok === true
     readonly property string cwModeLower: String(cardwire.mode || "").toLowerCase()
     readonly property bool cwIntegrated: cwModeLower === "integrated"
@@ -273,21 +281,29 @@ Kirigami.ApplicationWindow {
         return out;
     }
     function modeDisplay() {
-        if (muxState === "dgpu") return "Ultimate";
-        if (cwIntegrated || dgpuEco) return "Eco";
+        if (root.optimizedActive) return "Otimizado";
+        if (root.ultimateActive) return "Ultimate";
+        if (root.ecoActive) return "Eco";
         return "Standard";
     }
     function modeSummary() {
-        if (muxState === "dgpu") return "Painel conectado à RTX 4060";
-        if (cwIntegrated || dgpuEco) return "Painel conectado à Intel • RTX 4060 em economia";
+        if (root.optimizedActive) {
+            if (root.power.on_ac !== true) return "Na bateria • economia como Eco (RTX 4060 bloqueada)";
+            if (root.muxState === "dgpu") return "Na tomada • RTX 4060 controlando a tela interna";
+            return "Na tomada • RTX 4060 assume a tela interna quando um jogo roda";
+        }
+        if (root.ultimateActive) return "Painel conectado à RTX 4060";
+        if (root.ecoActive) return "Painel conectado à Intel • RTX 4060 bloqueada";
         return "Painel conectado à Intel • RTX 4060 disponível";
     }
     function modeExplanation() {
-        if (muxState === "dgpu") return "O painel interno está ligado direto na RTX 4060, para máximo desempenho gráfico.";
-        if (cwIntegrated || dgpuEco) return "A RTX 4060 está bloqueada para novos usos e em economia máxima de energia.";
-        return "O painel interno está na Intel e a RTX 4060 pode ser usada por jogos e aplicativos quando necessário.";
+        if (root.optimizedActive) return "No modo Otimizado, a RTX 4060 assume a tela interna quando um jogo roda na tomada; na bateria o notebook funciona como no modo Eco.";
+        if (root.ultimateActive) return "O painel interno está ligado direto na RTX 4060, para máximo desempenho gráfico.";
+        if (root.ecoActive) return "A RTX 4060 está bloqueada e a tela interna é controlada apenas pela iGPU.";
+        return "A tela interna é gerenciada pela iGPU o tempo todo; a RTX 4060 renderiza jogos e aplicativos sob demanda.";
     }
     function gpuEconomyLabel() {
+        if (root.muxState === "dgpu") return "RTX 4060 ativa no painel";
         if (root.dgpuEco) return "Economia máxima ativa";
         if (root.cwIntegrated) return "RTX 4060 em economia";
         return "RTX 4060 disponível";
@@ -440,7 +456,7 @@ Kirigami.ApplicationWindow {
         setLast(label, r);
         busy = false; refresh();
         var a0 = String(args && args.length > 0 ? args[0] : "");
-        if (a0 === "cardwire" || a0 === "eco" || a0 === "policy" || a0 === "power-sync" || a0 === "mux") {
+        if (a0 === "cardwire" || a0 === "eco" || a0 === "policy" || a0 === "power-sync" || a0 === "mux" || a0 === "gpu-mode") {
             applyEcoRefreshAfterChange();
         }
     }
@@ -466,8 +482,14 @@ Kirigami.ApplicationWindow {
     }
     function activateOptimized() {
         if (busy) return;
-        if (root.policyAutoEnabled) { showToast("Modo Otimizado", true, "O modo Otimizado já está ativo."); return; }
-        runHelper("Ativar modo Otimizado", ["power-sync", "enable"]);
+        if (root.optimizedActive) { showToast("Modo Otimizado", true, "O modo Otimizado já está ativo."); return; }
+        if (root.muxState === "dgpu") {
+            root.pendingGpuMode = "optimized";
+            root.muxTarget = "igpu";
+            confirmMux.open();
+            return;
+        }
+        runHelper("Ativar Otimizado", ["gpu-mode", "set", "optimized"]);
     }
     function openNotebook(tab) {
         root.notebookTab = tab;
@@ -533,24 +555,41 @@ Kirigami.ApplicationWindow {
         runHelper("Perfil " + profileLabel(p), ["profile", "set", p]);
     }
     function activateUltimate() {
-        if (busy || muxState === "dgpu") return;
-        if (root.cwIntegrated) { showToast("Ativar Ultimate", false, "Volte ao Standard e libere a RTX 4060 antes de ativar o Ultimate."); return; }
-        muxTarget = "dgpu"; confirmMux.open();
+        if (busy || root.ultimateActive) return;
+        if (root.muxState === "dgpu") {
+            // Otimizado com o painel já na RTX (jogo em andamento): assume o
+            // Ultimate manual sem trocar o MUX.
+            runHelper("Ativar Ultimate", ["gpu-mode", "set", "ultimate"]);
+            return;
+        }
+        root.pendingGpuMode = "ultimate";
+        root.muxTarget = "dgpu";
+        confirmMux.open();
     }
     function activateStandard() {
-        if (busy) return;
-        if (muxState === "dgpu") { muxTarget = "igpu"; confirmMux.open(); return; }
-        if (cwIntegrated) { runHelper("Liberar RTX 4060", ["cardwire", "set", "hybrid"]); return; }
-        refresh();
+        if (busy || root.standardActive) return;
+        if (root.muxState === "dgpu") {
+            root.pendingGpuMode = "standard";
+            root.muxTarget = "igpu";
+            confirmMux.open();
+            return;
+        }
+        runHelper("Usar Standard", ["gpu-mode", "set", "standard"]);
     }
     function activateEco() {
-        if (busy) return;
-        if (muxState === "dgpu") { showToast("Ativar Eco", false, "Volte ao Standard para escolher Eco."); return; }
-        runHelper("Ativar Eco", ["cardwire", "set", "integrated"]);
+        if (busy || root.ecoActive) return;
+        if (root.muxState === "dgpu") {
+            root.pendingGpuMode = "eco";
+            root.muxTarget = "igpu";
+            confirmMux.open();
+            return;
+        }
+        runHelper("Ativar Eco", ["gpu-mode", "set", "eco"]);
     }
     function doMuxSwitch() {
-        var t = root.muxTarget;
-        runHelper(t === "dgpu" ? "Ativar Ultimate" : "Voltar ao Standard", ["mux", "switch", t]);
+        var mode = root.pendingGpuMode || (root.muxTarget === "dgpu" ? "ultimate" : "standard");
+        var labels = { ultimate: "Ativar Ultimate", standard: "Usar Standard", eco: "Ativar Eco", optimized: "Ativar Otimizado" };
+        runHelper(labels[mode] || "Modo de GPU", ["gpu-mode", "set", mode]);
     }
     function runGameVisual(id) {
         if (busy) return;
@@ -1099,7 +1138,7 @@ Kirigami.ApplicationWindow {
                                 Pill { visible: root.manualMode.active === true; label: "MODO MANUAL ATIVO • " + root.profileLabel(root.profileNow).toUpperCase(); tone: root.cAmber }
                                 Item { Layout.fillWidth: true }
                                 Text {
-                                    text: "Política automática: " + (root.policyAutoEnabled ? "ativada" : "desligada")
+                                    text: "Otimizado: " + (root.policyAutoEnabled ? "ativado" : "desligado")
                                     color: root.cMuted
                                     font.pixelSize: 11
                                 }
@@ -1364,15 +1403,15 @@ Kirigami.ApplicationWindow {
                                 RowLayout {
                                     Layout.fillWidth: true; spacing: 8
                                     AppButton { text: "Aplicar agora"; variant: "primary"; enabled: !root.busy; onClicked: root.runHelper("Aplicar modo otimizado", ["policy", "--execute"]) }
-                                    Pill { label: root.policyAutoEnabled ? "AUTOMÁTICO ATIVADO" : "AUTOMÁTICO DESLIGADO"; tone: root.policyAutoEnabled ? root.cAmber : root.cMuted }
+                                    Pill { label: root.policyAutoEnabled ? "OTIMIZADO ATIVADO" : "OTIMIZADO DESLIGADO"; tone: root.policyAutoEnabled ? root.cAmber : root.cMuted }
                                 }
                                 RowLayout {
                                     Layout.fillWidth: true; spacing: 8
-                                    AppButton { text: "Ativar automático"; variant: "ghost"; enabled: !root.busy && !root.policyAutoEnabled; onClicked: root.runHelper("Ativar modo automático", ["policy", "auto", "enable"]) }
-                                    AppButton { text: "Desativar automático"; variant: "quiet"; enabled: !root.busy && root.policyAutoEnabled; onClicked: root.runHelper("Desativar modo automático", ["policy", "auto", "disable"]) }
+                                    AppButton { text: "Ativar Otimizado"; variant: "ghost"; enabled: !root.busy && !root.policyAutoEnabled; onClicked: root.activateOptimized() }
+                                    AppButton { text: "Desativar Otimizado"; variant: "quiet"; enabled: !root.busy && root.policyAutoEnabled; onClicked: root.runHelper("Desativar Otimizado", ["policy", "auto", "disable"]) }
                                 }
                                 Text {
-                                    text: "A automação aplica o modo otimizado alguns segundos depois de conectar ou desconectar o carregador."
+                                    text: "O modo Otimizado é aplicado alguns segundos depois de conectar ou desconectar o carregador; na bateria ele age como o modo Eco."
                                     color: root.cMuted; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true
                                 }
                             }
@@ -1702,13 +1741,20 @@ Kirigami.ApplicationWindow {
     }
     C.Dialog {
         id: confirmMux
-        title: root.muxTarget === "dgpu" ? "Ativar Ultimate (painel na RTX 4060)?" : "Voltar o painel para a Intel?"
+        title: root.pendingGpuMode === "ultimate" ? "Ativar Ultimate (painel na RTX 4060)?"
+             : root.pendingGpuMode === "optimized" ? "Ativar Otimizado (painel volta para a Intel)?"
+             : root.pendingGpuMode === "eco" ? "Ativar Eco (painel volta para a Intel)?"
+             : "Usar Standard (painel volta para a Intel)?"
         modal: true; anchors.centerIn: parent; width: 580
         onAccepted: root.doMuxSwitch()
         contentItem: Text {
             text: root.muxTarget === "dgpu"
-                ? "A tela será movida para a RTX 4060 com a sessão aberta. Ela pode piscar por alguns segundos. Salve seu trabalho e prefira estar conectado à tomada. Enquanto o painel estiver na RTX 4060, não suspenda o notebook: volte ao Standard ou reinicie antes de fechar a tampa. Continuar?"
-                : "O painel voltará para a placa Intel com a sessão aberta. A tela pode piscar por alguns segundos. Continuar?"
+                ? "A tela será movida para a RTX 4060 com a sessão aberta. Ela pode piscar por alguns segundos. Salve seu trabalho e prefira estar conectado à tomada. Enquanto o painel estiver na RTX 4060, não suspenda o notebook: use o modo Standard ou reinicie antes de fechar a tampa. Continuar?"
+                : (root.pendingGpuMode === "eco"
+                    ? "O painel voltará para a placa Intel com a sessão aberta. A tela pode piscar por alguns segundos. Depois a RTX 4060 será bloqueada para economia. Continuar?"
+                    : (root.pendingGpuMode === "optimized"
+                        ? "O painel voltará para a placa Intel com a sessão aberta. A tela pode piscar por alguns segundos. No modo Otimizado, a RTX 4060 assume a tela interna quando um jogo roda e, na bateria, o notebook passa a funcionar como no modo Eco. Continuar?"
+                        : "O painel voltará para a placa Intel com a sessão aberta. A tela pode piscar por alguns segundos. A RTX 4060 fica disponível sob demanda e a Intel conduz a tela interna o tempo todo. Continuar?"))
             color: theme.textStrong; font.pixelSize: 13; wrapMode: Text.Wrap; lineHeight: 1.35
         }
         footer: RowLayout {
@@ -1716,7 +1762,10 @@ Kirigami.ApplicationWindow {
             Item { Layout.fillWidth: true }
             AppButton { text: "Cancelar"; variant: "ghost"; onClicked: confirmMux.reject() }
             AppButton {
-                text: root.muxTarget === "dgpu" ? "Ativar Ultimate" : "Voltar ao Standard"
+                text: root.pendingGpuMode === "ultimate" ? "Ativar Ultimate"
+                    : root.pendingGpuMode === "optimized" ? "Ativar Otimizado"
+                    : root.pendingGpuMode === "eco" ? "Ativar Eco"
+                    : "Usar Standard"
                 variant: root.muxTarget === "dgpu" ? "danger" : "primary"
                 onClicked: confirmMux.accept()
             }

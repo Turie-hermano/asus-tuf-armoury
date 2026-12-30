@@ -231,3 +231,29 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
   menções a SIGTERM; textos de Monitor e suspensão simplificados.
 - **Validação:** screenshots offscreen sem avisos QML das 8 páginas/abas e dos
   tamanhos 1440×900, 1440×720 e 1120×720; `asustuf-build-all` OK.
+
+
+## Rodada 6 (2026-12-30): modos de GPU separados, Otimizado com auto-MUX e sliders na iluminação
+
+- **Separação dos modos:** `gpu-mode` no helper e flags exclusivas na UI corrigem
+  o bug em que Otimizado e Standard apareciam "EM USO" ao mesmo tempo. Standard
+  mantém a iGPU conduzindo a tela o tempo todo; Eco bloqueia a dGPU; Ultimate
+  liga o painel direto na dGPU; Otimizado é a política automática (Eco na
+  bateria, base Standard na tomada) e agora conta com vigia de uso de GPU no
+  daemon: uso sustentado (≥15% ou ≥600 MiB com ≥3%) move o MUX para a dGPU e,
+  após ociosidade (4 amostras), devolve para a iGPU; falhas entram em cooldown
+  de 60s. Pesquisa em fóruns/DeepSeek confirma que o Otimizado oficial da ASUS
+  é Eco na bateria + Standard na tomada e que auto-MUX por jogo é semelhante ao
+  Advanced Optimus; no Linux a troca ao vivo é experimental (MUX já validado
+  neste FX507VV, mas suspender com painel na dGPU segue proibido).
+- **Helper/daemon:** `gpu-mode status|set|auto-mux`; plano AC agora inclui
+  `mux_switch igpu` quando o painel estava na dGPU; `root_dir()` passou a
+  preferir a raiz derivada do executável (evita helper instalado usar o checkout
+  pelo diretório atual). Testes: `policy-daemon --self-test` 35 PASS; transição
+  real reversível `gpu-mode set standard` (desligou a política, modo Standard) e
+  reativação da política (modo Otimizado, perfil preservado em Balanced).
+- **Iluminação:** `StepSlider.qml` com linha de pontos e nomes abaixo para Tempo
+  (Lento/Médio/Rápido) e Brilho do teclado (Off/Baixo/Médio/Alto).
+- **Pendências:** testar em jogo real a troca automática do MUX (entrada e
+  saída) e o retorno na suspensão; afinar limiares se necessário
+  (`--game-util-pct`, `--game-mem-mb`); capturas/README/software atualizados.

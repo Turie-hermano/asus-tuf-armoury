@@ -15,6 +15,7 @@
 //!   asustuf-helper [--root DIR] shortcut status|enable|disable
 //!   asustuf-helper [--root DIR] cardwire start|stop|status|set <integrated|hybrid>
 //!   asustuf-helper [--root DIR] eco status|enable [--dry-run]|disable [--dry-run]
+//!   asustuf-helper [--root DIR] gpu-mode status|set <ultimate|standard|eco|optimized>|auto-mux <dgpu|igpu>
 //!   asustuf-helper [--root DIR] policy auto status|enable [--dry-run]|disable [--dry-run]
 //!   asustuf-helper [--root DIR] policy (--dry-run|--execute) [--simulate-ac auto|1|0]
 //!
@@ -2384,6 +2385,211 @@ fn asus_profile_set(profile: &str, guard_d3cold: bool) -> Value {
     })
 }
 
+fn cardwire_mode_lower() -> String {
+    let cw = cardwire_state();
+    cw["mode_lower"]
+        .as_str()
+        .map(|s| s.to_ascii_lowercase())
+        .or_else(|| cw["mode"].as_str().map(|s| s.to_ascii_lowercase()))
+        .unwrap_or_default()
+}
+
+fn policy_auto_is_enabled(root: &Path) -> bool {
+    let st = policy_auto_status(root);
+    st["enabled"].as_bool() == Some(true) || st["active"].as_bool() == Some(true)
+}
+
+fn step_record(steps: &mut Vec<Value>, action: &str, result: Value) -> bool {
+    let ok = result.get("ok").and_then(|v| v.as_bool()) == Some(true);
+    steps.push(json!({"action": action, "ok": ok, "result": result}));
+    ok
+}
+
+fn gpu_mode_status(root: &Path) -> Value {
+    let auto = policy_auto_status(root);
+    let auto_enabled = auto["enabled"].as_bool() == Some(true);
+    let panel = panel_mux_state();
+    let cw_mode = cardwire_mode_lower();
+    let mode = if auto_enabled {
+        "optimized"
+    } else if panel == "dgpu" {
+        "ultimate"
+    } else if cw_mode == "integrated" {
+        "eco"
+    } else {
+        "standard"
+    };
+    json!({
+        "ok": true,
+        "mode": mode,
+        "policy_auto_enabled": auto_enabled,
+        "policy_auto_active": auto["active"].as_bool().unwrap_or(false),
+        "panel_mux": panel,
+        "cardwire_mode": cw_mode,
+        "ac_online": ac_online(),
+        "active": {
+            "ultimate": mode == "ultimate",
+            "standard": mode == "standard",
+            "eco": mode == "eco",
+            "optimized": mode == "optimized",
+        },
+    })
+}
+
+fn disable_policy_auto_for_gpu_mode(root: &Path) -> Result<Option<Value>, Value> {
+    let st = policy_auto_status(root);
+    if st["enabled"].as_bool() == Some(true) || st["active"].as_bool() == Some(true) {
+        let r = policy_auto_cmd(root, &["disable"]);
+        if r["ok"].as_bool() != Some(true) {
+            return Err(json!({"ok": false, "stage": "policy_auto_disable", "result": r}));
+        }
+        Ok(Some(r))
+    } else {
+        Ok(None)
+    }
+}
+
+fn gpu_mode_set(root: &Path, target: &str) -> Value {
+    if let Err(e) = need_root("gpu-mode set") {
+        return e;
+    }
+    let mut steps: Vec<Value> = Vec::new();
+    match target {
+        "ultimate" => {
+            match disable_policy_auto_for_gpu_mode(root) {
+                Ok(Some(dis)) => { step_record(&mut steps, "policy_auto_disable", dis); }
+                Ok(None) => {}
+                Err(e) => return e,
+            }
+            let cw = cardwire_mode_lower();
+            let cw_blocked = cardwire_state()["dgpu_blocked"].as_bool() == Some(true);
+            if cw == "integrated" || cw_blocked {
+                let r = cardwire_set("hybrid");
+                if !step_record(&mut steps, "cardwire_hybrid", r.clone()) {
+                    return json!({"ok": false, "stage": "cardwire_hybrid", "steps": steps, "result": r, "state": gpu_mode_status(root)});
+                }
+            }
+            if panel_mux_state() != "dgpu" {
+                let sw = mux_switch(root, "dgpu");
+                if !step_record(&mut steps, "mux_switch_dgpu", sw.clone()) {
+                    return json!({"ok": false, "stage": "mux_switch_dgpu", "steps": steps, "result": sw, "state": gpu_mode_status(root)});
+                }
+            }
+        }
+        "standard" => {
+            match disable_policy_auto_for_gpu_mode(root) {
+                Ok(Some(dis)) => { step_record(&mut steps, "policy_auto_disable", dis); }
+                Ok(None) => {}
+                Err(e) => return e,
+            }
+            if panel_mux_state() == "dgpu" {
+                let sw = mux_switch(root, "igpu");
+                if !step_record(&mut steps, "mux_switch_igpu", sw.clone()) {
+                    return json!({"ok": false, "stage": "mux_switch_igpu", "steps": steps, "result": sw, "state": gpu_mode_status(root)});
+                }
+            }
+            let cw = cardwire_mode_lower();
+            let cw_blocked = cardwire_state()["dgpu_blocked"].as_bool() == Some(true);
+            if cw != "hybrid" || cw_blocked {
+                let r = cardwire_set("hybrid");
+                if !step_record(&mut steps, "cardwire_hybrid", r.clone()) {
+                    return json!({"ok": false, "stage": "cardwire_hybrid", "steps": steps, "result": r, "state": gpu_mode_status(root)});
+                }
+            }
+        }
+        "eco" => {
+            match disable_policy_auto_for_gpu_mode(root) {
+                Ok(Some(dis)) => { step_record(&mut steps, "policy_auto_disable", dis); }
+                Ok(None) => {}
+                Err(e) => return e,
+            }
+            if panel_mux_state() == "dgpu" {
+                let sw = mux_switch(root, "igpu");
+                if !step_record(&mut steps, "mux_switch_igpu", sw.clone()) {
+                    return json!({"ok": false, "stage": "mux_switch_igpu", "steps": steps, "result": sw, "state": gpu_mode_status(root)});
+                }
+            }
+            let cw = cardwire_mode_lower();
+            let cw_blocked = cardwire_state()["dgpu_blocked"].as_bool() == Some(true);
+            if cw != "integrated" || !cw_blocked {
+                let r = cardwire_set("integrated");
+                if !step_record(&mut steps, "cardwire_integrated", r.clone()) {
+                    return json!({"ok": false, "stage": "cardwire_integrated", "steps": steps, "result": r, "state": gpu_mode_status(root)});
+                }
+            }
+        }
+        "optimized" => {
+            let st = policy_auto_status(root);
+            if st["enabled"].as_bool() != Some(true) || st["active"].as_bool() != Some(true) {
+                let r = policy_auto_cmd(root, &["enable"]);
+                if !step_record(&mut steps, "policy_auto_enable", r.clone()) {
+                    return json!({"ok": false, "stage": "policy_auto_enable", "steps": steps, "result": r, "state": gpu_mode_status(root)});
+                }
+            }
+            let applied = policy_execute(root, "auto");
+            if !step_record(&mut steps, "policy_apply", applied.clone()) {
+                return json!({"ok": false, "stage": "policy_apply", "steps": steps, "result": applied, "state": gpu_mode_status(root)});
+            }
+        }
+        _ => {
+            return json!({"ok": false, "error": format!("modo inválido: {target}"), "usage": "gpu-mode set <ultimate|standard|eco|optimized>"});
+        }
+    }
+    let state = gpu_mode_status(root);
+    json!({
+        "ok": state["mode"].as_str() == Some(target),
+        "mode": target,
+        "state": state,
+        "steps": steps,
+    })
+}
+
+fn gpu_mode_auto_mux(root: &Path, target: &str) -> Value {
+    if let Err(e) = need_root("gpu-mode auto-mux") {
+        return e;
+    }
+    if !policy_auto_is_enabled(root) {
+        return json!({"ok": false, "error": "modo Otimizado não está ativo"});
+    }
+    match target {
+        "dgpu" => {
+            if !ac_online() {
+                return json!({"ok": false, "error": "auto-mux dgpu só é permitido na tomada"});
+            }
+            let cw = cardwire_mode_lower();
+            if cw != "hybrid" {
+                return json!({"ok": false, "error": format!("cardwire precisa estar em Hybrid (atual: {cw})"), "cardwire_mode": cw});
+            }
+            if panel_mux_state() == "dgpu" {
+                return json!({"ok": true, "changed": false, "target": "dgpu", "panel_mux": "dgpu"});
+            }
+            let sw = mux_switch(root, "dgpu");
+            json!({"ok": sw["ok"] == true, "changed": true, "target": "dgpu", "panel_mux": panel_mux_state(), "mux": sw})
+        }
+        "igpu" => {
+            if panel_mux_state() == "igpu" {
+                return json!({"ok": true, "changed": false, "target": "igpu", "panel_mux": "igpu"});
+            }
+            let sw = mux_switch(root, "igpu");
+            json!({"ok": sw["ok"] == true, "changed": true, "target": "igpu", "panel_mux": panel_mux_state(), "mux": sw})
+        }
+        _ => json!({"ok": false, "error": "uso: gpu-mode auto-mux <dgpu|igpu>"}),
+    }
+}
+
+fn gpu_mode_cmd(root: &Path, rest: &[&str]) -> Value {
+    match rest.first().copied().unwrap_or("status") {
+        "status" => gpu_mode_status(root),
+        "set" => gpu_mode_set(root, rest.get(1).copied().unwrap_or("")),
+        "auto-mux" => gpu_mode_auto_mux(root, rest.get(1).copied().unwrap_or("")),
+        other => json!({
+            "ok": false,
+            "error": format!("subcomando inválido: {other}"),
+            "usage": "gpu-mode status|set <ultimate|standard|eco|optimized>|auto-mux <dgpu|igpu>",
+        }),
+    }
+}
+
 fn policy_plan(simulate_ac: &str, _root: &Path) -> (Value, bool, &'static str) {
     let actual_ac = ac_online();
     let ac = match simulate_ac {
@@ -2400,12 +2606,14 @@ fn policy_plan(simulate_ac: &str, _root: &Path) -> (Value, bool, &'static str) {
     let policy_name;
     if ac {
         policy_name = "optimized-ac";
-        // Em AC: perfil Performance antes de liberar a dGPU (Hybrid no cardwire).
+        // Modo Otimizado na tomada: base Standard (iGPU conduz a tela; dGPU
+        // sob demanda em Hybrid). Se o painel estava em dgpu, volta para a
+        // iGPU; o vigia de jogos do daemon troca para dgpu quando um jogo roda.
+        if panel == "dgpu" {
+            steps.push(json!({"action": "mux_switch", "target": "igpu", "reason": "baseline do modo Otimizado (tela na iGPU)"}));
+        }
         steps.push(json!({"action": "asus_profile", "profile": "Performance"}));
         steps.push(json!({"action": "cardwire", "mode": "hybrid"}));
-        if panel == "dgpu" {
-            steps.push(json!({"action": "keep_mux", "reason": "dGPU em uso no MUX durante AC"}));
-        }
     } else {
         policy_name = "optimized-battery";
         // Em bateria: painel na iGPU, perfil Quiet antes do bloqueio. O helper
@@ -2443,15 +2651,6 @@ fn policy_execute(root: &Path, simulate_ac: &str) -> Value {
         return json!({"ok": false, "error": "execute nao aceita --simulate-ac; use --dry-run"});
     }
     let (plan, _ac, _profile) = policy_plan("auto", root);
-    if plan["ac_online"] != true {
-        // Em bateria: garante painel na iGPU antes de bloquear.
-        if panel_mux_state() == "dgpu" {
-            let sw = mux_switch(root, "igpu");
-            if sw["ok"] != true {
-                return json!({"ok": false, "stage": "mux_switch igpu", "plan": plan, "step": sw});
-            }
-        }
-    }
     let mut results = Vec::new();
     let mut all_ok = true;
     let mut deferred: Vec<String> = Vec::new();
@@ -2459,6 +2658,14 @@ fn policy_execute(root: &Path, simulate_ac: &str) -> Value {
         for st in steps {
             let action = st["action"].as_str().unwrap_or("");
             let r = match action {
+                "mux_switch" => {
+                    let target = st["target"].as_str().unwrap_or("igpu");
+                    if panel_mux_state() == target {
+                        json!({"ok": true, "skipped": "already_in_mux", "panel_mux": panel_mux_state()})
+                    } else {
+                        mux_switch(root, target)
+                    }
+                }
                 "cardwire" => cardwire_set(st["mode"].as_str().unwrap_or("hybrid")),
                 "asus_profile" => asus_profile_set(st["profile"].as_str().unwrap_or("Balanced"), true),
                 _ => json!({"ok": true, "skipped": true, "action": action}),
@@ -2578,6 +2785,7 @@ fn main() {
         "eco-refresh" => eco_refresh_cmd(&rest),
         "modern-standby" => modern_standby_cmd(&rest),
         "power-sync" => power_sync_cmd(&root, &rest),
+        "gpu-mode" => gpu_mode_cmd(&root, &rest),
         "manual" => manual_mode_cmd(&rest),
         "shortcut" => shortcut_cmd(&rest),
         "cardwire" => match rest.first().copied() {
@@ -2646,7 +2854,7 @@ fn main() {
         _ => json!({
             "ok": false,
             "error": "comando desconhecido",
-            "usage": "asustuf-helper [--root DIR] status|selftest|wake-check|mux ...|brightness ...|keyboard-rgb ...|cpu-cores ...|cardwire ...|eco ...|policy auto ...|policy ...",
+            "usage": "asustuf-helper [--root DIR] status|selftest|wake-check|mux ...|gpu-mode ...|brightness ...|keyboard-rgb ...|cpu-cores ...|cardwire ...|eco ...|policy auto ...|policy ...",
         }),
     };
     println!("{}", serde_json::to_string_pretty(&out).unwrap_or_else(|_| "{}".into()));
