@@ -257,3 +257,38 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
 - **Pendências:** testar em jogo real a troca automática do MUX (entrada e
   saída) e o retorno na suspensão; afinar limiares se necessário
   (`--game-util-pct`, `--game-mem-mb`); capturas/README/software atualizados.
+
+
+## Rodada 7 (2026-12-30): detector de jogos no modo Otimizado
+
+- **Novo detector `bin/asustuf-game-detect`:** lê `/proc` e fontes dos
+  usuários; detecta Hytale (`HytaleClient`, não o launcher), Steam/Proton
+  (`reaper SteamLaunch AppId=...`, `SteamAppId`/`SteamGameId`/
+  `STEAM_COMPAT_DATA_PATH`, `compatdata/<appid>/pfx`, appmanifest/bibliotecas;
+  DMC5 601150), Lutris (`pga.db` + `~/.config/lutris/games/*.yml` exe/prefixo +
+  `LUTRIS_GAME_UUID`; NFS Carbon/Most Wanted/U2), nativos/AppImage com
+  `.desktop Categories=Game` (emuladores ignorados), recompilados conhecidos
+  (SoH/`soh`/`soh.elf`, 2Ship/`2s2h.elf`, Zelda64 Recompiled, SM64, DK64,
+  Star Fox 64, Perfect Dark, re3/reVC/reLCS, OpenGOAL; Flatpaks
+  `com.shipofharkinian.soh`/`.twoship`) e RecompLauncher
+  (`RECOMPLAUNCHER`/`RECOMPLAUNCHER_DATA`). Launchers/steamwebhelper/
+  pressure-vessel/serviços Wine/emuladores não contam.
+- **Integração:** vigia do `asustuf-policy-daemon` combina detector (prioridade,
+  troca na 1ª amostra, mantém painel na RTX enquanto o jogo existe, volta após
+  4 amostras sem jogo/uso) com fallback de uso de GPU para jogos desconhecidos;
+  cache de 30 s para configs (~20 ms/consulta). `install-host` instala o
+  symlink `/usr/local/bin/asustuf-game-detect`.
+- **Pesquisa (agente DeepSeek + fontes):** Lutris `LUTRIS_GAME_UUID`; Steam
+  `reaper SteamLaunch AppId=`; Proton `wine64-preloader`/prefixo e helpers;
+  Hytale launcher vs cliente; RecompLauncher/Flatpaks SoH/2Ship; riscos de
+  `.desktop Categories=Game` e Wayland sem API global de janelas.
+- **Validação:** `asustuf-game-detect --self-test` 13 PASS (inclui DMC5 via
+  `wine64-preloader`, `reaper`, Hytale, Lutris, recompilados, RecompLauncher,
+  flatpaks, launchers/emuladores ignorados); `policy-daemon --self-test` 41
+  PASS; teste com processos sintéticos reais no `/proc` detectou os cenários e
+  voltou a "nenhum jogo" após encerrar; `final-test --static` 22 PASS;
+  `cargo test` 17/17; sem avisos QML.
+- **Pendências:** abrir Hytale/DMC5/Lutris de verdade e conferir nos logs do
+  `asustuf-policy.service` (`jogo detectado [...]`) a troca e o retorno do MUX;
+  afinar limiares de fallback se necessário; recompilados sem `.desktop` fora
+  das assinaturas conhecidas ainda dependem do fallback de GPU.

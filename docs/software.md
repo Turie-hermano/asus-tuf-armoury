@@ -211,12 +211,35 @@ Integrated (Eco); na tomada aplicam painel iGPU + Performance + cardwire Hybrid
 loop; o log fica em `/var/log/asustuf-eco/policy.log` e o estado em
 `/var/lib/asustuf-policy/state.json`.
 
-Na tomada, o vigia de jogos do daemon consulta o uso da dGPU a cada ciclo (sem
-chamar `nvidia-smi` quando a dGPU está suspensa): se o uso ficar sustentado
-(padrão ≥ 15 % ou memória ≥ 600 MiB com uso ≥ 3 %, `start_samples=2`), chama
-`gpu-mode auto-mux dgpu` e o painel passa para a RTX 4060; após ociosidade
-sustentada (`stop_samples=4`) volta para a iGPU. Falhas de MUX entram em
-cooldown de 60 s. `gpu-mode status` mostra o modo efetivo; escolher
+Na tomada, o vigia de jogos do daemon usa **detecção explícita de processos**
+(`bin/asustuf-game-detect`) com fallback de uso da dGPU. O detector reconhece:
+- **Hytale:** processo `HytaleClient` (Flatpak `com.hypixel.HytaleLauncher`),
+  ignorando o launcher aberto sem jogo;
+- **Steam/Proton:** sessão `reaper SteamLaunch AppId=<id>` válida por
+  `appmanifest`, variáveis `SteamAppId`/`SteamGameId`/`STEAM_COMPAT_DATA_PATH`/
+  `WINEPREFIX` e prefixos `compatdata/<appid>/pfx` (ex.: DMC5 appid 601150),
+  ignorando `steamwebhelper`, `pressure-vessel` e serviços Wine (`services.exe`,
+  `winedevice.exe`, `wineserver`, etc.);
+- **Lutris:** `~/.local/share/lutris/pga.db` + `~/.config/lutris/games/*.yml`
+  (exe/prefixo) e `LUTRIS_GAME_UUID`, casando prefixo Wine/executável do jogo;
+- **nativos/portas:** entradas `.desktop` `Categories=Game` cujo executável
+  casa com o processo (emuladores com `Emulator` são ignorados), AppImage pelo
+  `APPIMAGE` e flatpaks conhecidos;
+- **recompilados:** assinaturas conhecidas (Ship of Harkinian/`soh`/`soh.elf`,
+  2Ship/`2s2h.elf`, Zelda64 Recompiled, SM64, DK64, Star Fox 64, Perfect Dark,
+  re3/reVC/reLCS, OpenGOAL), Flatpaks `com.shipofharkinian.soh`/`.twoship` e
+  qualquer jogo com `RECOMPLAUNCHER`/`RECOMPLAUNCHER_DATA` cujo processo não
+  seja o launcher/helper/crash/updater.
+
+Sem jogo reconhecido, o fallback usa uso sustentado da dGPU (padrão ≥ 15 % ou
+memória ≥ 600 MiB com uso ≥ 3 %, `start_samples=2`) para jogos desconhecidos.
+Com jogo detectado, o vigia move o painel na 1ª amostra (`gpu-mode auto-mux
+dgpu`), mantém o painel na RTX enquanto o jogo existir (mesmo ocioso) e volta
+para a iGPU após `stop_samples=4` sem jogo/uso; falhas de MUX entram em cooldown
+de 60 s. O daemon roda como root para ler `/proc/<pid>/environ` de todos os
+usuários; o CLI `asustuf-game-detect --human` mostra os jogos detectados e
+`--self-test` cobre launchers, Proton/DMC5, Lutris, Hytale, desktop e
+recompilados (13 PASS). `gpu-mode status` mostra o modo efetivo; escolher
 Ultimate/Standard/Eco desliga a política (e o daemon) antes de aplicar o modo
 manual. A documentação oficial da ASUS descreve o Otimizado como Eco na bateria
 e Standard na tomada; a troca automática de MUX por jogo é inspirada no
@@ -339,7 +362,10 @@ Início fixa o seletor de modos no rodapé acompanhando a altura da janela e a
 barra lateral não exibe mais o indicador "Serviço conectado". A aba Iluminação controla RGB do teclado
 via `kbd_rgb_mode`/`kbd_rgb_state` (Estático/Intermitente/Estroboscópio/Ciclo
 de cor, cor no círculo + brilho da cor, tempo e brilho do teclado 0–3 em
-sliders de pontos `StepSlider` com os nomes abaixo). A aba Áudio integra o Easy Effects e a aba
+sliders de pontos `StepSlider` com os nomes abaixo). O modo Otimizado usa o
+detector `bin/asustuf-game-detect` (Steam/Proton via reaper/SteamAppId/compatdata,
+Lutris via pga.db/YAML, Hytale via HytaleClient, `.desktop` Game, recompilados e
+RecompLauncher) com fallback de uso de GPU. A aba Áudio integra o Easy Effects e a aba
 Monitor de recursos mostra histórico local de CPU/RAM, temperaturas,
 ventoinhas, GPU e memória/armazenamento. Página Sistema mantém resumo,
 suspensão/retorno, verificação, logs e seção **Avançado** recolhida; Atualizações

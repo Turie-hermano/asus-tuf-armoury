@@ -82,6 +82,8 @@ PYTHON_SCRIPTS = (
     "bin/asustuf-keyboard-rgb",
     "bin/asustuf-cpu-cores",
     "bin/asustuf-display-mode",
+    "bin/asustuf-game-detect",
+    "bin/asustuf-policy-daemon",
     "tools/extract-gamevisual-luts.py",
 )
 

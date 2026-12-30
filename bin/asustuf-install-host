@@ -62,7 +62,8 @@ for pair in \
     "asustuf-control:$DEST/bin/asustuf-control" \
     "asustuf-keyboard-rgb:$DEST/bin/asustuf-keyboard-rgb" \
     "asustuf-cpu-cores:$DEST/bin/asustuf-cpu-cores" \
-    "asustuf-display-mode:$DEST/bin/asustuf-display-mode"; do
+    "asustuf-display-mode:$DEST/bin/asustuf-display-mode" \
+    "asustuf-game-detect:$DEST/bin/asustuf-game-detect"; do
     name="${pair%%:*}"
     target="${pair#*:}"
     if [ "$name" = "asustuf-control" ]; then

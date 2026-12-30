@@ -1,0 +1,1212 @@
+#!/usr/bin/env python3
+"""Detector de jogos em execução no Linux para o modo Otimizado do TUF Control.
+
+Reconhece, sem depender apenas do uso da GPU:
+- jogos nativos Linux (Steam/desktop/Flatpak/AppImage), incluindo Hytale
+  (cliente `HytaleClient` dentro do Flatpak `com.hypixel.HytaleLauncher`);
+- jogos via Steam Proton/Wine (pelas bibliotecas Steam, appmanifest e
+  `SteamAppId`/`STEAM_COMPAT_DATA_PATH`/prefixo `compatdata/<appid>/pfx`);
+- jogos do Lutris (lê `pga.db` e os YAMLs de `~/.config/lutris/games`, prefixos
+  Wine e executáveis nativos);
+- jogos recompilados/portas conhecidos (Ship of Harkinian, 2Ship, Zelda64
+  Recompiled, SM64, DK64, Star Fox 64, Perfect Dark, re3/reVC, OpenGOAL etc.),
+  além de qualquer jogo instalado com entrada `.desktop` `Categories=Game`.
+
+Uso:
+  asustuf-game-detect            # JSON com os jogos detectados agora
+  asustuf-game-detect --human    # lista legível
+  asustuf-game-detect --self-test
+
+Como root (daemon da política) consegue ler /proc/*/environ de todos os
+usuários; como usuário comum lê os próprios processos. A saída é sempre JSON
+válido em stdout (exceto --self-test/--human).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import pwd
+import re
+import shlex
+import sqlite3
+import sys
+import time
+import traceback
+
+APP_NAME = "asustuf-game-detect"
+
+# Nomes de processos que são lançadores/auxiliares e nunca contam como jogo.
+LAUNCHER_NAMES = {
+    "steam", "steamwebhelper", "steamwebhelper.sh", "steam-launch-wrapper",
+    "steam-runtime", "steam-runtime-launch", "reaper", "reaper_linux_x86_64",
+    "pressure-vessel", "pressure-vessel-wrap", "pv-runtime", "pv-bwrap",
+    "lutris", "lutris-wrapper", "heroic", "heroicgameslauncher", "bottles",
+    "bottles-cli", "recomplauncher", "recomplauncher-handler",
+    "recomplauncher.bin", "hytale-launcher", "hytale-launcher-wrapper",
+    "bwrap", "flatpak", "flatpak-spawn", "xdg-dbus-proxy", "xdg-desktop-portal",
+    "steamerrorreporter", "steamservice", "steamservice.exe",
+    "umu-run", "gamescope", "gptokeyb", "portexecutable", "steamwebhelper.sh",
+}
+
+# Processos internos do Wine/Proton que herdam env do jogo mas não são o jogo.
+WINE_SYSTEM_NAMES = {
+    "wineserver", "wineboot", "wineboot.exe", "winedevice.exe", "services.exe",
+    "plugplay.exe", "explorer.exe", "rpcss.exe", "svchost.exe", "conhost.exe",
+    "cmd.exe", "start.exe", "rundll32.exe", "regsvr32.exe", "msiexec.exe",
+    "steam.exe", "steamwebhelper.exe", "gameoverlayui.exe", "gameoverlayui",
+    "crashhandler.exe", "crashpad_handler", "crashpad_handler.exe",
+    "dxsetup.exe", "vcredist_x64.exe", "vcredist_x86.exe",
+    "unitycrashhandler32.exe", "unitycrashhandler64.exe",
+    "easyanticheat.exe", "easyanticheat_eossetup.exe", "eac_launcher.exe",
+    "beservice.exe", "beservice_x64.exe", "battleye.exe",
+}
+
+# Aplicativos/manifestos Steam que não são jogos.
+STEAM_NON_GAME_PATTERNS = (
+    "proton", "steam linux runtime", "steamlinuxruntime", "steamworks common",
+    "steamvr", "steam link", "steam controller", "steam audio", "steamworks sdk",
+    "steam runtime", "steam client", "steam play", "steamworks shared",
+    "steamos", "wallpaper engine",
+)
+
+# Assinaturas conhecidas de jogos recompilados/portas (basename sem .exe).
+RECOMP_EXACT = {
+    "hytaleclient": ("Hytale", "hytale-flatpak"),
+    "soh.elf": ("Ship of Harkinian", "recompiled"),
+    "2s2h.elf": ("2Ship2Harkinian", "recompiled"),
+    "2s2h": ("2Ship2Harkinian", "recompiled"),
+    "shipofharkinian": ("Ship of Harkinian", "recompiled"),
+    "soh": ("Ship of Harkinian", "recompiled"),
+    "2ship2harkinian": ("2Ship2Harkinian", "recompiled"),
+    "2ship": ("2Ship2Harkinian", "recompiled"),
+    "zelda64recomp": ("Zelda 64 Recompiled", "recompiled"),
+    "zelda64recompiled": ("Zelda 64 Recompiled", "recompiled"),
+    "zelda64": ("Zelda 64 Recompiled", "recompiled"),
+    "sm64coopdx": ("Super Mario 64 Coop Deluxe", "port"),
+    "sm64ex": ("Super Mario 64 (SM64EX)", "port"),
+    "sm64ex-coop": ("Super Mario 64 Coop Deluxe", "port"),
+    "sm64": ("Super Mario 64", "port"),
+    "spaghetti": ("Super Mario 64 (SpaghettiKart)", "port"),
+    "dk64recomp": ("Donkey Kong 64 Recompiled", "recompiled"),
+    "dk64recompiled": ("Donkey Kong 64 Recompiled", "recompiled"),
+    "starfox64recomp": ("Star Fox 64 Recompiled", "recompiled"),
+    "starfox64recompiled": ("Star Fox 64 Recompiled", "recompiled"),
+    "sf64recomp": ("Star Fox 64 Recompiled", "recompiled"),
+    "perfectdarkrecomp": ("Perfect Dark Recompiled", "recompiled"),
+    "pdrecomp": ("Perfect Dark Recompiled", "recompiled"),
+    "opengoal": ("OpenGOAL", "recompiled"),
+    "re3": ("re3 (GTA III)", "port"),
+    "revc": ("reVC (Vice City)", "port"),
+    "relcs": ("reLCS (Liberty City Stories)", "port"),
+    "re3.exe": ("re3 (GTA III)", "port"),
+    "revc.exe": ("reVC (Vice City)", "port"),
+}
+
+# Flatpaks de jogos conhecidos (o ID identifica o sandbox, não a janela).
+KNOWN_FLATPAK_GAMES = {
+    "com.shipofharkinian.soh": ("Ship of Harkinian", "recompiled"),
+    "com.shipofharkinian.twoship": ("2Ship2Harkinian", "recompiled"),
+}
+
+# Padrões genéricos para jogos recompilados sem entrada desktop/Steam/Lutris.
+RECOMP_PATTERNS = (
+    ("harkinian", "harkinian"),
+    ("2ship", "2ship"),
+    ("shipofharkinian", "shipofharkinian"),
+    ("zelda64recomp", "zelda64recomp"),
+    ("sm64", "sm64"),
+    ("dk64", "dk64"),
+    ("starfox64recomp", "starfox64recomp"),
+    ("perfectdark", "perfectdark"),
+    ("zeldarecomp", "zeldarecomp"),
+)
+
+
+def _read_text(path, limit=2_000_000):
+    try:
+        with open(path, "rb") as f:
+            return f.read(limit).decode("utf-8", errors="replace")
+    except Exception:
+        return ""
+
+
+def _readlink(path):
+    try:
+        target = os.readlink(path)
+        if target.endswith(" (deleted)"):
+            target = target[: -len(" (deleted)")]
+        return target
+    except Exception:
+        return ""
+
+
+def _norm_path(p):
+    try:
+        return os.path.normpath(os.path.abspath(os.path.expanduser(str(p))))
+    except Exception:
+        return str(p)
+
+
+def _basename_any(s):
+    """Basename tolerante a caminhos Unix e Windows (Z:\\...\\Game.exe)."""
+    if not s:
+        return ""
+    s = str(s).strip().strip('"').strip("'")
+    s = s.replace("\\", "/")
+    return s.rstrip("/").rsplit("/", 1)[-1]
+
+
+def _strip_exe_ext(name):
+    n = name.lower()
+    if n.endswith(".exe"):
+        n = n[:-4]
+    return n
+
+
+def _home_dirs(explicit_homes=None):
+    if explicit_homes:
+        return list(dict.fromkeys(_norm_path(h) for h in explicit_homes))
+    homes = []
+    try:
+        homes.append(_norm_path(os.path.expanduser("~")))
+    except Exception:
+        pass
+    try:
+        for entry in pwd.getpwall():
+            if entry.pw_uid >= 1000 and entry.pw_uid != 65534 and os.path.isdir(entry.pw_dir):
+                homes.append(_norm_path(entry.pw_dir))
+    except Exception:
+        pass
+    return list(dict.fromkeys(homes))
+
+
+def _list_processes(proc_root="/proc"):
+    procs = []
+    try:
+        names = os.listdir(proc_root)
+    except Exception:
+        return procs
+    own_pid = os.getpid()
+    for name in names:
+        if not name.isdigit():
+            continue
+        pid = int(name)
+        if pid == own_pid:
+            continue
+        base = os.path.join(proc_root, name)
+        status = _read_text(os.path.join(base, "status"), 65536)
+        if not status:
+            continue
+        uid = None
+        comm = ""
+        for line in status.splitlines():
+            if line.startswith("Name:"):
+                comm = line.split(":", 1)[1].strip()
+            elif line.startswith("Uid:"):
+                try:
+                    uid = int(line.split(":", 1)[1].split()[0])
+                except Exception:
+                    pass
+        if uid is None or uid == 0:
+            # Jogos de sessão rodam como usuário; evita ruído de root/serviços.
+            continue
+        if comm in ("kworker/u64:0-e",) or comm.startswith("kworker"):
+            continue
+        raw_cmd = ""
+        try:
+            with open(os.path.join(base, "cmdline"), "rb") as f:
+                raw_cmd = f.read(65536).decode("utf-8", errors="replace")
+        except Exception:
+            pass
+        argv = [a for a in raw_cmd.split("\0") if a != ""]
+        exe = _readlink(os.path.join(base, "exe"))
+        if not exe:
+            exe = argv[0] if argv else ""
+        env = {}
+        try:
+            with open(os.path.join(base, "environ"), "rb") as f:
+                raw_env = f.read(262144)
+            for item in raw_env.split(b"\0"):
+                if b"=" not in item:
+                    continue
+                k, v = item.split(b"=", 1)
+                ks = k.decode("utf-8", errors="replace")
+                if ks in (
+                    "SteamAppId", "SteamGameId", "STEAM_COMPAT_DATA_PATH",
+                    "STEAM_COMPAT_CLIENT_INSTALL_PATH", "STEAM_COMPAT_APP_ID",
+                    "STEAM_COMPAT_INSTALL_PATH", "WINEPREFIX", "WINEESYNC",
+                    "FLATPAK_ID", "APPIMAGE", "LUTRIS_GAME_ID",
+                    "LUTRIS_GAME_UUID", "LUTRIS_GAME_NAME", "GAMEID",
+                    "RECOMPLAUNCHER", "RECOMPLAUNCHER_DATA", "UMU_ID",
+                    "ASUSTUF_GAME_ID",
+                ):
+                    env[ks] = v.decode("utf-8", errors="replace").strip("\0")
+        except Exception:
+            pass
+        cwd = _readlink(os.path.join(base, "cwd"))
+        cgroup = _read_text(os.path.join(base, "cgroup"), 16384)
+        procs.append({
+            "pid": pid,
+            "uid": uid,
+            "comm": comm,
+            "exe": exe,
+            "cmdline": " ".join(argv),
+            "argv": argv,
+            "env": env,
+            "cwd": cwd,
+            "cgroup": cgroup,
+        })
+    return procs
+
+
+# ---------------------------------------------------------------------------
+# Fontes de dados: Steam, Lutris, desktop/Flatpak
+# ---------------------------------------------------------------------------
+
+def _steam_find_libraries(homes):
+    roots = set()
+    for home in homes:
+        for rel in (
+            ".local/share/Steam",
+            ".steam/steam",
+            ".steam/root",
+            ".var/app/com.valvesoftware.Steam/data/Steam",
+            ".var/app/com.valvesoftware.Steam/.local/share/Steam",
+        ):
+            p = os.path.join(home, rel)
+            if os.path.isdir(p):
+                roots.add(os.path.realpath(p))
+    libraries = set()
+    for root in sorted(roots):
+        libraries.add(root)
+        for vdf_rel in ("steamapps/libraryfolders.vdf", "config/libraryfolders.vdf"):
+            text = _read_text(os.path.join(root, vdf_rel))
+            for m in re.finditer(r'"path"\s+"([^"]+)"', text):
+                raw = m.group(1).replace("\\\\", "\\")
+                if os.path.isdir(raw):
+                    libraries.add(os.path.realpath(raw))
+        # bibliotecas Steam dentro do prefixo Flatpak também em ~/.var/app/.../data/Steam
+    libs = []
+    for lib in sorted(libraries):
+        steamapps = os.path.join(lib, "steamapps")
+        if os.path.isdir(steamapps):
+            libs.append((lib, steamapps))
+    return libs
+
+
+def _steam_parse_manifest(path):
+    text = _read_text(path)
+    if not text:
+        return None
+    def field(key):
+        m = re.search(r'"' + re.escape(key) + r'"\s+"([^"]*)"', text)
+        return m.group(1) if m else ""
+    appid = field("appid")
+    name = field("name")
+    installdir = field("installdir")
+    if not appid or not name:
+        return None
+    return {
+        "appid": appid,
+        "name": name,
+        "installdir": installdir,
+        "state": field("StateFlags"),
+    }
+
+
+def _steam_collect(homes):
+    games = {}
+    libraries = _steam_find_libraries(homes)
+    for lib, steamapps in libraries:
+        try:
+            entries = list(os.scandir(steamapps))
+        except Exception:
+            continue
+        for ent in entries:
+            if not ent.name.startswith("appmanifest_") or not ent.name.endswith(".acf"):
+                continue
+            man = _steam_parse_manifest(ent.path)
+            if not man:
+                continue
+            low_name = man["name"].lower()
+            low_dir = man["installdir"].lower()
+            if any(pat in low_name or pat in low_dir for pat in STEAM_NON_GAME_PATTERNS):
+                continue
+            man["library"] = lib
+            man["steamapps"] = steamapps
+            man["install_path"] = os.path.join(steamapps, "common", man["installdir"])
+            man["compatdata_path"] = os.path.join(steamapps, "compatdata", man["appid"])
+            man["is_proton"] = os.path.isdir(man["compatdata_path"])
+            games[man["appid"]] = man
+    return games
+
+
+def _lutris_parse_yaml(path):
+    """Lê apenas o bloco game: (exe/prefix/directory/args) sem exigir PyYAML."""
+    text = _read_text(path)
+    out = {}
+    if not text:
+        return out
+    lines = text.splitlines()
+    section = ""
+    i = 0
+    while i < len(lines):
+        raw = lines[i]
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            i += 1
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        if indent == 0 and stripped.endswith(":"):
+            section = stripped[:-1].strip()
+            i += 1
+            continue
+        if section == "game" and ":" in stripped and not stripped.startswith("-"):
+            key, val = stripped.split(":", 1)
+            key = key.strip()
+            if key in ("exe", "prefix", "directory", "working_dir", "args", "runner", "command"):
+                parts = []
+                if val.strip():
+                    parts.append(val.strip())
+                j = i + 1
+                while j < len(lines):
+                    nxt = lines[j]
+                    nraw = nxt.strip()
+                    if not nraw or nraw.startswith("#"):
+                        break
+                    nindent = len(nxt) - len(nxt.lstrip(" "))
+                    if nindent <= indent:
+                        break
+                    # linha de continuação (ex.: caminhos longos quebrados)
+                    parts.append(nraw)
+                    j += 1
+                value = " ".join(parts).strip()
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+                    value = value[1:-1]
+                if value:
+                    out[key] = value
+                i = j
+                continue
+        i += 1
+    return out
+
+
+def _lutris_collect(homes):
+    games = []
+    seen = set()
+    for home in homes:
+        used_cfg = set()
+        db = os.path.join(home, ".local/share/lutris/pga.db")
+        cfg_dir = os.path.join(home, ".config/lutris/games")
+        rows = []
+        if os.path.isfile(db):
+            try:
+                con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+                con.row_factory = sqlite3.Row
+                for row in con.execute(
+                    "select id,name,slug,runner,executable,directory,configpath,installed from games"
+                ):
+                    if row["installed"] not in (1, "1", True):
+                        continue
+                    d = dict(row)
+                    if d["id"] not in seen:
+                        rows.append(d)
+                        seen.add(d["id"])
+                con.close()
+            except Exception:
+                pass
+        # Configs YAML que não estejam no DB (raro) também são considerados.
+        by_cfg = {}
+        if os.path.isdir(cfg_dir):
+            try:
+                for fn in sorted(os.listdir(cfg_dir)):
+                    if not fn.endswith((".yml", ".yaml")):
+                        continue
+                    stem = fn.rsplit(".", 1)[0]
+                    by_cfg[stem] = os.path.join(cfg_dir, fn)
+            except Exception:
+                pass
+        for row in rows:
+            cfg_path = None
+            cp = row.get("configpath") or ""
+            if cp:
+                cand = os.path.join(cfg_dir, cp if cp.endswith((".yml", ".yaml")) else cp + ".yml")
+                if os.path.isfile(cand):
+                    cfg_path = cand
+            if cfg_path is None and row.get("slug"):
+                for key, path in by_cfg.items():
+                    if key == row["slug"] or key.startswith(row["slug"] + "-"):
+                        cfg_path = path
+                        break
+            if cfg_path:
+                used_cfg.add(os.path.normpath(cfg_path))
+            cfg = _lutris_parse_yaml(cfg_path) if cfg_path else {}
+            exe = cfg.get("exe") or row.get("executable") or ""
+            prefix = cfg.get("prefix") or ""
+            directory = cfg.get("directory") or row.get("directory") or ""
+            runner = (row.get("runner") or cfg.get("runner") or "").lower()
+            exe_abs = _norm_path(exe) if exe and os.path.isabs(os.path.expanduser(exe)) else _norm_path(
+                os.path.join(directory, exe) if exe and directory else exe)
+            games.append({
+                "id": f"lutris:{row['id']}",
+                "name": row.get("name") or str(row.get("slug") or f"Lutris {row['id']}"),
+                "runner": runner,
+                "exe": exe_abs if exe else "",
+                "exe_base": _basename_any(exe).lower(),
+                "prefix": _norm_path(prefix) if prefix else "",
+                "directory": _norm_path(directory) if directory else "",
+                "kind": "lutris-wine" if runner in ("wine", "proton", "") else "lutris-native",
+            })
+        for stem, path in by_cfg.items():
+            # só adiciona configs que não correspondam a jogos já lidos do DB
+            if os.path.normpath(path) in used_cfg:
+                continue
+            cfg = _lutris_parse_yaml(path)
+            if not cfg.get("exe"):
+                continue
+            gid = f"lutris:cfg:{stem}"
+            games.append({
+                "id": gid,
+                "name": stem.rsplit("-", 1)[0].replace("-", " ").title(),
+                "runner": (cfg.get("runner") or "wine").lower(),
+                "exe": _norm_path(cfg["exe"]),
+                "exe_base": _basename_any(cfg["exe"]).lower(),
+                "prefix": _norm_path(cfg["prefix"]) if cfg.get("prefix") else "",
+                "directory": _norm_path(cfg.get("directory") or "") if cfg.get("directory") else "",
+                "kind": "lutris-wine",
+            })
+    return games
+
+
+def _parse_desktop_file(path):
+    text = _read_text(path)
+    if not text:
+        return None
+    section = ""
+    vals = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1]
+            continue
+        if section != "Desktop Entry" or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        if k in ("Name", "Exec", "Categories", "Path", "StartupWMClass", "X-Flatpak", "TryExec"):
+            vals[k] = v.strip()
+    cats = [c.strip() for c in vals.get("Categories", "").split(";") if c.strip()]
+    if "Game" not in cats:
+        return None
+    if "Emulator" in cats:
+        return None
+    name = vals.get("Name", "")
+    exec_line = vals.get("Exec", "")
+    exe_path = ""
+    exe_base = ""
+    flatpak_id = vals.get("X-Flatpak", "")
+    is_steam = False
+    try:
+        tokens = shlex.split(exec_line)
+    except Exception:
+        tokens = exec_line.split()
+    if tokens:
+        # remove prefixos env VAR=...
+        idx = 0
+        while idx < len(tokens) and (tokens[idx] == "env" or "=" in tokens[idx]):
+            idx += 1
+        if idx < len(tokens):
+            cmd = tokens[idx]
+            base = _basename_any(cmd).lower()
+            if base == "flatpak" and "run" in tokens:
+                ridx = tokens.index("run")
+                if ridx + 1 < len(tokens):
+                    flatpak_id = flatpak_id or tokens[-1]
+            elif base in ("steam", "steam.sh"):
+                is_steam = True
+            elif base in ("sh", "bash", "env", "python", "python3", "python3.12"):
+                pass
+            else:
+                exe_path = cmd
+                exe_base = base
+    if not flatpak_id:
+        # alguns .desktop do exports do Flatpak têm X-Flatpak; senão tenta inferir
+        pass
+    low_name = name.lower()
+    launcher_words = ("launcher", "lutris", "steam", "heroic", "bottles",
+                      "recomplauncher", "protontricks", "protonplus", "protonup",
+                      "flatseal", "warehouse", "gearlever", "protonvpn")
+    if any(w in low_name for w in launcher_words):
+        return None
+    if exe_base in LAUNCHER_NAMES or exe_base in ("recomplauncher", "recomplauncher-handler"):
+        return None
+    if is_steam:
+        return None
+    if not flatpak_id and not exe_base:
+        return None
+    return {
+        "file": os.path.basename(path),
+        "name": name or exe_base,
+        "exec": exec_line,
+        "exe_path": exe_path,
+        "exe_base": exe_base,
+        "startup_wm_class": vals.get("StartupWMClass", "").lower(),
+        "flatpak_id": flatpak_id,
+        "categories": cats,
+    }
+
+
+def _desktop_collect(homes):
+    dirs = []
+    for home in homes:
+        dirs.extend([
+            os.path.join(home, ".local/share/applications"),
+            os.path.join(home, ".local/share/flatpak/exports/share/applications"),
+        ])
+    dirs.extend([
+        "/usr/local/share/applications",
+        "/usr/share/applications",
+        "/var/lib/flatpak/exports/share/applications",
+    ])
+    by_exec = {}
+    by_flatpak = {}
+    seen_files = set()
+    for d in dirs:
+        if not os.path.isdir(d):
+            continue
+        try:
+            names = sorted(os.listdir(d))
+        except Exception:
+            continue
+        for fn in names:
+            if not fn.endswith(".desktop"):
+                continue
+            path = os.path.join(d, fn)
+            if path in seen_files:
+                continue
+            seen_files.add(path)
+            ent = _parse_desktop_file(path)
+            if not ent:
+                continue
+            if ent["flatpak_id"]:
+                by_flatpak.setdefault(ent["flatpak_id"], ent)
+            if ent["exe_base"]:
+                by_exec.setdefault(ent["exe_base"], ent)
+                stem = _strip_exe_ext(ent["exe_base"])
+                if stem and stem not in by_exec:
+                    by_exec[stem] = ent
+            if ent["startup_wm_class"]:
+                by_exec.setdefault(ent["startup_wm_class"], ent)
+    return by_exec, by_flatpak
+
+
+# ---------------------------------------------------------------------------
+# Casamento com processos
+# ---------------------------------------------------------------------------
+
+def _cmdline_tokens(proc):
+    tokens = list(proc.get("argv") or [])
+    for key in ("APPIMAGE", "LUTRIS_GAME_ID", "LUTRIS_GAME_NAME"):
+        val = proc.get("env", {}).get(key)
+        if val:
+            tokens.append(val)
+    return tokens
+
+
+def _proc_names(proc):
+    """Nomes candidatos (minúsculos, também sem .exe) do processo."""
+    names = set()
+    def add(s):
+        if not s:
+            return
+        b = _basename_any(s).lower()
+        if b:
+            names.add(b)
+            names.add(_strip_exe_ext(b))
+    add(proc.get("comm"))
+    add(proc.get("exe"))
+    for tok in _cmdline_tokens(proc):
+        if tok.startswith("-"):
+            continue
+        b = _basename_any(tok)
+        if b:
+            # argumentos podem ser caminhos Windows "Z:\...\Game.exe"
+            add(b)
+    return {n for n in names if n}
+
+
+def _is_launcher(proc):
+    names = _proc_names(proc)
+    for n in names:
+        if n in LAUNCHER_NAMES:
+            return True
+        if n.startswith(("steamwebhelper", "pressure-vessel", "pv-bwrap", "reaper")):
+            return True
+        if "recomplauncher" in n:
+            return True
+    return False
+
+
+def _is_wine_system(proc):
+    names = _proc_names(proc)
+    if names & WINE_SYSTEM_NAMES:
+        return True
+    for n in names:
+        if n in ("wine", "wine64", "wine-preloader", "wine64-preloader"):
+            # loaders podem ser o processo real do jogo; não descarta sozinho
+            continue
+    return False
+
+
+def _is_generic_interpreter(proc):
+    names = _proc_names(proc)
+    return bool(names & {"python", "python3", "python3.12", "python3.14", "sh", "bash", "dash"})
+
+
+def _flatpak_id_of(proc):
+    fid = proc.get("env", {}).get("FLATPAK_ID", "")
+    if fid:
+        return fid
+    cg = proc.get("cgroup", "")
+    m = re.search(r"app-flatpak-([A-Za-z0-9_.-]+?)-\d+\.scope", cg)
+    if m:
+        return m.group(1)
+    m = re.search(r"flatpak-([A-Za-z0-9_.-]+?)-\d+\.scope", cg)
+    if m:
+        return m.group(1)
+    return ""
+
+
+def _match_process(proc, data):
+    comm_low = (proc.get("comm") or "").lower()
+    exe_all = (proc.get("exe") or "") + " " + (proc.get("cmdline") or "")
+    exe_all_low = exe_all.lower()
+    exe_path_low = (proc.get("exe") or "").replace("\\", "/").lower()
+    cmd_low = (proc.get("cmdline") or "").replace("\\", "/").lower()
+    names = _proc_names(proc)
+
+    # 0a) Sessão Steam: o wrapper `reaper SteamLaunch AppId=<id>` dura todo o
+    # jogo (nativo ou Proton) e é o sinal mais confiável mesmo antes de o
+    # executável real aparecer. Só conta AppId presente em appmanifest de jogo.
+    steam_games = data["steam"]
+    if steam_games:
+        m_app = re.search(r"\bAppId=(\d+)\b", proc.get("cmdline") or "")
+        if m_app and m_app.group(1) in steam_games:
+            low_cmd = (proc.get("cmdline") or "").lower()
+            if "reaper" in names or "steamlaunch" in low_cmd:
+                g = steam_games[m_app.group(1)]
+                return {
+                    "id": f"steam:{m_app.group(1)}",
+                    "name": g["name"],
+                    "source": "steam",
+                    "kind": "steam-proton" if g.get("is_proton") else "steam-native",
+                    "evidence": f"sessão Steam (reaper) AppId={m_app.group(1)}",
+                }
+
+    if _is_launcher(proc):
+        return None
+
+    # 0) Hytale: cliente do jogo dentro do Flatpak (o launcher fica aberto sem contar)
+    if not _is_generic_interpreter(proc):
+        if ("hytaleclient" in names or "hytaleclient" in exe_all_low
+                or ("com.hypixel.hytalelauncher" in exe_all_low and "/package/game/" in exe_path_low)):
+            return {
+                "id": "hytale:client",
+                "name": "Hytale",
+                "source": "hytale",
+                "kind": "native-flatpak",
+                "evidence": "processo HytaleClient (Flatpak com.hypixel.HytaleLauncher)",
+            }
+        if "hytaleclient" in comm_low or "hytaleclient" in cmd_low:
+            return {
+                "id": "hytale:client",
+                "name": "Hytale",
+                "source": "hytale",
+                "kind": "native-flatpak",
+                "evidence": "processo HytaleClient",
+            }
+
+    # 1) Steam / Proton (env SteamAppId/SteamGameId/STEAM_COMPAT_DATA_PATH/prefixo)
+    if steam_games:
+        appids = set()
+        env = proc.get("env", {})
+        for key in ("SteamAppId", "SteamGameId", "STEAM_COMPAT_APP_ID"):
+            v = str(env.get(key, "")).strip()
+            if v.isdigit() and v in steam_games:
+                appids.add(v)
+        hay = " ".join([
+            env.get("STEAM_COMPAT_DATA_PATH", ""),
+            env.get("WINEPREFIX", ""),
+            proc.get("exe", ""),
+            proc.get("cmdline", ""),
+        ]).replace("\\", "/")
+        for m in re.finditer(r"/compatdata/(\d+)(?:/|$)", hay):
+            if m.group(1) in steam_games:
+                appids.add(m.group(1))
+        exe_norm = os.path.normpath(proc.get("exe") or "")
+        for appid, g in steam_games.items():
+            ip = g.get("install_path") or ""
+            if ip and exe_norm and (exe_norm == ip or exe_norm.startswith(ip + os.sep)):
+                appids.add(appid)
+        if appids:
+            # ignores wine services/overlays e interpretadores do setup do Proton
+            if not _is_wine_system(proc) and not _is_generic_interpreter(proc):
+                # escolhe o appid com mais evidência (jogo instalado com exe)
+                for appid in sorted(appids):
+                    g = steam_games[appid]
+                    is_proton = (
+                        "/compatdata/" in hay
+                        or any(tok.lower().endswith(".exe") for tok in (proc.get("argv") or []))
+                        or (proc.get("env", {}).get("STEAM_COMPAT_DATA_PATH") or "")
+                        or (proc.get("env", {}).get("WINEPREFIX") or "").lower().find("compatdata") >= 0
+                    )
+                    return {
+                        "id": f"steam:{appid}",
+                        "name": g["name"],
+                        "source": "steam",
+                        "kind": "steam-proton" if is_proton else "steam-native",
+                        "evidence": f"appid Steam {appid} ({'Proton/Wine' if is_proton else 'nativo'})",
+                    }
+
+    # 2) Lutris (prefixo Wine ou executável nativo)
+    if data["lutris"]:
+        env = proc.get("env", {})
+        wineprefix = _norm_path(env.get("WINEPREFIX", "")) if env.get("WINEPREFIX") else ""
+        cmd_paths = proc.get("cmdline", "").replace("\\", "/")
+        for g in data["lutris"]:
+            if _is_wine_system(proc):
+                continue
+            if g["prefix"]:
+                prefix = g["prefix"]
+                if (wineprefix and (wineprefix == prefix or wineprefix.startswith(prefix + os.sep))
+                        or (proc.get("exe") and _norm_path(proc["exe"]).startswith(prefix + os.sep))
+                        or prefix.lower() in cmd_paths.lower()):
+                    if _is_generic_interpreter(proc):
+                        continue
+                    # se houver exe_base do jogo, prefere processo cujo nome bata
+                    if g["exe_base"] and g["exe_base"] not in names:
+                        # ainda aceita se for processo Windows dentro do prefixo
+                        if not any(n.endswith(".exe") for n in names):
+                            continue
+                    return {
+                        "id": g["id"],
+                        "name": g["name"],
+                        "source": "lutris",
+                        "kind": "lutris-wine",
+                        "evidence": f"prefixo Wine do Lutris {prefix}",
+                    }
+            elif g["exe_base"] or env.get("LUTRIS_GAME_UUID"):
+                # jogo nativo do Lutris (ou pasta do jogo com UUID do Lutris)
+                dir_hit = bool(env.get("LUTRIS_GAME_UUID") and g.get("directory")
+                               and g["directory"].lower() in cmd_paths.lower())
+                if g["exe_base"] and (g["exe_base"] in names or dir_hit
+                                      or _norm_path(g["exe"]) == _norm_path(proc.get("exe") or "")):
+                    return {
+                        "id": g["id"],
+                        "name": g["name"],
+                        "source": "lutris",
+                        "kind": "lutris-native",
+                        "evidence": f"executável {g['exe_base']}" + (" (LUTRIS_GAME_UUID)" if env.get("LUTRIS_GAME_UUID") else ""),
+                    }
+
+    # 3) Flatpak genérico (apps com Categories=Game, exceto launchers) e
+    # flatpaks de jogos recompilados conhecidos (SoH / 2Ship)
+    fid = _flatpak_id_of(proc)
+    if fid and fid in KNOWN_FLATPAK_GAMES:
+        if not _is_generic_interpreter(proc):
+            nm, kd = KNOWN_FLATPAK_GAMES[fid]
+            return {
+                "id": f"flatpak:{fid}",
+                "name": nm,
+                "source": "recompiled" if kd == "recompiled" else "flatpak",
+                "kind": kd,
+                "evidence": f"app Flatpak {fid}",
+            }
+    if fid:
+        ent = data["desktop_by_flatpak"].get(fid)
+        if ent and "com.hypixel.hytalelauncher" not in fid.lower():
+            if not _is_generic_interpreter(proc) and not _is_wine_system(proc):
+                # evita processos auxiliares do próprio Flatpak runtime
+                if not any(x in exe_path_low for x in ("/app/libexec/", "/usr/libexec/", "/app/bin/flatpak")):
+                    return {
+                        "id": f"flatpak:{fid}",
+                        "name": ent["name"],
+                        "source": "flatpak",
+                        "kind": "native-flatpak",
+                        "evidence": f"app Flatpak {fid}",
+                    }
+
+    # 4) Entradas .desktop Categories=Game (nativos, recompilados, AppImage)
+    desktop_by_exec = data["desktop_by_exec"]
+    appimage = proc.get("env", {}).get("APPIMAGE", "")
+    candidates = set(names)
+    if appimage:
+        candidates.add(_basename_any(appimage).lower())
+        candidates.add(_strip_exe_ext(_basename_any(appimage).lower()))
+    for cand in list(candidates):
+        ent = desktop_by_exec.get(cand)
+        if ent and ent.get("exe_base") and ent["exe_base"] in ("steam", "lutris"):
+            continue
+        if ent:
+            # confirma por caminho quando o nome do executável é genérico
+            same_path = False
+            if ent.get("exe_path"):
+                ep = _norm_path(ent["exe_path"])
+                same_path = (appimage and _norm_path(appimage) == ep) or _norm_path(proc.get("exe") or "") == ep
+            if same_path or (ent["exe_base"] and (ent["exe_base"] in names or _strip_exe_ext(ent["exe_base"]) in names)):
+                return {
+                    "id": f"desktop:{ent['file']}",
+                    "name": ent["name"],
+                    "source": "desktop",
+                    "kind": "native",
+                    "evidence": f"entrada .desktop {ent['file']}",
+                }
+    # 5) Recompilados/portas conhecidos (é o que cobre RecompLauncher/portas sem .desktop)
+    for raw in list(names) + [
+        _basename_any(tok).lower()
+        for tok in _cmdline_tokens(proc)
+        if tok and not tok.startswith("-")
+    ]:
+        if not raw:
+            continue
+        low = raw.lower()
+        key = _strip_exe_ext(low)
+        if "recomplauncher" in low:
+            continue
+        hit = RECOMP_EXACT.get(low) or RECOMP_EXACT.get(key)
+        if hit:
+            name, kind = hit
+            return {
+                "id": f"recomp:{key}",
+                "name": name,
+                "source": "recompiled",
+                "kind": kind,
+                "evidence": f"processo {raw}",
+            }
+        for pat, _slug in RECOMP_PATTERNS:
+            if pat in low:
+                pretty = raw
+                if key.replace("-", " ").replace("_", " ").strip():
+                    pretty = key.replace("-", " ").replace("_", " ").title()
+                return {
+                    "id": f"recomp:{pat}:{key}",
+                    "name": pretty,
+                    "source": "recompiled",
+                    "kind": "recompiled",
+                    "evidence": f"padrão recompilado/porta ({pat}) em {raw}",
+                }
+    # 5b) RecompLauncher (jogo nativo ou via Proton/umu; RECOMPLAUNCHER=1 e
+    # RECOMPLAUNCHER_DATA são herdados pelo jogo, não pelo launcher fechado).
+    env = proc.get("env", {})
+    rec_env = env.get("RECOMPLAUNCHER", "") or env.get("RECOMPLAUNCHER_DATA", "")
+    if rec_env and not _is_wine_system(proc) and not _is_generic_interpreter(proc):
+        # Avalia só nomes de processo/executável (não o caminho dos dados, que
+        # pode conter "RecompLauncher" na pasta da biblioteca).
+        blob = " ".join(names)
+        if not re.search(r"crash|report|helper|subprocess|webhelper|updater|update|unins|setup|recomplauncher", blob):
+            data_dir = env.get("RECOMPLAUNCHER_DATA", "")
+            label = ""
+            if data_dir:
+                label = _basename_any(data_dir).replace("_", " ").replace("-", " ").strip()
+            if not label:
+                for tok in (proc.get("argv") or []):
+                    b = _basename_any(tok)
+                    if b and not b.startswith("-") and _strip_exe_ext(b) not in ("wine", "wine64", "wine64-preloader", "wine-preloader"):
+                        label = _strip_exe_ext(b).replace("_", " ").replace("-", " ").strip()
+                        break
+            pretty = " ".join(w.capitalize() if w.islower() else w for w in (label or "Jogo recompilado").split())
+            return {
+                "id": f"recomp:launcher:{(label or 'jogo').lower().replace(' ', ':')}",
+                "name": pretty or "Jogo recompilado",
+                "source": "recompiled",
+                "kind": "recompiled",
+                "evidence": "sessão RecompLauncher (RECOMPLAUNCHER/RECOMPLAUNCHER_DATA)",
+            }
+    return None
+
+
+_STATIC_CACHE = {"key": None, "at": 0.0, "data": None}
+
+
+def _collect_static(homes, cache_ttl=0.0):
+    key = tuple(homes)
+    now = time.monotonic()
+    if cache_ttl > 0 and _STATIC_CACHE["key"] == key and (now - _STATIC_CACHE["at"]) < cache_ttl:
+        return _STATIC_CACHE["data"]
+    data = {
+        "steam": _steam_collect(homes),
+        "lutris": _lutris_collect(homes),
+        "desktop_by_exec": {},
+        "desktop_by_flatpak": {},
+    }
+    data["desktop_by_exec"], data["desktop_by_flatpak"] = _desktop_collect(homes)
+    if cache_ttl > 0:
+        _STATIC_CACHE["key"] = key
+        _STATIC_CACHE["at"] = now
+        _STATIC_CACHE["data"] = data
+    return data
+
+
+def detect_games(proc_root="/proc", homes=None, processes=None, cache_ttl=0.0):
+    """Retorna o dicionário JSON com jogos detectados agora."""
+    homes_use = _home_dirs(homes)
+    data = _collect_static(homes_use, cache_ttl=cache_ttl)
+    procs = processes if processes is not None else _list_processes(proc_root)
+    games = {}
+    for proc in procs:
+        try:
+            match = _match_process(proc, data)
+        except Exception:
+            match = None
+        if not match:
+            continue
+        gid = match["id"]
+        entry = games.get(gid)
+        if entry is None:
+            entry = dict(match)
+            entry["pids"] = []
+            entry["processes"] = []
+            games[gid] = entry
+        pid = proc.get("pid")
+        if pid is not None and pid not in entry["pids"]:
+            entry["pids"].append(pid)
+        proc_name = proc.get("comm") or _basename_any(proc.get("exe") or "")
+        if proc_name and proc_name not in entry["processes"] and len(entry["processes"]) < 8:
+            entry["processes"].append(proc_name)
+    ordered = sorted(games.values(), key=lambda g: (g.get("name", "").lower(), g.get("id", "")))
+    return {
+        "ok": True,
+        "app": APP_NAME,
+        "checked_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "running": bool(ordered),
+        "count": len(ordered),
+        "games": ordered,
+        "sources": {
+            "steam_games_installed": len(data["steam"]),
+            "lutris_games_installed": len(data["lutris"]),
+            "desktop_game_entries": len(data["desktop_by_exec"]),
+            "flatpak_game_entries": len(data["desktop_by_flatpak"]),
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
+# Self-test
+# ---------------------------------------------------------------------------
+
+def _selftest():
+    import tempfile
+    passes, fails = [], []
+
+    def check(name, cond, detail=""):
+        (passes if cond else fails).append(name)
+        print(f"[{'PASS' if cond else 'FAIL'}] {name}" + (f" — {detail}" if detail and not cond else ""))
+
+    def mkproc(root, pid, comm, exe, argv, env=None, uid=1000):
+        base = os.path.join(root, str(pid))
+        os.makedirs(base, exist_ok=True)
+        with open(os.path.join(base, "status"), "w") as f:
+            f.write(f"Name:\t{comm}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
+        with open(os.path.join(base, "cmdline"), "wb") as f:
+            f.write(("\0".join(argv) + "\0").encode())
+        try:
+            os.symlink(exe, os.path.join(base, "exe"))
+        except Exception:
+            pass
+        with open(os.path.join(base, "environ"), "wb") as f:
+            env = env or {}
+            f.write(b"\0".join(f"{k}={v}".encode() for k, v in env.items()) + b"\0")
+        try:
+            os.symlink("/tmp", os.path.join(base, "cwd"))
+        except Exception:
+            pass
+        return base
+
+    with tempfile.TemporaryDirectory() as td:
+        home = os.path.join(td, "home")
+        os.makedirs(home)
+        proc = os.path.join(td, "proc")
+        os.makedirs(proc)
+
+        # ---- Hytale: launcher aberto NÃO conta; HytaleClient conta
+        mkproc(proc, 101, "hytale-launcher", "/app/bin/hytale-launcher",
+               ["/app/bin/hytale-launcher"], {"FLATPAK_ID": "com.hypixel.HytaleLauncher"})
+        res = detect_games(proc_root=proc, homes=[home])
+        check("Hytale: launcher sozinho não detecta jogo", res["running"] is False, str(res))
+
+        mkproc(proc, 102, "HytaleClient",
+               "/home/u/.var/app/com.hypixel.HytaleLauncher/data/Hytale/install/pre-release/package/game/latest/Client/HytaleClient",
+               ["/home/u/.var/app/com.hypixel.HytaleLauncher/data/Hytale/install/pre-release/package/game/latest/Client/HytaleClient",
+                "--app-dir", "/home/u/.var/app/com.hypixel.HytaleLauncher/data/Hytale/install/pre-release/package/game/latest"],
+               {"FLATPAK_ID": "com.hypixel.HytaleLauncher"})
+        res = detect_games(proc_root=proc, homes=[home])
+        check("Hytale: HytaleClient detectado como Hytale",
+              res["running"] and res["games"][0]["name"] == "Hytale"
+              and res["games"][0]["source"] == "hytale", str(res))
+        os.remove(os.path.join(proc, "102", "status"))
+
+        # ---- Steam/Proton: DMC5 appid 601150 + compatdata; serviços wine ignorados
+        lib = os.path.join(home, "SteamLibrary")
+        sa = os.path.join(lib, "steamapps")
+        os.makedirs(os.path.join(sa, "common", "Devil May Cry 5"))
+        os.makedirs(os.path.join(sa, "compatdata", "601150", "pfx"))
+        with open(os.path.join(sa, "appmanifest_601150.acf"), "w") as f:
+            f.write('"AppState"\n{\n\t"appid"\t\t"601150"\n\t"name"\t\t"Devil May Cry 5"\n\t"installdir"\t\t"Devil May Cry 5"\n}\n')
+        with open(os.path.join(sa, "appmanifest_1493710.acf"), "w") as f:
+            f.write('"AppState"\n{\n\t"appid"\t\t"1493710"\n\t"name"\t\t"Proton Experimental"\n\t"installdir"\t\t"Proton - Experimental"\n}\n')
+        steam_root = os.path.join(home, ".local/share/Steam")
+        os.makedirs(os.path.join(steam_root, "steamapps"))
+        with open(os.path.join(steam_root, "steamapps", "libraryfolders.vdf"), "w") as f:
+            f.write('"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"%s"\n\t}\n\t"1"\n\t{\n\t\t"path"\t\t"%s"\n\t}\n}\n' % (steam_root, lib))
+        # só serviços Wine com appid: não deve detectar
+        mkproc(proc, 201, "services.exe", "/opt/Proton/files/bin/wine64-preloader",
+               ["C:\\\\windows\\\\system32\\\\services.exe"],
+               {"SteamAppId": "601150", "STEAM_COMPAT_DATA_PATH": os.path.join(sa, "compatdata", "601150")})
+        mkproc(proc, 202, "winedevice.exe", "/opt/Proton/files/bin/wine64-preloader",
+               ["C:\\\\windows\\\\system32\\\\winedevice.exe"],
+               {"SteamAppId": "601150", "STEAM_COMPAT_DATA_PATH": os.path.join(sa, "compatdata", "601150")})
+        res = detect_games(proc_root=proc, homes=[home])
+        check("Proton: serviços Wine/steam não contam como jogo", res["running"] is False, str(res))
+        mkproc(proc, 203, "wine64-preloader", "/opt/GE-Proton/files/bin/wine64-preloader",
+               ["C:\\\\Program Files (x86)\\\\Steam\\\\steamapps\\\\common\\\\Devil May Cry 5\\\\DevilMayCry5.exe"],
+               {"SteamAppId": "601150", "STEAM_COMPAT_DATA_PATH": os.path.join(sa, "compatdata", "601150"),
+                "WINEPREFIX": os.path.join(sa, "compatdata", "601150", "pfx")})
+        res = detect_games(proc_root=proc, homes=[home])
+        g = res["games"][0] if res.get("games") else {}
+        check("Proton: DMC5 (appid 601150) detectado via SteamAppId/compatdata (loader Wine)",
+              res["running"] and g.get("name") == "Devil May Cry 5" and g.get("source") == "steam"
+              and g.get("kind") == "steam-proton", str(res))
+        os.remove(os.path.join(proc, "203", "status"))
+        # reaper SteamLaunch AppId=601150 também identifica a sessão do jogo
+        mkproc(proc, 204, "reaper", "/home/u/.local/share/Steam/reaper",
+               ["reaper", "SteamLaunch", "AppId=601150", "--", "/bin/true"],
+               {"SteamAppId": "601150"})
+        res = detect_games(proc_root=proc, homes=[home])
+        g = res["games"][0] if res.get("games") else {}
+        check("Steam: reaper SteamLaunch AppId=601150 detecta DMC5",
+              res["running"] and g.get("name") == "Devil May Cry 5" and "reaper" in (g.get("evidence") or ""),
+              str(res))
+        os.remove(os.path.join(proc, "204", "status"))
+        for pid in (201, 202):
+            os.remove(os.path.join(proc, str(pid), "status"))
+
+        # ---- Lutris (Wine): lê pga.db + YAML com exe quebrado em 2 linhas
+        lutris_db_dir = os.path.join(home, ".local/share/lutris")
+        os.makedirs(lutris_db_dir)
+        con = sqlite3.connect(os.path.join(lutris_db_dir, "pga.db"))
+        con.execute("create table games (id integer, name text, slug text, runner text, executable text, directory text, configpath text, installed integer)")
+        con.execute("insert into games values (3,'Need for Speed Underground 2','need-for-speed-u2','wine',NULL,?,?,1)",
+                    ("/run/media/d/Games/nfsu2", "need-for-speed-u2-1792345395"))
+        con.commit(); con.close()
+        cfg_dir = os.path.join(home, ".config/lutris/games")
+        os.makedirs(cfg_dir)
+        with open(os.path.join(cfg_dir, "need-for-speed-u2-1792345395.yml"), "w") as f:
+            f.write("game:\n  exe: /run/media/d/Games/nfsu2/drive_c/Program Files\n    (x86)/EA GAMES/Need for Speed Underground 2/SPEED2.EXE\n  prefix: /run/media/d/Games/nfsu2\n")
+        mkproc(proc, 301, "SPEED2.EXE", "/opt/wine/bin/wine64-preloader",
+               ["wine", "C:\\\\Program Files (x86)\\\\EA GAMES\\\\Need for Speed Underground 2\\\\SPEED2.EXE"],
+               {"WINEPREFIX": "/run/media/d/Games/nfsu2"})
+        mkproc(proc, 302, "winedevice.exe", "/opt/wine/bin/wine64-preloader",
+               ["winedevice.exe"], {"WINEPREFIX": "/run/media/d/Games/nfsu2"})
+        res = detect_games(proc_root=proc, homes=[home])
+        names = [x["name"] for x in res["games"]]
+        check("Lutris: NFS Underground 2 detectado pelo prefixo/exe",
+              names == ["Need for Speed Underground 2"], str(res))
+        for pid in (301, 302):
+            os.remove(os.path.join(proc, str(pid), "status"))
+
+        # ---- Recompilado nativo (Ship of Harkinian) e via desktop .desktop
+        mkproc(proc, 401, "soh", "/home/u/Games/ShipOfHarkinian/soh",
+               ["/home/u/Games/ShipOfHarkinian/soh"])
+        res = detect_games(proc_root=proc, homes=[home])
+        check("Recompilado: Ship of Harkinian detectado",
+              res["running"] and res["games"][0]["name"] == "Ship of Harkinian", str(res))
+        os.remove(os.path.join(proc, "401", "status"))
+        # jogo nativo qualquer com .desktop Categories=Game
+        apps_dir = os.path.join(home, ".local/share/applications")
+        os.makedirs(apps_dir)
+        with open(os.path.join(apps_dir, "meu-jogo.desktop"), "w") as f:
+            f.write("[Desktop Entry]\nName=My Native Adventure\nExec=/opt/mygame/mygame %u\nCategories=Game;\nType=Application\n")
+        with open(os.path.join(apps_dir, "emulador.desktop"), "w") as f:
+            f.write("[Desktop Entry]\nName=Some Emulator\nExec=/opt/emu/emu\nCategories=Game;Emulator;\nType=Application\n")
+        mkproc(proc, 402, "mygame", "/opt/mygame/mygame", ["/opt/mygame/mygame"])
+        mkproc(proc, 403, "emu", "/opt/emu/emu", ["/opt/emu/emu"])
+        res = detect_games(proc_root=proc, homes=[home])
+        names = [x["name"] for x in res["games"]]
+        check("Desktop: jogo nativo detectado e emulador ignorado",
+              names == ["My Native Adventure"], str(res))
+        for pid in (402, 403):
+            os.remove(os.path.join(proc, str(pid), "status"))
+
+        # ---- Recompilado Windows via RecompLauncher/Wine sem .desktop
+        mkproc(proc, 501, "2Ship2Harkinian", "/opt/Proton/files/bin/wine64-preloader",
+               ["C:\\\\Games\\\\2Ship2Harkinian\\\\2Ship2Harkinian.exe"])
+        res = detect_games(proc_root=proc, homes=[home])
+        check("Recompilado/Proton: 2Ship2Harkinian detectado por assinatura",
+              res["running"] and "2Ship2Harkinian" in res["games"][0]["name"], str(res))
+        os.remove(os.path.join(proc, "501", "status"))
+        # Flatpak comunitário do SoH (soh.elf)
+        mkproc(proc, 502, "soh.elf", "/app/bin/soh.elf", ["/app/bin/soh.elf"],
+               {"FLATPAK_ID": "com.shipofharkinian.soh"})
+        res = detect_games(proc_root=proc, homes=[home])
+        check("Flatpak recompilado: SoH (com.shipofharkinian.soh)",
+              res["running"] and res["games"][0]["name"] == "Ship of Harkinian", str(res))
+        os.remove(os.path.join(proc, "502", "status"))
+        # RecompLauncher com nome arbitrário (RECOMPLAUNCHER/RECOMPLAUNCHER_DATA)
+        mkproc(proc, 503, "MinhaRecomp.exe", "/opt/Proton/files/bin/wine64-preloader",
+               ["wine", "C:\\\\Games\\\\MinhaRecomp\\\\MinhaRecomp.exe"],
+               {"RECOMPLAUNCHER": "1", "RECOMPLAUNCHER_DATA": "/home/u/Games/Recomp/MinhaRecompData"})
+        res = detect_games(proc_root=proc, homes=[home])
+        check("RecompLauncher: jogo com RECOMPLAUNCHER/RECOMPLAUNCHER_DATA detectado",
+              res["running"] and res["games"][0]["source"] == "recompiled"
+              and "Minha" in res["games"][0]["name"], str(res))
+        os.remove(os.path.join(proc, "503", "status"))
+
+        # ---- RecompLauncher GUI não conta
+        mkproc(proc, 601, "recomplauncher", "/home/u/.local/bin/recomplauncher",
+               ["/home/u/.local/bin/recomplauncher"])
+        res = detect_games(proc_root=proc, homes=[home])
+        check("Launcher: RecompLauncher aberto não conta como jogo", res["running"] is False, str(res))
+        os.remove(os.path.join(proc, "601", "status"))
+
+        # ---- Steam client / Hytale launcher abertos não contam
+        mkproc(proc, 701, "steamwebhelper", "/home/u/.local/share/Steam/steamwebhelper",
+               ["/home/u/.local/share/Steam/steamwebhelper"], {"SteamAppId": "601150"})
+        res = detect_games(proc_root=proc, homes=[home])
+        check("Launcher: steamwebhelper não conta", res["running"] is False, str(res))
+
+    print(f"\nSELF-TEST: {len(passes)} PASS, {len(fails)} FAIL")
+    return 0 if not fails else 1
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Detector de jogos em execução (TUF Control)")
+    ap.add_argument("--json", action="store_true", help="saída JSON (padrão)")
+    ap.add_argument("--human", action="store_true", help="saída legível")
+    ap.add_argument("--self-test", action="store_true", help="testes internos sem jogos reais")
+    ap.add_argument("--proc-root", default="/proc")
+    ap.add_argument("--home", action="append", default=None, help="diretório home a considerar")
+    args = ap.parse_args(argv)
+    if args.self_test:
+        return _selftest()
+    res = detect_games(proc_root=args.proc_root, homes=args.home)
+    if args.human:
+        if not res["running"]:
+            print("Nenhum jogo em execução.")
+        else:
+            for g in res["games"]:
+                print(f"- {g['name']} [{g['source']}/{g['kind']}] pids={g['pids']} ({g['evidence']})")
+        return 0
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except Exception as e:
+        print(json.dumps({"ok": False, "error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-1200:]}, ensure_ascii=False))
+        sys.exit(1)

@@ -173,6 +173,17 @@ sudo asustuf-helper gpu-mode set ultimate|standard|eco|optimized
   memória ≥ 600 MiB com uso ≥ 3 %, em amostras consecutivas, com cooldown em
   caso de falha (`--game-util-pct`/`--game-mem-mb` ou `ASUSTUF_OPT_GPU_*`).
   Escolher Ultimate/Standard/Eco desativa o modo Otimizado automaticamente.
+  A detecção combina processos de jogo (`bin/asustuf-game-detect`, também
+  instalado como `asustuf-game-detect`) com fallback de uso de GPU: reconhece
+  **Hytale** (`HytaleClient` no Flatpak, sem contar o launcher), **Steam/Proton**
+  (`reaper SteamLaunch AppId=...`, `SteamAppId`/`STEAM_COMPAT_DATA_PATH` e
+  prefixos `compatdata/<appid>/pfx`; ex.: DMC5), **Lutris** (`pga.db` + YAML do
+  jogo + prefixo Wine/executável), jogos nativos com `.desktop`
+  `Categories=Game`, recompilados conhecidos (Ship of Harkinian/2Ship/SM64/DK64/
+  Star Fox/Perfect Dark/re3/reVC/OpenGOAL e Flatpaks `com.shipofharkinian.*`) e
+  jogos do **RecompLauncher** (`RECOMPLAUNCHER`/`RECOMPLAUNCHER_DATA`). Launchers,
+  serviços Wine auxiliares e emuladores são ignorados. Para depurar:
+  `asustuf-game-detect --human` (ou `--self-test`).
   **Risco:** a troca automática do MUX ao vivo é experimental e pode piscar a
   tela ou exigir cuidado com suspensão; desative o modo Otimizado com
   `sudo asustuf-helper policy auto disable` ou escolha Standard/Eco — e antes

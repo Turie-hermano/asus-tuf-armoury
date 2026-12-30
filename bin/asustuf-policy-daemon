@@ -34,6 +34,8 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import importlib.machinery
+import importlib.util
 import json
 import os
 import signal
@@ -180,6 +182,49 @@ def run_helper_policy(root, helper) -> dict:
     return run_helper_json(root, helper, ["policy", "--execute"], timeout=180)
 
 
+def load_game_detector(root: Path):
+    """Carrega bin/asustuf-game-detect (mesmo script usado pela CLI)."""
+    script = Path(root) / "bin" / "asustuf-game-detect"
+    if not script.is_file():
+        return None
+    try:
+        loader = importlib.machinery.SourceFileLoader("asustuf_game_detect", str(script))
+        spec = importlib.util.spec_from_loader("asustuf_game_detect", loader)
+        if spec is None:
+            return None
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+        return mod
+    except Exception as e:
+        print(f"asustuf-game-detect indisponível: {e}", file=sys.stderr)
+        return None
+
+
+def combine_game_and_load(game_fn, load_fn=None):
+    """Comina detecção de processos de jogo com o uso opcional da dGPU."""
+    games = []
+    if game_fn is not None:
+        try:
+            res = game_fn()
+            if isinstance(res, dict):
+                games = res.get("games") or []
+        except Exception:
+            games = []
+    load_fn = load_fn or probe_gpu_load
+    try:
+        info = load_fn()
+    except Exception:
+        info = {"ok": False}
+    if not isinstance(info, dict):
+        info = {"ok": False}
+    info = dict(info)
+    info["games"] = games
+    info["game"] = bool(games)
+    if games:
+        info["ok"] = True
+    return info
+
+
 def parse_nvidia_load_output(output: str) -> dict:
     """Interpreta a saída de nvidia-smi --query-gpu=utilization.gpu,memory.used."""
     for line in (output or "").splitlines():
@@ -270,14 +315,29 @@ class OptimizedGameWatcher:
         except Exception as e:
             print(f"falha ao logar: {e}: {msg}", file=sys.stderr)
 
+    @staticmethod
+    def _game_label(info) -> str:
+        names: list[str] = []
+        for g in (info.get("games") or []) if isinstance(info, dict) else []:
+            if isinstance(g, dict):
+                name = str(g.get("name") or "").strip()
+                if name and name not in names:
+                    names.append(name)
+        return ", ".join(names)
+
     def _demand(self, info) -> bool:
         if not isinstance(info, dict) or info.get("ok") is not True:
             return False
+        # Detecção explícita de jogo (Steam/Proton, Lutris, Hytale, desktop,
+        # recompilados) tem prioridade e vale mesmo com a dGPU ociosa/suspensa.
+        if info.get("game") is True or info.get("games"):
+            return True
         try:
             util = float(info.get("util", 0) or 0)
             mem = float(info.get("mem_mb", 0) or 0)
         except Exception:
             return False
+        # Fallback para jogos não reconhecidos: uso sustentado da dGPU.
         return util >= self.threshold_util or (
             mem >= self.threshold_mem_mb and util >= self.min_mem_util
         )
@@ -324,21 +384,31 @@ class OptimizedGameWatcher:
             return None
         if ok and self._demand(info):
             self.demand_count += 1
-            if self.demand_count >= self.start_samples:
+            # Jogo reconhecido pelo detector entra mais rápido (1 amostra);
+            # uso de GPU sem assinatura de jogo continua com o debounce normal.
+            required = 1 if (info.get("game") is True or info.get("games")) else self.start_samples
+            if self.demand_count >= required:
                 try:
                     res = self.mux_fn("dgpu")
                 except Exception as e:
                     res = {"ok": False, "error": f"{type(e).__name__}: {e}"}
                 ok2 = isinstance(res, dict) and res.get("ok") is True
                 self.demand_count = 0
+                game_label = self._game_label(info)
                 if ok2:
                     self.active = True
                     self.idle_count = 0
-                    self.log(
-                        "INFO",
-                        f"modo Otimizado: uso intenso da GPU detectado (util={info.get('util')}%, mem={info.get('mem_mb')} MiB); painel movido para a RTX 4060",
-                    )
-                    return {"action": "mux_dgpu", "ok": True, "result": res}
+                    if game_label:
+                        self.log(
+                            "INFO",
+                            f"modo Otimizado: jogo detectado [{game_label}]; painel movido para a RTX 4060",
+                        )
+                    else:
+                        self.log(
+                            "INFO",
+                            f"modo Otimizado: uso intenso da GPU detectado (util={info.get('util')}%, mem={info.get('mem_mb')} MiB); painel movido para a RTX 4060",
+                        )
+                    return {"action": "mux_dgpu", "ok": True, "result": res, "games": game_label}
                 self.fail_until = now + self.cooldown_s
                 self.log("WARN", f"modo Otimizado: falha ao mover painel para a RTX 4060: {summarize_result(res)}")
                 return {"action": "mux_dgpu", "ok": False, "result": res}
@@ -559,12 +629,17 @@ def cmd_daemon(args) -> int:
 
     signal.signal(signal.SIGTERM, handle)
     signal.signal(signal.SIGINT, handle)
+    detector = load_game_detector(root)
+    game_detect_fn = (lambda: detector.detect_games(cache_ttl=30.0)) if detector is not None else (lambda: {"games": []})
+    # probe combinado: processos de jogo reconhecidos + uso da dGPU (fallback)
+    combined_probe = lambda: combine_game_and_load(game_detect_fn, probe_gpu_load)
     watcher = OptimizedGameWatcher(
         root=root,
         helper=helper,
         log_fn=lambda level, msg: append_log(args.log_file, level, msg),
         threshold_util=args.game_util_pct,
         threshold_mem_mb=args.game_mem_mb,
+        probe_fn=combined_probe,
     )
     # Se o daemon reiniciou com o painel já na dGPU e o modo Otimizado ativo,
     # assume que foi a troca automática de jogo (para poder voltar à iGPU).
@@ -574,7 +649,7 @@ def cmd_daemon(args) -> int:
     append_log(
         args.log_file,
         "INFO",
-        f"asustuf-policy-daemon iniciado: root={root} poll={args.interval:g}s debounce={args.debounce:g}s power_root={args.power_supply_root} auto_game_mux={'dgpu' if watcher.active else 'igpu'}",
+        f"asustuf-policy-daemon iniciado: root={root} poll={args.interval:g}s debounce={args.debounce:g}s power_root={args.power_supply_root} auto_game_mux={'dgpu' if watcher.active else 'igpu'} game_detector={'ok' if detector is not None else 'ausente'}",
     )
     last_unknown = 0.0
     while not stop["flag"]:
@@ -863,6 +938,46 @@ def run_self_test() -> int:
         )
         w3.on_policy_applied(False, 3.0)
         check("vigia: política aplicada limpa estado ativo", not w3.active and w3.demand_count == 0)
+
+        # --- detector de jogos no vigia: jogo reconhecido age mesmo com GPU ociosa
+        w4_calls: list[str] = []
+        def w4_mux(target):
+            w4_calls.append(target)
+            return {"ok": True, "changed": True, "panel_mux": target}
+        w4_info = {"ok": True, "util": 0.0, "mem_mb": 0.0, "game": False, "games": []}
+        w4 = OptimizedGameWatcher(
+            root=td, helper=td / "helper", probe_fn=lambda: dict(w4_info), mux_fn=w4_mux,
+            threshold_util=15.0, threshold_mem_mb=600.0, start_samples=2, stop_samples=3, cooldown_s=60.0,
+        )
+        w4_info.update({"game": True, "games": [{"name": "Hytale", "source": "hytale"}]})
+        r = w4.step(True, 1.0)
+        check("vigia: jogo detectado (Hytale) move para dgpu na 1ª amostra",
+              r is not None and r.get("action") == "mux_dgpu" and w4.active and w4_calls == ["dgpu"]
+              and "Hytale" in (r.get("games") or ""), str(r))
+        # enquanto o jogo existe, mesmo GPU ociosa mantém dgpu
+        r = w4.step(True, 4.0)
+        r = w4.step(True, 7.0)
+        r = w4.step(True, 10.0)
+        check("vigia: jogo aberto mantém painel na dgpu mesmo ocioso",
+              r is None and w4.active and w4_calls == ["dgpu"])
+        # jogo fechou (sem GPU): só volta após stop_samples
+        w4_info.update({"game": False, "games": []})
+        w4.step(True, 13.0)
+        w4.step(True, 16.0)
+        check("vigia: saída do jogo aguarda histerese", w4.active and w4_calls == ["dgpu"])
+        r = w4.step(True, 19.0)
+        check("vigia: após histerese volta para igpu",
+              r is not None and r.get("action") == "mux_igpu" and not w4.active and w4_calls == ["dgpu", "igpu"])
+        # probe combinado: jogo detectado com GPU suspensa/erro ainda vale
+        comb = combine_game_and_load(
+            lambda: {"games": [{"name": "Devil May Cry 5"}]},
+            lambda: {"ok": False, "error": "dGPU suspensa"},
+        )
+        check("combine_game_and_load: jogo detectado mesmo sem leitura nvidia-smi",
+              comb.get("ok") is True and comb.get("game") is True
+              and comb.get("games")[0]["name"] == "Devil May Cry 5", str(comb))
+        comb0 = combine_game_and_load(lambda: {"games": []}, lambda: {"ok": True, "util": 0, "mem_mb": 0})
+        check("combine_game_and_load: sem jogo mantém leitura de GPU", comb0.get("game") is False and comb0.get("ok") is True)
 
     print(f"\nSELF-TEST: {len(passes)} PASS, {len(fails)} FAIL")
     return 0 if not fails else 1
