@@ -46,7 +46,11 @@ arquivos (incluindo a regra polkit e os novos scripts).
 - Easy Effects (Flatpak ou pacote) para a aba Áudio;
 - `kscreen` (`kscreen-doctor`, para 60 Hz no Eco), `qt6-tools` (`qdbus6`,
   para touchpad via KWin), `python` (scripts), `polkit` (`pkexec`);
-- `nvidia-smi` (processos da GPU) e `asusctl`/sysfs de RGB para a Iluminação.
+- `nvidia-smi` (processos da GPU) e `asusctl`/sysfs de RGB para a Iluminação;
+- detecção de jogos no host para a aba Jogos (Steam/Proton, Lutris, Heroic,
+  Hytale/Flatpak, `.desktop` e recompilados). O daemon embute os ícones locais
+  como `data:` URI para a UI no sandbox exibi-los sem acesso ao filesystem do
+  host.
 
 Ative o daemon de sessão no host:
 
@@ -69,12 +73,15 @@ flatpak-builder --user --install --force-clean build-flatpak \
 flatpak run io.github.Turie_hermano.TufControl
 ```
 
-`flatpak-builder` e o SDK não estavam instalados na máquina de
-desenvolvimento durante esta revisão; o manifesto foi revisado estaticamente
-e o ID `io.github.Turie_hermano.TufControl` foi validado com
-`flatpak build-init`. Fontes: `ui/` + `gamevisual/` + `flatpak/`; o manifesto
-ignora `driver/`, `daemon/`, `bin/`, `docs/`, `build/`, `ui/qml/icons-original/`
-e `ui/qml/__pycache__/`.
+Build validado em 30/12/2026 com `flatpak-builder` 1.4.12 e
+`org.kde.Sdk//6.11` (Qt 6.11.3): o módulo usa `qmake` do SDK (o SDK KDE 6.11
+não traz o symlink `qmake6`) e gera o binário `asustuf-control` + QML em
+`/app/share/asustuf-armoury`. O manifesto foi revisado removendo os ícones
+proprietários; fontes: `ui/` + `gamevisual/` + `flatpak/`; o manifesto ignora
+`driver/`, `daemon/`, `bin/`, `docs/`, `build/`, `ui/qml/icons-original/` e
+`ui/qml/__pycache__/`. O bundle pronto é publicado como ativo
+`io.github.Turie_hermano.TufControl.flatpak` na release do GitHub
+(`v0.2` em diante).
 
 Para gerar apenas o bundle:
 
@@ -116,9 +123,15 @@ automaticamente.
 - O daemon do host pode ser iniciado/checado com
   `systemctl --user status asustufd.service`.
 
-## 5. Teste real ainda pendente neste ambiente
+## 5. Estado validado neste ambiente
 
-- instalar `flatpak-builder` + `org.kde.Sdk//6.11` e compilar o bundle;
-- validar no sandbox: D-Bus com `asustufd.service` do host, chamada ao helper
-  via `flatpak-spawn --host pkexec` sem senha (com a regra polkit instalada),
-  abertura de logs, fallback de ícones genéricos e todas as abas do Notebook.
+- bundle gerado com `flatpak-builder --repo=...` e `flatpak build-bundle`,
+  instalado com `flatpak install --user` e executado offscreen
+  (`QT_QPA_PLATFORM=offscreen --screenshot ...`), com D-Bus funcionando contra
+  o `asustufd` do host e os 7 jogos reais listados com ícones (inclusive no
+  sandbox, via `icon` em `data:` URI retornado pelo daemon);
+- chamada ao helper pelo sandbox validada com
+  `flatpak run --command=sh io.github.Turie_hermano.TufControl -c
+  'flatpak-spawn --host pkexec /usr/local/lib/asustuf-armoury/daemon/target/release/asustuf-helper manual status'`;
+- ainda vale validar em sessão gráfica real: todas as abas do Notebook em uso
+  interativo, abertura de logs e ações que alteram hardware/MUX pela UI.

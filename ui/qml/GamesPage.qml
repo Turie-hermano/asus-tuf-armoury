@@ -43,6 +43,7 @@ Item {
     function iconSource(path) {
         var p = String(path || "");
         if (p.length === 0) return "";
+        if (p.indexOf("data:") === 0) return p;
         if (p.indexOf("file://") === 0) return p;
         var parts = p.split("/");
         for (var i = 0; i < parts.length; i++)
@@ -51,11 +52,11 @@ Item {
     }
     function gameIcon(game) {
         if (!game) return "";
-        if (game.icon && String(game.icon).length > 0) return String(game.icon);
         for (var i = 0; i < installed.length; i++) {
             if (installed[i].id === game.id && installed[i].icon)
                 return String(installed[i].icon);
         }
+        if (game.icon && String(game.icon).length > 0) return String(game.icon);
         return "";
     }
     function isAdded(id) { return app ? app.isGameAdded(id) : false; }

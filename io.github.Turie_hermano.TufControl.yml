@@ -17,7 +17,7 @@ modules:
     buildsystem: simple
     build-commands:
       - mkdir -p build/ui-obj build/ui-moc
-      - qmake6 ui/asustuf-control.pro -o build/ui-obj/Makefile
+      - qmake ui/asustuf-control.pro -o build/ui-obj/Makefile
       - make -C build/ui-obj -j${FLATPAK_BUILDER_N_JOBS:-2}
       - install -Dm755 build/asustuf-control /app/bin/asustuf-control
       - install -d /app/share/asustuf-armoury

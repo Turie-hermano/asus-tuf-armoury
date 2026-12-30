@@ -352,3 +352,47 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
   `SaveAddedGames`/`GetAddedGames` preservaram o caminho do ícone; captura da
   aba Jogos mostrando os 7 jogos com ícones (6 com arte local + fallback no U2);
   `final-test --static` 22 PASS; `cargo test` 17/17; sem avisos QML.
+
+
+## Rodada 11 (2026-12-30): build Flatpak real, ícones no sandbox e release v0.2
+
+- **Build real:** instalados `flatpak-builder` 1.4.12 e `org.kde.Sdk//6.11`;
+  o SDK KDE 6.11 fornece `qmake` (Qt 6.11.3) e não `qmake6`, então o manifesto
+  passou a usar `qmake`. Gerados repo e bundle
+  `io.github.Turie_hermano.TufControl.flatpak` (instalável de arquivo único),
+  instalado com `flatpak install --user` e executado offscreen com captura de
+  tela dentro do sandbox.
+- **Ícones no Flatpak:** caminhos do host (`~/.local/share/Steam`,
+  `~/.var/app/com.heroicgameslauncher.hgl`, Lutris, Flatpak export) não são
+  acessíveis ao sandbox; o daemon agora embute o ícone como `data:` URI
+  (base64, limite 4 MB) em `GetInstalledGames`/`GetAddedGames` e devolve o
+  caminho em `icon_path`, usado pela UI ao salvar no `games.json` (o arquivo
+  continua guardando só o caminho, não base64). Captura no Flatpak confirmou
+  os 7 jogos com ícones.
+- **Testes:** `cargo test` 18/18 (novo teste base64/data URI); D-Bus
+  SaveAddedGames/GetAddedGames com data URI; bundle instalado e executado;
+  `asustuf-game-detect --self-test` 19 PASS; `asustuf-policy-daemon --self-test`
+  22 PASS; `asustuf-final-test --static` 22 PASS.
+- **Release:** versão 0.2.0 (metainfo/PKGBUILD/Cargo), tag `v0.2` e release no
+  GitHub com o asset `io.github.Turie_hermano.TufControl.flatpak` + `SHA256SUMS`.
+
+
+## Rodada 12 (2026-12-30): nomes de gerenciamento de energia no Modo manual
+
+- A aba **Energia** do Modo manual já gravava os quatro atributos corretos,
+  mas usava rótulos abreviados (PL1, PL2, Dynamic Boost, Temp. alvo). Passou a
+  exibir **Limite de sustentação de energia da CPU** (PL1/SPL), **Limite de
+  turbo da CPU** (PL2/SPPT), **Incremento de força da GPU** (Dynamic Boost) e
+  **Limite de temperatura da GPU** (Thermal Target), com sigla/atributo técnico
+  como legenda e unidade (W/°C) no valor. `Stepper.qml` ganhou `hint`, `unit` e
+  `labelWidth`; faixas e chamadas `asusctl armoury set` permanecem iguais.
+- Captura `docs/img/tuf-control-modo-manual-energia.png` regenerada sem avisos
+  QML.
+
+
+## Rodada 13 (2026-12-30): ícones 35% maiores na seleção de modos do Início
+
+- `ui/qml/ProfileOption.qml` (caixas Silencioso/Equilibrado/Desempenho da faixa
+  **Modo de operação** na Visão geral) teve o ícone aumentado de 24×24 para
+  32×32 px (~35%), sem alterar o tamanho das caixas nem o seletor.
+- Captura `docs/img/tuf-control-visao-geral.png` regenerada sem avisos QML.

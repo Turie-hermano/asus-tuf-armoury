@@ -1463,6 +1463,102 @@ pub fn games_config_path() -> PathBuf {
     desktop_home().join(".config/asustuf/armoury/games.json")
 }
 
+fn base64_encode(data: &[u8]) -> String {
+    const TABLE: &[u8; 64] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = *chunk.get(1).unwrap_or(&0) as u32;
+        let b2 = *chunk.get(2).unwrap_or(&0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(n & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+fn icon_mime(path: &str) -> &'static str {
+    match Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "gif" => "image/gif",
+        "xpm" => "image/x-xpixmap",
+        _ => "image/png",
+    }
+}
+
+/// Embute o ícone local do jogo como data URI para atravessar o sandbox do
+/// Flatpak (a UI no sandbox não lê caminhos do host, mas o daemon sim).
+/// Mantém `icon_path` com o caminho original para persistir na lista adicionada.
+fn game_with_icon_data(obj: &serde_json::Map<String, Value>) -> Value {
+    let mut out = obj.clone();
+    let icon = obj
+        .get("icon")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let icon_path = obj
+        .get("icon_path")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if icon.starts_with("data:") {
+        return Value::Object(out);
+    }
+    let path = if !icon_path.is_empty() { icon_path } else { icon };
+    if path.is_empty() {
+        return Value::Object(out);
+    }
+    let p = Path::new(&path);
+    if let Ok(meta) = fs::metadata(p) {
+        if meta.is_file() && meta.len() <= 4 * 1024 * 1024 {
+            if let Ok(bytes) = fs::read(p) {
+                out.insert(
+                    "icon".into(),
+                    Value::String(format!(
+                        "data:{};base64,{}",
+                        icon_mime(&path),
+                        base64_encode(&bytes)
+                    )),
+                );
+                out.insert("icon_path".into(), Value::String(path));
+            }
+        }
+    }
+    Value::Object(out)
+}
+
+fn embed_games_icons(v: &mut Value) {
+    if let Some(games) = v.get_mut("games").and_then(|g| g.as_array_mut()) {
+        for g in games.iter_mut() {
+            if let Some(obj) = g.as_object() {
+                *g = game_with_icon_data(obj);
+            }
+        }
+    }
+}
+
 /// Lista os jogos adicionados pelo usuário (sem rodar detecção).
 pub fn added_games_read() -> Value {
     let path = games_config_path();
@@ -1477,6 +1573,19 @@ pub fn added_games_read() -> Value {
                         if id.is_empty() || name.is_empty() {
                             continue;
                         }
+                        let icon = obj.get("icon").and_then(|v| v.as_str()).unwrap_or("").trim();
+                        let stored_path = obj
+                            .get("icon_path")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .trim();
+                        let icon_path = if !stored_path.is_empty() {
+                            stored_path
+                        } else if !icon.starts_with("data:") {
+                            icon
+                        } else {
+                            ""
+                        };
                         games.push(json!({
                             "id": id,
                             "name": name,
@@ -1484,19 +1593,22 @@ pub fn added_games_read() -> Value {
                             "kind": obj.get("kind").and_then(|v| v.as_str()).unwrap_or(""),
                             "exe": obj.get("exe").and_then(|v| v.as_str()).unwrap_or(""),
                             "detail": obj.get("detail").and_then(|v| v.as_str()).unwrap_or(""),
-                            "icon": obj.get("icon").and_then(|v| v.as_str()).unwrap_or(""),
+                            "icon": icon,
+                            "icon_path": icon_path,
                         }));
                     }
                 }
             }
         }
     }
-    json!({
+    let mut result = json!({
         "ok": true,
         "path": path.to_string_lossy(),
         "count": games.len(),
         "games": games,
-    })
+    });
+    embed_games_icons(&mut result);
+    result
 }
 
 /// Salva a lista de jogos adicionados (JSON `{games:[...]}` ou array direto).
@@ -1525,7 +1637,16 @@ pub fn added_games_save(raw: &str) -> Value {
         }
         let exe = obj.get("exe").and_then(|v| v.as_str()).unwrap_or("").trim();
         let detail = obj.get("detail").and_then(|v| v.as_str()).unwrap_or("").trim();
-        let icon = obj.get("icon").and_then(|v| v.as_str()).unwrap_or("").trim();
+        let mut icon = obj.get("icon").and_then(|v| v.as_str()).unwrap_or("").trim();
+        let icon_path = obj.get("icon_path").and_then(|v| v.as_str()).unwrap_or("").trim();
+        if !icon_path.is_empty() && !icon_path.starts_with("data:") {
+            icon = icon_path;
+        }
+        // Não persiste data URI gigante no games.json; guarda o caminho local
+        // (o daemon embute o data URI ao devolver as listas).
+        if icon.starts_with("data:") {
+            icon = "";
+        }
         clean.push(json!({
             "id": id,
             "name": name,
@@ -1557,12 +1678,14 @@ pub fn added_games_save(raw: &str) -> Value {
         let _ = fs::remove_file(&tmp);
         return json!({"ok": false, "error": format!("falha ao salvar {}: {e}", path.display())});
     }
-    json!({
+    let mut result = json!({
         "ok": true,
         "path": path.to_string_lossy(),
         "count": clean.len(),
         "games": clean,
-    })
+    });
+    embed_games_icons(&mut result);
+    result
 }
 
 fn run_game_detector(root: &Path, args: &[&str]) -> Value {
@@ -1591,9 +1714,12 @@ fn run_game_detector(root: &Path, args: &[&str]) -> Value {
     }
 }
 
-/// Lista jogos instalados (Steam/Proton, Lutris, Hytale, desktop, flatpaks/recompilados).
+/// Lista jogos instalados (Steam/Proton, Lutris, Heroic, Hytale, desktop,
+/// flatpaks/recompilados), com os ícones locais embutidos como data URI.
 pub fn installed_games_list(root: &Path) -> Value {
-    run_game_detector(root, &["--installed"])
+    let mut res = run_game_detector(root, &["--installed"]);
+    embed_games_icons(&mut res);
+    res
 }
 
 /// Detecta somente os jogos que o usuário adicionou na aba Jogos.
@@ -2471,5 +2597,23 @@ mod tests {
         let unit_space = policy_unit_text(Path::new("/tmp/root com espaco"));
         assert!(unit_space.contains("WorkingDirectory=\"/tmp/root com espaco\""));
         assert!(unit_space.contains("--root \"/tmp/root com espaco\""));
+    }
+
+    #[test]
+    fn base64_e_icone_data_uri() {
+        assert_eq!(base64_encode(b""), "");
+        assert_eq!(base64_encode(b"f"), "Zg==");
+        assert_eq!(base64_encode(b"fo"), "Zm8=");
+        assert_eq!(base64_encode(b"foo"), "Zm9v");
+        assert_eq!(base64_encode(&[0xff, 0xfe, 0xfd]), "//79");
+        let dir = env::temp_dir().join(format!("asustuf-icon-test-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let icon = dir.join("capa.jpg");
+        fs::write(&icon, b"fake-jpg").unwrap();
+        let obj = json!({"id": "x", "name": "X", "icon": icon.to_string_lossy()}).as_object().unwrap().clone();
+        let with = game_with_icon_data(&obj);
+        assert_eq!(with["icon"], "data:image/jpeg;base64,ZmFrZS1qcGc=");
+        assert_eq!(with["icon_path"], icon.to_string_lossy().as_ref());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -548,11 +548,14 @@ Kirigami.ApplicationWindow {
         if (!g || !g.id) return;
         if (root.isGameAdded(g.id)) return;
         var arr = root.addedGames.slice();
+        var iconToSave = String(g.icon_path || "");
+        if (iconToSave.length === 0 && g.icon && String(g.icon).indexOf("data:") !== 0)
+            iconToSave = String(g.icon);
         arr.push({
             id: String(g.id), name: String(g.name || g.id),
             source: String(g.source || ""), kind: String(g.kind || ""),
             exe: String(g.exe || ""), detail: String(g.detail || ""),
-            icon: String(g.icon || "")
+            icon: iconToSave
         });
         root.saveAddedGamesList(arr);
     }
@@ -1820,15 +1823,39 @@ Kirigami.ApplicationWindow {
                     spacing: 8
                     Text {
                         Layout.fillWidth: true
-                        text: "Limites de energia e temperatura aplicados via asusctl armoury set. Use com moderação: valores maiores esquentam mais e podem reduzir a duração da bateria."
-                        color: theme.muted; font.pixelSize: 11; wrapMode: Text.Wrap
+                        text: "Limites de energia e temperatura aplicados via asusctl armoury set. O limite de sustentação controla o consumo contínuo da CPU; o limite de turbo permite picos curtos; o incremento de força dá watts extras à GPU (Dynamic Boost); o limite de temperatura define o teto térmico da GPU. Use com moderação: valores maiores esquentam mais e podem reduzir a duração da bateria."
+                        color: theme.muted; font.pixelSize: 11; wrapMode: Text.Wrap; lineHeight: 1.2
                     }
                     GridLayout {
-                        Layout.fillWidth: true; columns: 2; columnSpacing: 24; rowSpacing: 6
-                        Stepper { label: "PL1 (W)"; value: root.manualPl1; minimum: 28; maximum: 135; onChanged: function(v) { root.manualPl1 = v; } Layout.fillWidth: true }
-                        Stepper { label: "PL2 (W)"; value: root.manualPl2; minimum: 28; maximum: 135; onChanged: function(v) { root.manualPl2 = v; } Layout.fillWidth: true }
-                        Stepper { label: "Dynamic Boost"; value: root.manualBoost; minimum: 5; maximum: 25; onChanged: function(v) { root.manualBoost = v; } Layout.fillWidth: true }
-                        Stepper { label: "Temp. alvo (°C)"; value: root.manualTemp; minimum: 75; maximum: 87; onChanged: function(v) { root.manualTemp = v; } Layout.fillWidth: true }
+                        Layout.fillWidth: true; columns: 2; columnSpacing: 24; rowSpacing: 12
+                        Stepper {
+                            label: "Limite de sustentação de energia da CPU"
+                            hint: "PL1 / SPL  •  ppt_pl1_spl"
+                            unit: "W"; labelWidth: 210
+                            value: root.manualPl1; minimum: 28; maximum: 135
+                            onChanged: function(v) { root.manualPl1 = v; } Layout.fillWidth: true
+                        }
+                        Stepper {
+                            label: "Limite de turbo da CPU"
+                            hint: "PL2 / SPPT  •  ppt_pl2_sppt"
+                            unit: "W"; labelWidth: 210
+                            value: root.manualPl2; minimum: 28; maximum: 135
+                            onChanged: function(v) { root.manualPl2 = v; } Layout.fillWidth: true
+                        }
+                        Stepper {
+                            label: "Incremento de força da GPU"
+                            hint: "Dynamic Boost  •  nv_dynamic_boost"
+                            unit: "W"; labelWidth: 210
+                            value: root.manualBoost; minimum: 5; maximum: 25
+                            onChanged: function(v) { root.manualBoost = v; } Layout.fillWidth: true
+                        }
+                        Stepper {
+                            label: "Limite de temperatura da GPU"
+                            hint: "Thermal Target  •  nv_temp_target"
+                            unit: "°C"; labelWidth: 210
+                            value: root.manualTemp; minimum: 75; maximum: 87
+                            onChanged: function(v) { root.manualTemp = v; } Layout.fillWidth: true
+                        }
                     }
                     Text {
                         Layout.fillWidth: true

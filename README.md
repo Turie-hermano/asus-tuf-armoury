@@ -235,7 +235,12 @@ com seus ajustes de energia/temperatura e **par de curvas de ventoinha
 (CPU/GPU)**. Aplicar em um modo não ativa o manual dos outros; ao trocar de
 modo o TUF Control exibe o manual daquele modo e reaplica suas configurações
 quando ativo (o tuning automático do `asusd` é pausado apenas enquanto o manual
-do modo atual está ativo). Usa `asusctl armoury set` e `asusctl fan-curve`.
+do modo atual está ativo). Na aba **Energia** os quatro limites aparecem com os
+nomes de gerenciamento de energia: **Limite de sustentação de energia da CPU**
+(PL1/SPL), **Limite de turbo da CPU** (PL2/SPPT), **Incremento de força da GPU**
+(Dynamic Boost) e **Limite de temperatura da GPU** (Thermal Target), com a sigla
+técnica e o atributo do `asusctl` como legenda. Usa `asusctl armoury set` e
+`asusctl fan-curve`.
 O que ainda está pendente/parcial está em
 [docs/checklist-implementacao.md](docs/checklist-implementacao.md) e a coleta
 de dados do Windows em
@@ -297,7 +302,19 @@ e os metadados em `flatpak/` (desktop, metainfo, ícone e instruções em
 driver, o helper root, o daemon `asustufd` e os scripts ficam instalados no
 **host** (`sudo ./bin/asustuf-install-host`) e são acessados via D-Bus de
 sessão (`org.asustuf.Control`) + `flatpak-spawn --host pkexec` (sem senha para
-`wheel` graças à regra polkit do helper instalado). O manifesto foi
-revisado/validado estaticamente; falta `flatpak-builder` + `org.kde.Sdk//6.11`
-instalados para gerar o bundle neste ambiente.
+`wheel` graças à regra polkit do helper instalado). O build Flatpak foi
+validado com `flatpak-builder` + `org.kde.Sdk//6.11` e o instalável
+`io.github.Turie_hermano.TufControl.flatpak` é publicado nas releases do
+GitHub:
+
+```bash
+flatpak install --user flathub org.kde.Platform//6.11
+flatpak install --user ./io.github.Turie_hermano.TufControl.flatpak
+flatpak run io.github.Turie_hermano.TufControl
+```
+
+O pacote Flatpak contém apenas a interface; o backend no host continua
+obrigatório (veja [flatpak/README.md](flatpak/README.md)). Os ícones dos jogos
+listados pela aba Jogos são embutidos pelo daemon como `data:` URI para
+funcionar dentro do sandbox sem acesso ao sistema de arquivos do host.
 

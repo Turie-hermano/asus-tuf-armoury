@@ -31,8 +31,8 @@ Rectangle {
         spacing: 4
         AppIcon {
             Layout.alignment: Qt.AlignHCenter
-            implicitWidth: 24
-            implicitHeight: 24
+            implicitWidth: 32
+            implicitHeight: 32
             name: chip.iconName
             activeName: chip.iconOn
             active: chip.active

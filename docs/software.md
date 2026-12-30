@@ -349,9 +349,11 @@ persistência em `~/.config/asustuf/asustuf-control.conf` via `ui/theme.*`). O
 mesmo seletor (`ui/qml/ColorWheelPicker.qml`) é usado na cor do RGB do teclado
 em Notebook → Iluminação. A Visão geral tem ilustração vetorial própria clicável, monitores
 2×2 (CPU, GPU, Ventoinhas, Memória), faixa de perfis e botão **Modo manual**
-(um manual por modo — Silencioso/Equilibrado/Desempenho — com PL1/PL2,
-Dynamic Boost, Temp. alvo e curvas de ventoinha CPU/GPU de 8 pontos via
-`asusctl armoury set` e `asusctl fan-curve`, com snapshot/restauração e
+(um manual por modo — Silencioso/Equilibrado/Desempenho — com **Limite de
+sustentação de energia da CPU** (PL1/SPL), **Limite de turbo da CPU**
+(PL2/SPPT), **Incremento de força da GPU** (Dynamic Boost) e **Limite de
+temperatura da GPU** (Thermal Target), além de curvas de ventoinha CPU/GPU de
+8 pontos via `asusctl armoury set` e `asusctl fan-curve`, com snapshot/restauração e
 re aplicação ao trocar de volta para um modo com manual ativo; o tuning
 automático do asusd fica pausado enquanto o manual do modo atual está ativo). O **brilho da tela** fica
 apenas em **Tela e brilho** (lembrado por modo do MUX). A aba Configuração do
@@ -417,6 +419,8 @@ instalado `/usr/local/lib/asustuf-armoury/daemon/target/release/asustuf-helper`.
   host fornece driver/helper/daemon via D-Bus + `flatpak-spawn --host pkexec`).
   `backend.cpp` detecta Flatpak (`/.flatpak-info`), usa `/app/share/asustuf-armoury`
   como raiz, inicia o daemon do host via `systemctl --user start asustufd.service`
-  se necessário e chama o helper com `flatpak-spawn --host pkexec`. Falta
-  instalar `flatpak-builder`/`org.kde.Sdk//6.11` para gerar o bundle neste
-  ambiente.
+  se necessário e chama o helper com `flatpak-spawn --host pkexec`. Build validado
+  com `flatpak-builder` 1.4.12 + `org.kde.Sdk//6.11` (qmake do SDK): bundle
+  `io.github.Turie_hermano.TufControl.flatpak` instalado e executado offscreen
+  contra o `asustufd` do host; os ícones dos jogos são embutidos pelo daemon
+  como `data:` URI para atravessar o sandbox.
