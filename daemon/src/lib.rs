@@ -1484,6 +1484,7 @@ pub fn added_games_read() -> Value {
                             "kind": obj.get("kind").and_then(|v| v.as_str()).unwrap_or(""),
                             "exe": obj.get("exe").and_then(|v| v.as_str()).unwrap_or(""),
                             "detail": obj.get("detail").and_then(|v| v.as_str()).unwrap_or(""),
+                            "icon": obj.get("icon").and_then(|v| v.as_str()).unwrap_or(""),
                         }));
                     }
                 }
@@ -1524,6 +1525,7 @@ pub fn added_games_save(raw: &str) -> Value {
         }
         let exe = obj.get("exe").and_then(|v| v.as_str()).unwrap_or("").trim();
         let detail = obj.get("detail").and_then(|v| v.as_str()).unwrap_or("").trim();
+        let icon = obj.get("icon").and_then(|v| v.as_str()).unwrap_or("").trim();
         clean.push(json!({
             "id": id,
             "name": name,
@@ -1531,6 +1533,7 @@ pub fn added_games_save(raw: &str) -> Value {
             "kind": obj.get("kind").and_then(|v| v.as_str()).unwrap_or(""),
             "exe": exe,
             "detail": detail,
+            "icon": icon,
         }));
         if clean.len() >= 200 {
             break;

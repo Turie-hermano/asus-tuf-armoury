@@ -40,6 +40,24 @@ Item {
         if (s === "custom") return "Executável personalizado";
         return s.length > 0 ? s : "Jogo";
     }
+    function iconSource(path) {
+        var p = String(path || "");
+        if (p.length === 0) return "";
+        if (p.indexOf("file://") === 0) return p;
+        var parts = p.split("/");
+        for (var i = 0; i < parts.length; i++)
+            parts[i] = encodeURIComponent(parts[i]);
+        return "file://" + parts.join("/");
+    }
+    function gameIcon(game) {
+        if (!game) return "";
+        if (game.icon && String(game.icon).length > 0) return String(game.icon);
+        for (var i = 0; i < installed.length; i++) {
+            if (installed[i].id === game.id && installed[i].icon)
+                return String(installed[i].icon);
+        }
+        return "";
+    }
     function isAdded(id) { return app ? app.isGameAdded(id) : false; }
     function isRunning(id) {
         for (var i = 0; i < running.length; i++) {
@@ -180,13 +198,18 @@ Item {
                         id: addedRow
                         readonly property var game: modelData
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 58
+                        Layout.preferredHeight: 62
                         radius: 2
                         color: theme.panel2
                         border.color: page.isRunning(game.id) ? theme.accentBorder : theme.lineSoft
                         border.width: 1
                         RowLayout {
-                            anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 10; spacing: 10
+                            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 10
+                            GameIcon {
+                                implicitWidth: 42; implicitHeight: 42
+                                source: page.iconSource(page.gameIcon(addedRow.game))
+                                Layout.alignment: Qt.AlignVCenter
+                            }
                             ColumnLayout {
                                 Layout.fillWidth: true; spacing: 2
                                 RowLayout {
@@ -282,13 +305,18 @@ Item {
                         id: installedRow
                         readonly property var game: modelData
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 58
+                        Layout.preferredHeight: 62
                         radius: 2
                         color: theme.panel2
                         border.color: theme.lineSoft
                         border.width: 1
                         RowLayout {
-                            anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 10; spacing: 10
+                            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 10
+                            GameIcon {
+                                implicitWidth: 42; implicitHeight: 42
+                                source: page.iconSource(page.gameIcon(installedRow.game))
+                                Layout.alignment: Qt.AlignVCenter
+                            }
                             ColumnLayout {
                                 Layout.fillWidth: true; spacing: 2
                                 RowLayout {

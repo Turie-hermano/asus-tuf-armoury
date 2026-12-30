@@ -337,3 +337,18 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
   detecção por env/prefixo e launcher ignorado); `policy-daemon --self-test`
   22 PASS; `final-test --static` 22 PASS; `cargo test` 17/17; captura da aba
   Jogos atualizada sem avisos QML; backend/scripts reinstalados.
+
+
+## Rodada 10 (2026-12-30): ícones dos jogos ao lado do nome
+
+- **Detector:** campo `icon` nos instalados — Steam (`librarycache/<appid>/library_600x900.jpg`),
+  Heroic (`icons/<app>.jpg`), Lutris (`coverart/<slug>.jpg`/banners), Flatpak
+  (Hytale 256×256) e `Icon=` do `.desktop`; fallback vazio quando não há arte
+  local (Need For Speed Underground 2).
+- **UI:** `GameIcon.qml` 42×42 com `PreserveAspectCrop` e ícone genérico de
+  fallback, aplicado em **Meus jogos** e **Jogos instalados**; `icon` persistido
+  no `games.json` e mesclado da lista instalada para adicionados antigos.
+- **Validação:** `asustuf-game-detect --self-test` 19 PASS; D-Bus
+  `SaveAddedGames`/`GetAddedGames` preservaram o caminho do ícone; captura da
+  aba Jogos mostrando os 7 jogos com ícones (6 com arte local + fallback no U2);
+  `final-test --static` 22 PASS; `cargo test` 17/17; sem avisos QML.

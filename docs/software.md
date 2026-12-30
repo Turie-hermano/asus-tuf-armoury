@@ -235,7 +235,11 @@ do TUF Control, via `asustuf-game-detect` chamado pelos métodos D-Bus
 
 A aba **Jogos** (grupo JOGOS da barra lateral) lista os instalados quando o
 usuário abre a aba ou clica em **Procurar novamente**; o usuário adiciona os
-que quiser (ou escolhe um executável manualmente). A lista fica em
+que quiser (ou escolhe um executável manualmente). Cada linha mostra o ícone
+do jogo ao lado do nome (`icon` vindo do Steam `appcache/librarycache/<appid>`,
+Heroic `icons/<app>.jpg`, Lutris `coverart/<slug>.jpg`, ícone exportado do
+Flatpak ou campo `Icon` do `.desktop`; fallback é o ícone genérico do tema) e o
+campo `icon` é preservado na lista de adicionados (`SaveAddedGames`). A lista fica em
 `~/.config/asustuf/armoury/games.json` (métodos `GetAddedGames`,
 `SaveAddedGames`). Com o **modo Otimizado ativo**, o **TUF Control aberto** e
 na **tomada**, a UI verifica a cada ~5 s **somente** os jogos adicionados
@@ -247,7 +251,7 @@ GPU no daemon foi removido; só entram na automação os jogos adicionados pelo
 usuário. O CLI `asustuf-game-detect --installed --human` lista instalados e
 `--added --human` mostra os adicionados em execução; `--self-test` cobre
 Hytale, Proton/DMC5, Lutris, desktop, recompilados, RecompLauncher e
-launchers/emuladores e Heroic (18 PASS).
+launchers/emuladores, Heroic e ícones locais (19 PASS).
 A unit é instalada pelo `packaging/PKGBUILD` em `/usr/lib/systemd/system/`, mas
 **não é habilitada** (padrão desligado). Controle pelo helper (e pela UI na
 página Bateria):

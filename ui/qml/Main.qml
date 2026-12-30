@@ -551,7 +551,8 @@ Kirigami.ApplicationWindow {
         arr.push({
             id: String(g.id), name: String(g.name || g.id),
             source: String(g.source || ""), kind: String(g.kind || ""),
-            exe: String(g.exe || ""), detail: String(g.detail || "")
+            exe: String(g.exe || ""), detail: String(g.detail || ""),
+            icon: String(g.icon || "")
         });
         root.saveAddedGamesList(arr);
     }

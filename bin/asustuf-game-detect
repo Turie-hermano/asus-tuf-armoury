@@ -268,6 +268,121 @@ def _list_processes(proc_root="/proc"):
 # Fontes de dados: Steam, Lutris, desktop/Flatpak
 # ---------------------------------------------------------------------------
 
+def _first_file(paths):
+    for p in paths:
+        try:
+            if p and os.path.isfile(p):
+                return _norm_path(p)
+        except Exception:
+            pass
+    return ""
+
+
+def _theme_icon_path(name, homes=None):
+    name = str(name or "").strip()
+    if not name:
+        return ""
+    if name.startswith("/") or name.startswith("file://"):
+        if name.startswith("file://"):
+            name = name[7:]
+        return _norm_path(name) if os.path.isfile(name) else ""
+    bases = []
+    for home in homes or []:
+        bases.extend([
+            os.path.join(home, ".local/share/icons"),
+            os.path.join(home, ".icons"),
+            os.path.join(home, ".local/share/flatpak/exports/share/icons"),
+        ])
+    bases.extend([
+        "/var/lib/flatpak/exports/share/icons",
+        "/usr/local/share/icons",
+        "/usr/share/icons",
+    ])
+    for base in bases:
+        if not os.path.isdir(base):
+            continue
+        for size in ("256x256", "128x128", "scalable", "64x64", "48x48"):
+            for theme in ("hicolor", "breeze", "breeze-dark", "Adwaita", "Papirus"):
+                for ext in ("png", "svg", "xpm"):
+                    p = os.path.join(base, theme, size, "apps", f"{name}.{ext}")
+                    if os.path.isfile(p):
+                        return _norm_path(p)
+        for ext in ("png", "svg"):
+            p = os.path.join(base, f"{name}.{ext}")
+            if os.path.isfile(p):
+                return _norm_path(p)
+    return _first_file([
+        f"/usr/share/pixmaps/{name}.png",
+        f"/usr/share/pixmaps/{name}.svg",
+        f"/usr/share/pixmaps/{name}.xpm",
+    ])
+
+
+def _flatpak_icon_path(appid, homes=None):
+    if not appid:
+        return ""
+    return _theme_icon_path(appid, homes)
+
+
+def _steam_icon_path(homes, appid):
+    if not appid:
+        return ""
+    for lib, _steamapps in _steam_find_libraries(homes):
+        cache = os.path.join(lib, "appcache", "librarycache")
+        if not os.path.isdir(cache):
+            continue
+        d = os.path.join(cache, appid)
+        candidates = [
+            os.path.join(d, "library_600x900.jpg"),
+            os.path.join(d, "library_600x900_2x.jpg"),
+            os.path.join(d, "header.jpg"),
+            os.path.join(d, "library_capsule.jpg"),
+            os.path.join(d, "logo.png"),
+            os.path.join(d, "library_hero.jpg"),
+        ]
+        found = _first_file(candidates)
+        if found:
+            return found
+        if os.path.isdir(d):
+            try:
+                for fn in sorted(os.listdir(d)):
+                    if fn.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+                        return _norm_path(os.path.join(d, fn))
+            except Exception:
+                pass
+        for name in (f"{appid}_icon.jpg", f"{appid}_icon.png", f"{appid}_logo.png"):
+            p = os.path.join(cache, name)
+            if os.path.isfile(p):
+                return _norm_path(p)
+    return ""
+
+
+def _lutris_icon_path(home, slug):
+    slug = str(slug or "").strip()
+    if not slug:
+        return ""
+    base = os.path.join(home, ".local/share/lutris")
+    for sub in ("coverart", "banners"):
+        for ext in ("jpg", "jpeg", "png", "webp"):
+            p = os.path.join(base, sub, f"{slug}.{ext}")
+            if os.path.isfile(p):
+                return _norm_path(p)
+    return ""
+
+
+def _heroic_icon_path(base, app_name):
+    if not app_name:
+        return ""
+    d = os.path.join(base, "icons")
+    if not os.path.isdir(d):
+        return ""
+    for ext in ("jpg", "jpeg", "png", "webp"):
+        p = os.path.join(d, f"{app_name}.{ext}")
+        if os.path.isfile(p):
+            return _norm_path(p)
+    return ""
+
+
 def _steam_find_libraries(homes):
     roots = set()
     for home in homes:
@@ -342,6 +457,7 @@ def _steam_collect(homes):
             man["install_path"] = os.path.join(steamapps, "common", man["installdir"])
             man["compatdata_path"] = os.path.join(steamapps, "compatdata", man["appid"])
             man["is_proton"] = os.path.isdir(man["compatdata_path"])
+            man["icon"] = _steam_icon_path(homes, man["appid"])
             games[man["appid"]] = man
     return games
 
@@ -461,6 +577,7 @@ def _lutris_collect(homes):
                 "prefix": _norm_path(prefix) if prefix else "",
                 "directory": _norm_path(directory) if directory else "",
                 "kind": "lutris-wine" if runner in ("wine", "proton", "") else "lutris-native",
+                "icon": _lutris_icon_path(home, row.get("slug") or ""),
             })
         for stem, path in by_cfg.items():
             # só adiciona configs que não correspondam a jogos já lidos do DB
@@ -479,6 +596,7 @@ def _lutris_collect(homes):
                 "prefix": _norm_path(cfg["prefix"]) if cfg.get("prefix") else "",
                 "directory": _norm_path(cfg.get("directory") or "") if cfg.get("directory") else "",
                 "kind": "lutris-wine",
+                "icon": _lutris_icon_path(home, stem),
             })
     return games
 
@@ -545,6 +663,7 @@ def _heroic_add(games, seen, base, app_name, title, store, install_path, executa
         "install_path": install_path,
         "prefix": prefix,
         "detail": install_path or exe,
+        "icon": _heroic_icon_path(base, app_name),
     })
 
 
@@ -641,7 +760,7 @@ def _parse_desktop_file(path):
         if section != "Desktop Entry" or "=" not in line:
             continue
         k, v = line.split("=", 1)
-        if k in ("Name", "Exec", "Categories", "Path", "StartupWMClass", "X-Flatpak", "TryExec"):
+        if k in ("Name", "Exec", "Categories", "Path", "StartupWMClass", "X-Flatpak", "TryExec", "Icon"):
             vals[k] = v.strip()
     cats = [c.strip() for c in vals.get("Categories", "").split(";") if c.strip()]
     if "Game" not in cats:
@@ -701,6 +820,7 @@ def _parse_desktop_file(path):
         "startup_wm_class": vals.get("StartupWMClass", "").lower(),
         "flatpak_id": flatpak_id,
         "categories": cats,
+        "icon_name": vals.get("Icon", ""),
     }
 
 
@@ -1222,6 +1342,7 @@ def list_installed_games(homes=None, cache_ttl=0.0):
             "kind": "steam-proton" if g.get("is_proton") else "steam-native",
             "exe": "",
             "detail": g.get("install_path") or g.get("installdir") or "",
+            "icon": g.get("icon") or "",
         })
 
     for g in data["lutris"]:
@@ -1232,6 +1353,7 @@ def list_installed_games(homes=None, cache_ttl=0.0):
             "kind": g.get("kind") or "lutris-wine",
             "exe": g.get("exe") or "",
             "detail": g.get("exe") or g.get("prefix") or g.get("directory") or "",
+            "icon": g.get("icon") or "",
         })
 
     for g in sorted(data.get("heroic", []), key=lambda x: str(x.get("name", "")).lower()):
@@ -1242,6 +1364,7 @@ def list_installed_games(homes=None, cache_ttl=0.0):
             "kind": g.get("kind") or "heroic-wine",
             "exe": g.get("exe") or "",
             "detail": g.get("detail") or g.get("install_path") or g.get("exe") or "",
+            "icon": g.get("icon") or "",
         })
 
     # Hytale instalado via Flatpak?
@@ -1263,6 +1386,7 @@ def list_installed_games(homes=None, cache_ttl=0.0):
             "kind": "native-flatpak",
             "exe": "",
             "detail": "Flatpak com.hypixel.HytaleLauncher (cliente HytaleClient)",
+            "icon": _flatpak_icon_path("com.hypixel.HytaleLauncher", homes_use),
         })
 
     # Flatpaks de jogos conhecidos (SoH / 2Ship)
@@ -1278,6 +1402,7 @@ def list_installed_games(homes=None, cache_ttl=0.0):
                 "kind": kind,
                 "exe": "",
                 "detail": f"Flatpak {fid}",
+                "icon": _flatpak_icon_path(fid, homes_use),
             })
 
     # Entradas .desktop Categories=Game (nativos/AppImage/recompilados)
@@ -1297,8 +1422,15 @@ def list_installed_games(homes=None, cache_ttl=0.0):
                 "kind": "native-flatpak",
                 "exe": "",
                 "detail": f"Flatpak {fid}",
+                "icon": _flatpak_icon_path(fid, homes_use),
             })
         else:
+            icon_name = ent.get("icon_name") or ""
+            icon_path = ""
+            if icon_name.startswith("/") or icon_name.startswith("file://"):
+                icon_path = _theme_icon_path(icon_name, homes_use)
+            elif icon_name:
+                icon_path = _theme_icon_path(icon_name, homes_use)
             add({
                 "id": f"desktop:{ent['file']}",
                 "name": ent["name"],
@@ -1306,6 +1438,7 @@ def list_installed_games(homes=None, cache_ttl=0.0):
                 "kind": "native",
                 "exe": ent.get("exe_path") or "",
                 "detail": ent.get("exe_path") or ent.get("exec") or "",
+                "icon": icon_path,
             })
 
     entries.sort(key=lambda g: (str(g.get("name", "")).lower(), str(g.get("id", ""))))
@@ -1468,6 +1601,10 @@ def _selftest():
         lib = os.path.join(home, "SteamLibrary")
         sa = os.path.join(lib, "steamapps")
         os.makedirs(os.path.join(sa, "common", "Devil May Cry 5"))
+        steam_icon_dir = os.path.join(home, ".local/share/Steam/appcache/librarycache/601150")
+        os.makedirs(steam_icon_dir, exist_ok=True)
+        with open(os.path.join(steam_icon_dir, "library_600x900.jpg"), "wb") as f:
+            f.write(b"fake-jpg")
         os.makedirs(os.path.join(sa, "compatdata", "601150", "pfx"))
         with open(os.path.join(sa, "appmanifest_601150.acf"), "w") as f:
             f.write('"AppState"\n{\n\t"appid"\t\t"601150"\n\t"name"\t\t"Devil May Cry 5"\n\t"installdir"\t\t"Devil May Cry 5"\n}\n')
@@ -1512,6 +1649,9 @@ def _selftest():
         # ---- Lutris (Wine): lê pga.db + YAML com exe quebrado em 2 linhas
         lutris_db_dir = os.path.join(home, ".local/share/lutris")
         os.makedirs(lutris_db_dir)
+        os.makedirs(os.path.join(lutris_db_dir, "coverart"), exist_ok=True)
+        with open(os.path.join(lutris_db_dir, "coverart", "need-for-speed-u2.jpg"), "wb") as f:
+            f.write(b"fake-jpg")
         con = sqlite3.connect(os.path.join(lutris_db_dir, "pga.db"))
         con.execute("create table games (id integer, name text, slug text, runner text, executable text, directory text, configpath text, installed integer)")
         con.execute("insert into games values (3,'Need for Speed Underground 2','need-for-speed-u2','wine',NULL,?,?,1)",
@@ -1549,6 +1689,9 @@ def _selftest():
         for app, sp in (("hb-app-1", "Horizon Chase Turbo"), ("hb-app-2", "Sonic Mania")):
             with open(os.path.join(hbase, "GamesConfig", f"{app}.json"), "w") as f:
                 json.dump({app: {"winePrefix": f"/home/u/Games/Heroic/Prefixes/{sp}"}, "version": "v0"}, f)
+        os.makedirs(os.path.join(hbase, "icons"), exist_ok=True)
+        with open(os.path.join(hbase, "icons", "hb-app-1.jpg"), "wb") as f:
+            f.write(b"fake-jpg")
         mkproc(proc, 351, "wine64-preloader", "/opt/proton/files/bin/wine64-preloader",
                ["C:\\\\Games\\\\HorizonChase.exe"],
                {"HEROIC_APP_NAME": "hb-app-1",
@@ -1636,6 +1779,11 @@ def _selftest():
               and "Horizon Chase Turbo" in names and "Sonic Mania" in names
               and "Hytale" in names and "My Native Adventure" in names
               and "Some Emulator" not in names and "RecompLauncher" not in names, str(names))
+        icons_by_name = {g["name"]: g.get("icon") or "" for g in inst["games"]}
+        check("Ícones: Steam/DMC5, Heroic e Lutris apontam para arquivos existentes",
+              all(os.path.isfile(icons_by_name.get(n, "")) for n in
+                  ("Devil May Cry 5", "Horizon Chase Turbo", "Need for Speed Underground 2")),
+              str(icons_by_name))
 
         # ---- Detecta somente jogos adicionados (config JSON) + executável personalizado
         cfg_dir = os.path.join(td, "cfg")
