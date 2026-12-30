@@ -463,3 +463,37 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
   checklist registram que o suporte é somente ASUS e que Acer Nitro V15/outros
   exigirão substituto/abstração do `asusctl` (perfis, ventoinhas, limites,
   RGB) e adaptação do driver/MUX.
+
+
+## Rodada 16 (2026-12-30): correções de segurança da issue #1 e documentação
+
+- **Gate de modelo:** `SUPPORTED_MODEL = "FX507VV"` em `daemon/src/lib.rs`;
+  `asustuf-install-host` recusa modelos não validados (override experimental
+  `ASUSTUF_ALLOW_UNSUPPORTED_MODEL=1`); helper bloqueia escritas de hardware
+  fora do FX507VV; `ApplyGameVisual`/`RevertGameVisual` bloqueados; status expõe
+  `system.model_supported`/`supported_model`; UI exibe faixa de aviso. Teste
+  unitário novo em `cargo test` (19/19).
+- **Separação helper seguro x admin:** `asustuf-helper` permanece na regra
+  polkit (leitura/baixo risco); `asustuf-admin` root-owned fica fora da regra e
+  exige autenticação (`pkexec`) para MUX, `gpu-mode set`, Eco, Modo manual,
+  modern-standby, policy auto/execute, power-sync, cardwire e RGB `--persist`.
+  O helper detecta chamadas via pkexec (`PKEXEC_UID`) e recusa comandos
+  administrativos; `mux_switch` tem defesa adicional e só roda com autorização
+  ou Otimizado já habilitado.
+- **Backups/consentimento:** `modern-standby enable` recusa sobrescrever
+  arquivos sem marcador e guarda backup em
+  `/var/lib/asustuf/backups/modern-standby/`; a UI mostra diálogo de
+  confirmação explícita antes de instalar backend/asusctl/Easy Effects/efeitos.
+- **Validação:** `pkexec /usr/local/lib/asustuf-armoury/daemon/target/release/asustuf-helper
+  eco enable --dry-run` retornou `requires_auth: true` (sem tocar hardware);
+  `sudo .../asustuf-admin eco enable --dry-run` e `sudo .../asustuf-helper eco
+  enable --dry-run` retornaram `ok: true, dry_run: true`; `asustuf-admin` não
+  está na regra polkit; 9 páginas + Modo manual sem avisos QML; `final-test
+  --static` 22 PASS; `policy-daemon` 22 PASS; `cargo test` 19/19.
+- **Documentação:** novo `docs/seguranca-pkexec.md` + atualizações em README,
+  `flatpak/README.md`, `docs/software.md`, `docs/checklist-implementacao.md` e
+  `docs/pendencias-tecnicas.md`.
+- **Pesquisa multi-modelo:** dois agentes com `opencode/deepseek-v4.1-flash-free`
+  (ROG 2021+ e TUF 2021+) instanciados para `docs/pesquisa-multimodelo/`,
+  incluindo dados do FX507VV e gates de capacidade para evitar chamadas
+  incorretas de hardware.

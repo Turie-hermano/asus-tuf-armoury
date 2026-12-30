@@ -439,24 +439,61 @@ QString Backend::setAudioBypass(bool bypass)
     return callDaemon(QStringLiteral("SetAudioBypass"), {bypass}, 60000);
 }
 
+static bool helperNeedsAuth(const QStringList &args)
+{
+    if (args.isEmpty())
+        return false;
+    const QString cmd = args.value(0);
+    const QString sub = args.value(1);
+    const QString sub2 = args.value(2);
+    if (cmd == QStringLiteral("mux"))
+        return sub == QStringLiteral("switch");
+    if (cmd == QStringLiteral("gpu-mode"))
+        return sub == QStringLiteral("set");
+    if (cmd == QStringLiteral("eco"))
+        return sub == QStringLiteral("enable") || sub == QStringLiteral("disable")
+            || sub == QStringLiteral("apply-boot-profile");
+    if (cmd == QStringLiteral("manual"))
+        return sub == QStringLiteral("apply") || sub == QStringLiteral("reset");
+    if (cmd == QStringLiteral("modern-standby"))
+        return sub == QStringLiteral("enable") || sub == QStringLiteral("disable");
+    if (cmd == QStringLiteral("policy")) {
+        if (sub == QStringLiteral("auto"))
+            return sub2 == QStringLiteral("enable") || sub2 == QStringLiteral("disable");
+        return args.contains(QStringLiteral("--execute"));
+    }
+    if (cmd == QStringLiteral("power-sync"))
+        return sub == QStringLiteral("enable") || sub == QStringLiteral("disable");
+    if (cmd == QStringLiteral("cardwire"))
+        return sub == QStringLiteral("start") || sub == QStringLiteral("stop") || sub == QStringLiteral("set");
+    if (cmd == QStringLiteral("keyboard-rgb"))
+        return args.contains(QStringLiteral("--persist"));
+    return false;
+}
+
 QString Backend::runHelper(const QStringList &args)
 {
     const bool flatpak = isFlatpak();
+    const bool admin = helperNeedsAuth(args);
     const QString installedRoot = QStringLiteral("/usr/local/lib/asustuf-armoury");
     const QString installedHelper = installedRoot + QStringLiteral("/daemon/target/release/asustuf-helper");
+    const QString installedAdmin = installedRoot + QStringLiteral("/daemon/target/release/asustuf-admin");
     QString hostRoot;
     const QString envRoot = qEnvironmentVariable("ASUSTUF_HOST_ROOT");
     if (!envRoot.isEmpty())
         hostRoot = envRoot;
     else if (flatpak)
         hostRoot = installedRoot;
-    else if (QFileInfo::exists(installedHelper))
+    else if (QFileInfo::exists(installedAdmin) || QFileInfo::exists(installedHelper))
         hostRoot = installedRoot;
     else
         hostRoot = m_root;
-    const QString helper = hostRoot + QStringLiteral("/daemon/target/release/asustuf-helper");
+    const QString helper = hostRoot + "/daemon/target/release/"
+        + (admin ? QStringLiteral("asustuf-admin") : QStringLiteral("asustuf-helper"));
     if (!flatpak && !QFileInfo::exists(helper))
-        return errorJson(QStringLiteral("helper não compilado: %1 (rode bin/asustuf-build-all)").arg(helper));
+        return errorJson(admin
+            ? QStringLiteral("asustuf-admin não encontrado: %1 (rode bin/asustuf-build-all e reinstale o backend)").arg(helper)
+            : QStringLiteral("helper não compilado: %1 (rode bin/asustuf-build-all)").arg(helper));
 
     // Executa o helper diretamente via pkexec (sem /usr/bin/env na frente) para
     // que a regra polkit reconheça o caminho exato do helper instalado. O helper

@@ -4,7 +4,7 @@
 # Esqueleto experimental; não testado com makepkg completo neste ambiente.
 
 pkgname=asus-tuf-armoury
-pkgver=0.4.0
+pkgver=0.5.0
 pkgrel=1
 pkgdesc="Armoury recriado / TUF Control para ASUS TUF FX507VV (software; requer driver asus-tuf-control)"
 arch=('x86_64')
@@ -35,12 +35,14 @@ package() {
     "$pkgdir/usr/lib/systemd/user" "$pkgdir/usr/lib/systemd/system" \
     "$pkgdir/usr/share/doc/$pkgname" "$pkgdir/usr/share/licenses/$pkgname"
 
-  cp -a bin gamevisual tools docs README.md LICENSE "$libdir/"
+  cp -a bin gamevisual tools docs audio README.md LICENSE "$libdir/"
   rm -rf "$libdir/bin/__pycache__" "$libdir/tools/__pycache__"
   install -d "$libdir/build" "$libdir/daemon/target/release" "$libdir/ui"
   install -m755 build/drm-lut build/mk-icc build/asustuf-control "$libdir/build/"
   install -m755 daemon/target/release/asustufd daemon/target/release/asustuf-helper \
     "$libdir/daemon/target/release/"
+  install -m755 daemon/target/release/asustuf-helper \
+    "$libdir/daemon/target/release/asustuf-admin"
   cp -a ui/qml "$libdir/ui/"
   rm -rf "$libdir/ui/qml/icons-original" "$libdir/ui/qml/__pycache__"
   install -m644 packaging/asustuf-control.desktop "$pkgdir/usr/share/applications/"
@@ -58,6 +60,8 @@ package() {
     ln -sf "/usr/local/lib/asustuf-armoury/bin/$name" "$pkgdir/usr/local/bin/$name"
   done
   ln -sf /usr/local/lib/asustuf-armoury/daemon/target/release/asustuf-helper "$pkgdir/usr/local/bin/asustuf-helper"
+  ln -sf /usr/local/lib/asustuf-armoury/daemon/target/release/asustuf-admin "$pkgdir/usr/local/bin/asustuf-admin"
+  ln -sf /usr/local/lib/asustuf-armoury/bin/asustuf-install-audio "$pkgdir/usr/local/bin/asustuf-install-audio"
   ln -sf /usr/local/lib/asustuf-armoury/build/drm-lut "$pkgdir/usr/local/bin/asustuf-drm-lut"
 
   # Scripts shell calculam a raiz por $0/..: wrappers preservam o caminho real.

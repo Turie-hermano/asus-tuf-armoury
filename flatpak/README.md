@@ -16,23 +16,28 @@ O driver de MUX (`asus-tuf-control`) e os demais pacotes do sistema
 `polkit`, `nvidia-smi`) continuam sendo dependências do host — um sandbox
 Flatpak não instala módulos de kernel nem todos os pacotes do sistema.
 
-> **Escopo atual (somente ASUS):** o suporte ainda depende do `asusctl`/`asusd`.
-> Em hardware não-ASUS o instalador não instala `asusctl` e mostra um aviso.
-> O suporte futuro a Acer Nitro V15 e outros fabricantes exigirá um
-> substituto/abstração do `asusctl`; veja `docs/software.md` e
+> **Escopo atual (somente ASUS TUF FX507VV):** o suporte ainda depende do
+> `asusctl`/`asusd`. O instalador recusa modelos diferentes do FX507VV (issue
+> #1) e o helper bloqueia escritas de hardware fora dele; a UI mostra aviso e o
+> GameVisual é bloqueado no daemon. O suporte futuro a outros TUF/ROG, Acer
+> Nitro V15 e outros fabricantes exigirá perfis de capacidade + um
+> substituto/abstração do `asusctl`; veja `docs/seguranca-pkexec.md`,
+> `docs/pesquisa-multimodelo/`, `docs/software.md` e
 > `docs/checklist-implementacao.md`.
 
 ## 1. Backend no host
 
 O jeito recomendado é deixar o próprio Flatpak instalar o backend incluído:
 ao abrir sem backend, aparece a barra **“Serviço hospedeiro indisponível”**
-com o botão **“Instalar backend no sistema”**. O botão pede autorização do
+com o botão **“Instalar backend no sistema”**. O botão abre uma confirmação
+explícita listando o que será instalado e então pede autorização do
 administrador via polkit/`pkexec` (uma vez), copia os arquivos do pacote para
 `/usr/local/lib/asustuf-armoury` como root, instala `asusctl`/`asusd` via
-`pacman` quando faltar em hardware ASUS, instala a regra polkit e a unit
-`asustufd.service`, inicia o daemon e então instala o Easy Effects pelo
+`pacman` quando faltar em hardware ASUS FX507VV, instala a regra polkit e a
+unit `asustufd.service`, inicia o daemon e então instala o Easy Effects pelo
 Flathub + presets/IRS/autoload (backup em `~/.config/asustuf/backups/`) e
-inicia o serviço de áudio.
+inicia o serviço de áudio. Em modelos diferentes do FX507VV o instalador
+recusa a instalação.
 
 Pela linha de comando, os instaladores podem ser acionados separadamente com:
 
@@ -103,6 +108,22 @@ systemctl --user enable --now asustufd.service
 
 (O backend também tenta iniciar `asustufd.service` no host ao abrir, via
 `flatpak-spawn --host systemctl --user start asustufd.service`.)
+
+## 1.1 Segurança do pkexec, MUX e privacidade de operações
+
+- `asustuf-helper` (seguro) é o único binário coberto pela regra polkit sem
+  senha; comandos destrutivos são recusados quando chamados via `pkexec`
+  (`PKEXEC_UID`).
+- Operações destrutivas (`mux switch`, `gpu-mode set`, `eco enable/disable`,
+  `manual apply/reset`, `modern-standby enable/disable`, `policy auto
+  enable/disable`, `policy --execute`, `power-sync`, `cardwire start/stop/set` e
+  `keyboard-rgb --persist`) usam `asustuf-admin`, fora da regra polkit, e
+  exigem autenticação do administrador.
+- O `gpu-mode auto-mux` da UI continua sem senha somente com o modo Otimizado
+  habilitado e na tomada; a troca de MUX em si tem defesa adicional no helper.
+- O `modern-standby` recusa sobrescrever arquivos de terceiros e guarda backup
+  dos arquivos gerenciados em `/var/lib/asustuf/backups/modern-standby/`.
+- Detalhes completos: `docs/seguranca-pkexec.md`.
 
 ## 2. Compilar e instalar o Flatpak
 
@@ -178,6 +199,11 @@ automaticamente.
 - self-tests do backend instalado (root-owned) rodam como usuário comum sem
   tentar gravar `__pycache__` em `/usr/local` (`policy-daemon` 22 PASS,
   `final-test --static` 22 PASS após a correção);
+- separação de privilégios validada em 30/12/2026: `pkexec asustuf-helper eco
+  enable --dry-run` retorna `requires_auth: true` (helper seguro não executa),
+  enquanto `sudo asustuf-admin eco enable --dry-run` e root direto retornam
+  `ok: true`; `asustuf-admin` não aparece na regra polkit; QML das 9 páginas +
+  Modo manual sem avisos;
 - bundle gerado com `flatpak-builder --repo=...` e
   `flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo`;
   instalado com `flatpak install --user` e executado offscreen

@@ -18,6 +18,17 @@ if [ ! -x "$DIR/build/asustuf-control" ] || [ ! -x "$DIR/daemon/target/release/a
     exit 1
 fi
 
+SUPPORTED_MODEL="FX507VV"
+MODEL_NAME=$(cat /sys/class/dmi/id/product_name 2>/dev/null || echo "desconhecido")
+if ! printf '%s' "$MODEL_NAME" | grep -qi 'FX507VV'; then
+    if [ "${ASUSTUF_ALLOW_UNSUPPORTED_MODEL:-0}" = "1" ]; then
+        echo "AVISO: modelo '$MODEL_NAME' não validado (suporte atual: $SUPPORTED_MODEL); instalação experimental forçada por ASUSTUF_ALLOW_UNSUPPORTED_MODEL=1." >&2
+    else
+        echo "ERRO: modelo '$MODEL_NAME' não validado (suporte atual: $SUPPORTED_MODEL). O TUF Control bloqueia operações de hardware em modelos não validados para evitar chamadas incorretas (ex.: MUX/tela apagada). Para desenvolvimento experimental use ASUSTUF_ALLOW_UNSUPPORTED_MODEL=1." >&2
+        exit 2
+    fi
+fi
+
 is_asus_host() {
     for f in /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/board_vendor /sys/class/dmi/id/product_name; do
         if [ -r "$f" ] && grep -qi 'asus' "$f"; then
@@ -75,6 +86,7 @@ cp -a "$DIR/README.md" "$DIR/LICENSE" "$DEST/"
 
 install -m755 "$DIR/build/drm-lut" "$DIR/build/mk-icc" "$DIR/build/asustuf-control" "$DEST/build/"
 install -m755 "$DIR/daemon/target/release/asustuf-helper" "$DEST/daemon/target/release/asustuf-helper"
+install -m755 "$DIR/daemon/target/release/asustuf-helper" "$DEST/daemon/target/release/asustuf-admin"
 install -m755 "$DIR/daemon/target/release/asustufd" "$DEST/daemon/target/release/asustufd"
 install -m755 "$DIR/bin/asustuf-keyboard-rgb" "$DIR/bin/asustuf-cpu-cores" "$DIR/bin/asustuf-display-mode" \
     "$DIR/bin/asustuf-brightness" "$DEST/bin/"
@@ -116,6 +128,7 @@ for pair in \
     fi
 done
 ln -sf "$DEST/daemon/target/release/asustuf-helper" /usr/local/bin/asustuf-helper
+ln -sf "$DEST/daemon/target/release/asustuf-admin" /usr/local/bin/asustuf-admin
 
 # Garante que o dono seja root e que usuários não possam alterar o helper/scripts.
 chown -R root:root "$DEST"
@@ -125,6 +138,6 @@ chmod 644 /usr/share/polkit-1/rules.d/50-asustuf-helper.rules
 ensure_asusctl
 
 echo "OK: backend instalado em $DEST"
-echo "Regra polkit: /usr/share/polkit-1/rules.d/50-asustuf-helper.rules"
+echo "Regra polkit: /usr/share/polkit-1/rules.d/50-asustuf-helper.rules (somente helper seguro; asustuf-admin pede autenticação)"
 echo "Daemon (host/Flatpak): systemctl --user enable --now asustufd.service"
 echo "Efeitos de áudio (usuário comum): $DEST/bin/asustuf-install-audio"

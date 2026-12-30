@@ -56,6 +56,76 @@ fn need_root(cmd: &str) -> Result<(), Value> {
     }
 }
 
+/// O binário `asustuf-admin` é a via autenticada (pkexec pede senha, pois a
+/// regra polkit cobre somente `asustuf-helper`). O helper comum nunca aceita
+/// comandos destrutivos quando chamado por pkexec.
+fn invoked_as_admin() -> bool {
+    env::args_os()
+        .next()
+        .and_then(|a| {
+            Path::new(&a)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(|n| n == "asustuf-admin")
+        })
+        .unwrap_or(false)
+}
+
+fn admin_authorized() -> bool {
+    if invoked_as_admin() {
+        return true;
+    }
+    // Serviços systemd/root diretos (sem pkexec) podem usar o helper;
+    // chamadas via pkexec para o helper comum não podem.
+    env::var_os("PKEXEC_UID").is_none()
+}
+
+fn is_admin_command(cmd: &str, rest: &[&str]) -> bool {
+    match cmd {
+        "mux" => rest.first().copied() == Some("switch"),
+        "gpu-mode" => rest.first().copied() == Some("set"),
+        "eco" => matches!(rest.first().copied(), Some("enable") | Some("disable") | Some("apply-boot-profile")),
+        "manual" => matches!(rest.first().copied(), Some("apply") | Some("reset")),
+        "modern-standby" => matches!(rest.first().copied(), Some("enable") | Some("disable")),
+        "policy" => {
+            if rest.first().copied() == Some("auto") {
+                matches!(rest.get(1).copied(), Some("enable") | Some("disable"))
+            } else {
+                rest.iter().any(|a| *a == "--execute")
+            }
+        }
+        "power-sync" => matches!(rest.first().copied(), Some("enable") | Some("disable")),
+        "cardwire" => matches!(rest.first().copied(), Some("start") | Some("stop") | Some("set")),
+        "keyboard-rgb" => rest.iter().any(|a| *a == "--persist"),
+        _ => false,
+    }
+}
+
+/// Comandos que escrevem hardware/configuração específica do modelo validado.
+/// Leitura/status permanece permitida em qualquer máquina para diagnóstico.
+fn requires_supported_model(cmd: &str, rest: &[&str]) -> bool {
+    match cmd {
+        "mux" => rest.first().copied() == Some("switch"),
+        "gpu-mode" => matches!(rest.first().copied(), Some("set") | Some("auto-mux")),
+        "brightness" => matches!(rest.first().copied(), Some("set") | Some("apply") | Some("record")),
+        "keyboard-rgb" => matches!(rest.first().copied(), Some("set") | Some("apply-saved") | Some("brightness")),
+        "cpu-cores" => rest.first().copied() == Some("set"),
+        "eco-refresh" => matches!(rest.first().copied(), Some("enable") | Some("disable")),
+        "modern-standby" => matches!(rest.first().copied(), Some("enable") | Some("disable")),
+        "power-sync" => matches!(rest.first().copied(), Some("enable") | Some("disable")),
+        "manual" => matches!(rest.first().copied(), Some("apply") | Some("reset")),
+        "cardwire" => matches!(rest.first().copied(), Some("start") | Some("stop") | Some("set")),
+        "profile" => rest.first().copied() == Some("set"),
+        "eco" => matches!(rest.first().copied(), Some("enable") | Some("disable") | Some("apply-boot-profile")),
+        "policy" => {
+            (rest.first().copied() == Some("auto")
+                && matches!(rest.get(1).copied(), Some("enable") | Some("disable")))
+                || rest.iter().any(|a| *a == "--execute")
+        }
+        _ => false,
+    }
+}
+
 fn tail(s: &str, max_lines: usize) -> String {
     let lines: Vec<&str> = s.lines().collect();
     lines[lines.len().saturating_sub(max_lines)..].join("\n")
@@ -64,6 +134,16 @@ fn tail(s: &str, max_lines: usize) -> String {
 fn mux_switch(root: &Path, target: &str) -> Value {
     if let Err(e) = need_root("mux switch") {
         return e;
+    }
+    // Defesa em profundidade: troca de MUX só roda com autorização explícita
+    // (asustuf-admin/root direto) ou com o modo Otimizado (policy auto) já
+    // habilitado pelo usuário; o helper seguro via pkexec não pode chamar.
+    if !(invoked_as_admin() || env::var_os("PKEXEC_UID").is_none() || policy_auto_is_enabled(root)) {
+        return json!({
+            "ok": false,
+            "requires_auth": true,
+            "error": "troca de MUX exige autenticação de administrador (asustuf-admin via pkexec) ou o modo Otimizado habilitado",
+        });
     }
     if target != "dgpu" && target != "igpu" {
         return json!({"ok": false, "error": format!("alvo invalido: {target}")});
@@ -83,6 +163,8 @@ fn mux_switch(root: &Path, target: &str) -> Value {
     let brightness_tool_s = brightness_tool.to_string_lossy().to_string();
     let unit_arg = format!("--unit={unit}");
     let systemd_ok = Path::new("/run/systemd/system").is_dir();
+    // O opt-in do script de MUX só é repassado depois do gate de modelo e de
+    // autorização (asustuf-admin/pkexec ou política Otimizado já habilitada).
     let (rc, out, err) = if systemd_ok {
         cmd_output(
             "systemd-run",
@@ -720,6 +802,38 @@ fn modern_standby_cmd(rest: &[&str]) -> Value {
                     return json!({"ok": false, "error": format!("falha ao criar {}: {e}", dir.display())});
                 }
             }
+            // Nunca sobrescreve arquivo de terceiros; e guarda backup dos
+            // arquivos gerenciados antes de regravá-los.
+            for p in [&sleep_path, &logind_path] {
+                if p.is_file() {
+                    let txt = fs::read_to_string(p).unwrap_or_default();
+                    if !txt.contains(marker) {
+                        return json!({
+                            "ok": false,
+                            "error": format!("{} existe e não foi criado pelo asustuf-helper; recusando sobrescrever", p.display()),
+                        });
+                    }
+                }
+            }
+            let backup_dir = PathBuf::from("/var/lib/asustuf/backups/modern-standby");
+            let mut backups: Vec<String> = Vec::new();
+            let stamp = now_epoch();
+            for (p, name) in [
+                (&sleep_path, "sleep.conf.d-10-asustuf-modern-standby.conf"),
+                (&logind_path, "logind.conf.d-10-asustuf-modern-standby.conf"),
+            ] {
+                if p.is_file() {
+                    if let Err(e) = fs::create_dir_all(&backup_dir) {
+                        return json!({"ok": false, "error": format!("falha ao criar {}: {e}", backup_dir.display())});
+                    }
+                    let bak = backup_dir.join(format!("{name}.{stamp}.bak"));
+                    if let Err(e) = fs::copy(p, &bak) {
+                        return json!({"ok": false, "error": format!("falha ao fazer backup de {}: {e}", p.display())});
+                    }
+                    let _ = fs::set_permissions(&bak, fs::Permissions::from_mode(0o600));
+                    backups.push(bak.to_string_lossy().to_string());
+                }
+            }
             let sleep_text = format!("{marker}\n[Sleep]\nAllowSuspendThenHibernate=yes\nHibernateDelaySec={delay}min\n");
             let logind_text = format!("{marker}\n[Login]\nHandleLidSwitch=suspend-then-hibernate\nHandleLidSwitchDocked=ignore\nHandleSuspendKey=suspend-then-hibernate\n");
             if let Err(e) = fs::write(&sleep_path, sleep_text) {
@@ -738,6 +852,7 @@ fn modern_standby_cmd(rest: &[&str]) -> Value {
                 "delay_min": delay,
                 "sleep_conf": sleep_path.to_string_lossy(),
                 "logind_conf": logind_path.to_string_lossy(),
+                "backups": backups,
                 "logind_reload": {"ok": rrc == 0, "rc": rrc, "stdout": rout.trim(), "stderr": rerr.trim()},
                 "note": "Suspensão assistida ativada: ao suspender via logind/tampa, o sistema hiberna após o atraso configurado. O PowerDevil pode precisar usar suspender-e-hibernar; desative para voltar ao comportamento anterior.",
                 "preflight": pre,
@@ -2763,7 +2878,23 @@ fn main() {
     let root = fs::canonicalize(&root).unwrap_or(root);
     let cmd = args.get(i).map(|s| s.as_str()).unwrap_or("");
     let rest: Vec<&str> = args.iter().skip(i + 1).map(|s| s.as_str()).collect();
-    let out: Value = match cmd {
+    let out: Value = if is_admin_command(cmd, &rest) && !admin_authorized() {
+        json!({
+            "ok": false,
+            "requires_auth": true,
+            "error": format!("operação '{cmd}' exige autenticação de administrador (use asustuf-admin via pkexec)"),
+        })
+    } else if requires_supported_model(cmd, &rest) && !model_is_supported() {
+        json!({
+            "ok": false,
+            "model_supported": false,
+            "error": format!(
+                "modelo {:?} não validado (suporte atual: {}); operação '{cmd}' bloqueada para evitar chamada incorreta de hardware",
+                current_model_name(), SUPPORTED_MODEL
+            ),
+        })
+    } else {
+        match cmd {
         "status" => status_snapshot(&root, is_root()),
         "selftest" => selftest(&root),
         "wake-check" => wake_checks(is_root()),
@@ -2861,6 +2992,7 @@ fn main() {
             "error": "comando desconhecido",
             "usage": "asustuf-helper [--root DIR] status|selftest|wake-check|mux ...|gpu-mode ...|brightness ...|keyboard-rgb ...|cpu-cores ...|cardwire ...|eco ...|policy auto ...|policy ...",
         }),
+        }
     };
     println!("{}", serde_json::to_string_pretty(&out).unwrap_or_else(|_| "{}".into()));
     let ok = out.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);

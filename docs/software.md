@@ -450,19 +450,43 @@ instalado `/usr/local/lib/asustuf-armoury/daemon/target/release/asustuf-helper`.
   daemon/helper/UI funcionando).
 
 
-## Escopo de hardware e suporte futuro (não-ASUS)
+## Segurança, escopo de hardware e suporte futuro (não-ASUS)
 
-O suporte atual é **exclusivo para notebooks ASUS** (validado no TUF Gaming F15
-FX507VV) e depende de `asusctl`/`asusd` para perfis de energia, `armoury`
-(limites de CPU/GPU) e curvas de ventoinha. O instalador do Flatpak instala
-`asusctl` via `pacman` somente quando detecta fabricante ASUS
-(`/sys/class/dmi/id/sys_vendor`/`board_vendor`/`product_name`); em hardware de
-outro fabricante ele apenas avisa e não instala o `asusctl`.
+O único modelo atualmente validado em hardware é o **ASUS TUF Gaming F15
+FX507VV** (issue #1). O instalador recusa instalar o backend em outros modelos
+(`asustuf-install-host` verifica `/sys/class/dmi/id/product_name`; a variável
+experimental `ASUSTUF_ALLOW_UNSUPPORTED_MODEL=1` só libera a instalação de
+desenvolvimento). O helper bloqueia escritas de hardware fora do FX507VV
+(`model_supported: false`), o daemon bloqueia GameVisual e a UI exibe aviso.
 
-**Planejado (ainda não implementado):** suporte ao **Acer Nitro V15** e a
-outros fabricantes. Isso exigirá um substituto/abstração do `asusctl` — uma
-camada de controle por fabricante para perfis de energia, curvas de ventoinha,
-limites de CPU/GPU e iluminação, além de adaptar driver/MUX e detecção de
-hardware. Até que essa camada exista, o software deve ser tratado como
-somente-ASUS. Pendência registrada em
+A segurança do `pkexec` foi dividida em duas vias, detalhadas em
+[`seguranca-pkexec.md`](seguranca-pkexec.md):
+
+- **`asustuf-helper`** — coberto pela regra polkit sem senha para `wheel`:
+  leitura/status e operações rotineiras/reversíveis; recusa comandos
+  administrativos quando chamado via `pkexec` (`PKEXEC_UID`).
+- **`asustuf-admin`** — binário root-owned fora da regra polkit, exige
+  autenticação: `mux switch`, `gpu-mode set`, `eco enable/disable`,
+  `manual apply/reset`, `modern-standby enable/disable`, `policy auto
+  enable/disable`, `policy --execute`, `power-sync`, `cardwire start/stop/set` e
+  `keyboard-rgb --persist`. O `mux_switch` também tem defesa em profundidade e
+  só roda com autorização explícita ou modo Otimizado já habilitado.
+- O instalador de dependências (`asusctl` via pacman em ASUS FX507VV, Easy
+  Effects + presets via Flathub) só roda após confirmação explícita na UI; o
+  `modern-standby enable` recusa sobrescrever arquivos de terceiros e faz backup
+  dos gerenciados em `/var/lib/asustuf/backups/modern-standby/`.
+
+**Pesquisa multi-modelo:** os dados públicos de TUF e ROG lançados a partir de
+2021, incluindo diferenças de MUX/Optimus, perfis de desempenho, atributos
+`asus-armoury`, fan curves, RGB, tela e riscos Linux, estão sendo consolidados
+em [`docs/pesquisa-multimodelo/`](pesquisa-multimodelo/) com o modelo de
+referência FX507VV e os gates de capacidade necessários para evitar chamadas
+incorretas de hardware.
+
+**Planejado (ainda não implementado):** suporte a outros modelos TUF/ROG e ao
+**Acer Nitro V15**/outros fabricantes exigirá perfis de capacidade + um
+substituto/abstração do `asusctl`/`asusd` (perfis de energia, ventoinhas,
+limites de CPU/GPU e RGB por fabricante), além de adaptar driver/MUX e
+detecção de hardware. Até que essa camada exista, o software deve ser tratado
+como **somente FX507VV**. Pendência registrada em
 [checklist-implementacao.md](checklist-implementacao.md).
