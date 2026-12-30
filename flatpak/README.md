@@ -116,11 +116,21 @@ systemctl --user enable --now asustufd.service
   (`PKEXEC_UID`).
 - Operações destrutivas (`mux switch`, `gpu-mode set`, `eco enable/disable`,
   `manual apply/reset`, `modern-standby enable/disable`, `policy auto
-  enable/disable`, `policy --execute`, `power-sync`, `cardwire start/stop/set` e
-  `keyboard-rgb --persist`) usam `asustuf-admin`, fora da regra polkit, e
-  exigem autenticação do administrador.
+  enable/disable`, `policy --execute`, `power-sync`, `cardwire start/stop/set`)
+  usam `asustuf-admin`, fora da regra polkit: o primeiro comando administrativo
+  do login pede senha via `pkexec` e abre um **daemon root de sessão** com
+  socket `0600` do UID, `SO_PEERCRED`, allowlist estrita e hardening systemd
+  (`NoNewPrivileges`, `ProtectHome`, `ProtectSystem=strict` com
+  `ReadWritePaths=/etc /var/lib /var/log /run`, `RestrictAddressFamilies`,
+  `RestrictSUIDSGID`, `LockPersonality`, `BindsTo=user@UID.service`, 8 h/logout).
+  Os comandos seguintes da UI são executados sem pedir senha.
+- `keyboard-rgb --persist` (e outros comandos fora da allowlist da sessão)
+  sempre exigem autenticação individual via `pkexec asustuf-admin`.
 - O `gpu-mode auto-mux` da UI continua sem senha somente com o modo Otimizado
   habilitado e na tomada; a troca de MUX em si tem defesa adicional no helper.
+- Depois de qualquer troca de MUX, o backend confere `kscreen-doctor -o`; se o
+  KWin ficar sem saída ativa, reverte automaticamente para o MUX anterior
+  (`rolled_back: true`/`display_recovered`) e mostra o erro, evitando tela preta.
 - O `modern-standby` recusa sobrescrever arquivos de terceiros e guarda backup
   dos arquivos gerenciados em `/var/lib/asustuf/backups/modern-standby/`.
 - Detalhes completos: `docs/seguranca-pkexec.md`.
@@ -200,10 +210,14 @@ automaticamente.
   tentar gravar `__pycache__` em `/usr/local` (`policy-daemon` 22 PASS,
   `final-test --static` 22 PASS após a correção);
 - separação de privilégios validada em 30/12/2026: `pkexec asustuf-helper eco
-  enable --dry-run` retorna `requires_auth: true` (helper seguro não executa),
-  enquanto `sudo asustuf-admin eco enable --dry-run` e root direto retornam
-  `ok: true`; `asustuf-admin` não aparece na regra polkit; QML das 9 páginas +
-  Modo manual sem avisos;
+  enable --dry-run` retorna `requires_auth: true`; o primeiro comando
+  administrativo via `pkexec asustuf-admin` abre a sessão e o seguinte funciona
+  pelo socket `0600` sem senha; `keyboard-rgb --persist` é recusado na sessão
+  (exige auth individual); hardening do daemon confirmado via `systemctl show`;
+- troca real Ultimate→Standard validada no FX507VV com verificação de saúde
+  do KWin; simulação de `There are no outputs` no `kscreen-doctor` disparou
+  `rolled_back: true`, `display_recovered: true` e reversão automática para
+  iGPU; QML das 9 páginas + Modo manual sem avisos;
 - bundle gerado com `flatpak-builder --repo=...` e
   `flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo`;
   instalado com `flatpak install --user` e executado offscreen

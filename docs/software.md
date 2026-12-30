@@ -466,11 +466,19 @@ A segurança do `pkexec` foi dividida em duas vias, detalhadas em
   leitura/status e operações rotineiras/reversíveis; recusa comandos
   administrativos quando chamado via `pkexec` (`PKEXEC_UID`).
 - **`asustuf-admin`** — binário root-owned fora da regra polkit, exige
-  autenticação: `mux switch`, `gpu-mode set`, `eco enable/disable`,
-  `manual apply/reset`, `modern-standby enable/disable`, `policy auto
-  enable/disable`, `policy --execute`, `power-sync`, `cardwire start/stop/set` e
-  `keyboard-rgb --persist`. O `mux_switch` também tem defesa em profundidade e
+  autenticação no primeiro comando administrativo do login e então mantém um
+  daemon root de sessão isolado (socket `0600` do UID + `SO_PEERCRED`,
+  allowlist estrita de comandos/argumentos, hardening systemd, `BindsTo` no
+  `user@UID.service`, até 8 h/logout) para os comandos da UI funcionarem sem
+  senha no dia a dia. `keyboard-rgb --persist` e comandos fora da allowlist
+  exigem autenticação individual. O `mux_switch` tem defesa em profundidade e
   só roda com autorização explícita ou modo Otimizado já habilitado.
+- **Fallback de MUX:** depois de qualquer comando que possa trocar o painel
+  (`gpu-mode set`, `gpu-mode auto-mux`, `mux switch`), o backend consulta
+  `kscreen-doctor -o` como usuário; se o KWin ficar sem saída ativa, reverte
+  automaticamente para o MUX anterior (iGPU por padrão) e devolve `ok: false`,
+  `rolled_back: true`, `rollback_target` e `display_recovered`, evitando tela
+  preta. Detalhes e allowlist em [`seguranca-pkexec.md`](seguranca-pkexec.md).
 - O instalador de dependências (`asusctl` via pacman em ASUS FX507VV, Easy
   Effects + presets via Flathub) só roda após confirmação explícita na UI; o
   `modern-standby enable` recusa sobrescrever arquivos de terceiros e faz backup

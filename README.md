@@ -126,10 +126,16 @@ atualizar as cópias instaladas. A regra fica em
 ### Segurança do pkexec e escopo de modelo
 
 - O helper seguro `asustuf-helper` é liberado sem senha apenas para operações
-  de leitura/baixo risco; operações destrutivas (MUX, Eco, Modo manual,
-  modern-standby, política automática, `cardwire`, `power-sync` e RGB
-  persistente) usam `asustuf-admin`, que **não** está na regra polkit e pede
-  autenticação via `pkexec`.
+  de leitura/baixo risco. Operações destrutivas usam `asustuf-admin`, que
+  **não** está na regra polkit: o **primeiro** comando administrativo do login
+  pede senha via `pkexec` e abre uma **sessão root isolada** (socket `0600` do
+  UID, checagem `SO_PEERCRED`, allowlist estrita, hardening systemd, até 8 h ou
+  logout); os comandos seguintes da UI funcionam **sem pedir senha**. Comandos
+  fora da allowlist (ex.: `keyboard-rgb --persist`) continuam exigindo
+  autenticação individual.
+- Após qualquer troca de MUX, o backend verifica se o KWin tem saída ativa via
+  `kscreen-doctor -o`; se a tela ficar sem saída, reverte automaticamente para
+  o MUX anterior (iGPU) e informa o erro, evitando tela preta.
 - O instalador recusa modelos diferentes do FX507VV; o helper bloqueia
   escritas de hardware fora desse modelo e o daemon bloqueia GameVisual. A UI
   mostra aviso de modelo não validado.

@@ -500,3 +500,33 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
   14 gates, 14 riscos), mais o índice `docs/pesquisa-multimodelo/README.md`.
   Os relatórios incluem os dados/checks do FX507VV e os gates para evitar
   chamadas incorretas de hardware; o suporte continua somente FX507VV.
+
+
+## Rodada 17 (2026-12-30): sessão administrativa isolada e fallback automático de MUX
+
+- **Sessão administrativa sem senha repetida:** o primeiro comando
+  administrativo via `pkexec asustuf-admin` inicia o daemon root transiente
+  `asustuf-admin-session-<uid>.service`; os próximos comandos da UI vão pelo
+  socket `/run/asustuf-admin-<uid>.sock` (`0600`, dono UID/GID, checagem
+  `SO_PEERCRED`) e não pedem senha. A sessão é limitada por
+  `BindsTo=user@<uid>.service`, `RuntimeMaxSec=28800` e ociosidade de 8 h.
+- **Isolamento/allowlist:** hardening systemd confirmado (`NoNewPrivileges`,
+  `PrivateTmp`, `ProtectHome`, `ProtectSystem=strict` +
+  `ReadWritePaths=/etc /var/lib /var/log /run`, `RestrictAddressFamilies=AF_UNIX
+  AF_NETLINK`, `ProtectClock`, `RestrictRealtime`, `LockPersonality`,
+  `RestrictSUIDSGID`, `SystemCallArchitectures=native`; `ProtectKernelLogs`
+  removido porque o preflight do MUX precisa ler dmesg). Allowlist estrita de
+  comandos/argumentos; `keyboard-rgb --persist` fica fora da sessão e exige
+  autenticação individual (testado: cliente retorna `session_unavailable` e
+  socket recusa o comando).
+- **Fallback de MUX:** `Backend::runHelper` verifica `kscreen-doctor -o` após
+  comandos que podem trocar o painel; se o KWin ficar sem saída ativa, reverte
+  automaticamente para o MUX anterior e devolve `ok:false`, `rolled_back:true`,
+  `rollback_target`, `display_recovered` e `display_check`.
+- **Validação:** primeiro comando via pkexec abriu a sessão; segundo comando
+  (`eco disable --dry-run`) passou pelo socket sem pkexec/regra temporária;
+  `mux switch igpu` e `gpu-mode set standard` funcionaram pela sessão
+  endurecida; troca real Ultimate→Standard validada no FX507VV (KWin reconheceu
+  eDP-2/eDP-1); simulação de `There are no outputs` no `kscreen-doctor`
+  produziu `rolled_back: true`, `display_recovered: true` e retorno a igpu;
+  `cargo test` 19/19; `final-test --static` 22 PASS; `policy-daemon` 22 PASS.

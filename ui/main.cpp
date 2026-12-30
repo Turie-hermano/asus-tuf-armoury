@@ -6,6 +6,8 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMetaObject>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -27,12 +29,28 @@ int main(int argc, char *argv[])
         else if (std::strcmp(argv[i], "--install-audio") == 0)
             installAudio = true;
     }
-    if (installHost || installAudio) {
+    const int runHelperIdx = [&]() {
+        for (int i = 1; i < argc; ++i)
+            if (std::strcmp(argv[i], "--run-helper") == 0) return i;
+        return -1;
+    }();
+    if (installHost || installAudio || runHelperIdx > 0) {
         QCoreApplication core(argc, argv);
         Backend backend;
-        const QString result = installHost ? backend.installHostBackend() : backend.installAudioEffects();
+        QString result;
+        if (runHelperIdx > 0) {
+            QStringList helperArgs;
+            for (int i = runHelperIdx + 1; i < argc; ++i)
+                helperArgs << QString::fromLocal8Bit(argv[i]);
+            result = backend.runHelper(helperArgs);
+        } else {
+            result = installHost ? backend.installHostBackend() : backend.installAudioEffects();
+        }
         fprintf(stdout, "%s\n", qPrintable(result));
-        return result.contains(QStringLiteral("\"ok\":true")) ? 0 : 1;
+        const QJsonDocument doc = QJsonDocument::fromJson(result.toUtf8());
+        const bool ok = doc.isObject() ? doc.object().value(QStringLiteral("ok")).toBool()
+                                       : result.contains(QStringLiteral("\"ok\":true"));
+        return ok ? 0 : 1;
     }
     QGuiApplication app(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("asustuf"));

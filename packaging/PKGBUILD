@@ -4,7 +4,7 @@
 # Esqueleto experimental; não testado com makepkg completo neste ambiente.
 
 pkgname=asus-tuf-armoury
-pkgver=0.5.0
+pkgver=0.6.0
 pkgrel=1
 pkgdesc="Armoury recriado / TUF Control para ASUS TUF FX507VV (software; requer driver asus-tuf-control)"
 arch=('x86_64')
