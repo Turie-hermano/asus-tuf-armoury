@@ -14,7 +14,10 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub mod asusctl;
+pub mod modern_standby;
+pub mod mux;
 pub mod processes;
+pub mod shortcut;
 
 pub const EXPECTED_DSDT_SHA256: &str =
     "8989e1958c844c6442df9404b2b826c9c6698fee0069c007719cdf55c8bf5c1f";
@@ -141,6 +144,77 @@ pub fn cmd_output_env(cmd: &str, args: &[&str], extra_env: &[(&str, &str)]) -> (
         ),
         Err(e) => (-1, String::new(), e.to_string()),
     }
+}
+
+/// Roda um comando removendo variáveis de ambiente com os prefixos dados
+/// (ex.: fixtures `ASUSTUF_MUX_TEST_*` não devem influenciar gates de root).
+pub fn cmd_output_sanitized(
+    cmd: &str,
+    args: &[&str],
+    extra_env: &[(&str, &str)],
+    remove_prefixes: &[&str],
+) -> (i32, String, String) {
+    let mut c = Command::new(cmd);
+    c.args(args).env("LC_ALL", "C");
+    for (k, v) in extra_env {
+        c.env(k, v);
+    }
+    for (k, _) in env::vars() {
+        if remove_prefixes.iter().any(|p| k.starts_with(p)) {
+            c.env_remove(k);
+        }
+    }
+    match c.output() {
+        Ok(out) => (
+            out.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&out.stdout).to_string(),
+            String::from_utf8_lossy(&out.stderr).to_string(),
+        ),
+        Err(e) => (-1, String::new(), e.to_string()),
+    }
+}
+
+/// Presença real de um executável no PATH (sem executar nada).
+pub fn command_exists(name: &str) -> bool {
+    if name.contains('/') {
+        let p = Path::new(name);
+        return p.is_file()
+            && fs::metadata(p)
+                .map(|m| m.permissions().mode() & 0o111 != 0)
+                .unwrap_or(false);
+    }
+    env::var_os("PATH")
+        .map(|paths| {
+            env::split_paths(&paths).any(|dir| {
+                let p = dir.join(name);
+                p.is_file()
+                    && fs::metadata(&p)
+                        .map(|m| m.permissions().mode() & 0o111 != 0)
+                        .unwrap_or(false)
+            })
+        })
+        .unwrap_or(false)
+}
+
+/// Verifica a existência de um arquivo de unidade systemd nos diretórios
+/// padrão, sem chamar systemctl.
+pub fn unit_file_exists(unit: &str) -> bool {
+    ["/etc/systemd/system", "/run/systemd/system", "/usr/lib/systemd/system", "/lib/systemd/system"]
+        .iter()
+        .any(|d| Path::new(d).join(unit).is_file())
+}
+
+/// Presença real do atributo sysfs de limite de carga da bateria.
+pub fn battery_limit_attr_present() -> bool {
+    let base = Path::new("/sys/class/power_supply");
+    if let Ok(rd) = fs::read_dir(base) {
+        for e in rd.flatten() {
+            if e.path().join("charge_control_end_threshold").is_file() {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 pub fn home_of_user(user: &str) -> Option<String> {
@@ -302,16 +376,25 @@ pub fn nvidia_power() -> Value {
     })
 }
 
-pub fn nvidia_driver_version() -> Option<String> {
-    let line = read_trim("/proc/driver/nvidia/version")?;
-    // "NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  620.85.02  Release Build  ..."
-    for tok in line.split_whitespace() {
+/// Parser puro do conteúdo de /proc/driver/nvidia/version.
+/// Ex.: "NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  620.85.02  Release Build  ..."
+pub fn parse_nvidia_driver_version(text: &str) -> Option<String> {
+    for tok in text.split_whitespace() {
         let parts: Vec<&str> = tok.split('.').collect();
-        if parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())) {
+        if parts.len() == 3
+            && parts
+                .iter()
+                .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+        {
             return Some(tok.to_string());
         }
     }
     None
+}
+
+pub fn nvidia_driver_version() -> Option<String> {
+    let text = read_trim("/proc/driver/nvidia/version")?;
+    parse_nvidia_driver_version(&text)
 }
 
 pub fn module_abi(root: &Path) -> Option<String> {
@@ -1298,7 +1381,7 @@ pub fn nvidia_telemetry() -> Value {
     }
     let (rc, out, err) = cmd_output(
         "timeout",
-        &["2", "nvidia-smi", "--query-gpu=temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw", "--format=csv,noheader,nounits"],
+        &["2", "nvidia-smi", "--query-gpu=temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw,clocks.sm,clocks.mem", "--format=csv,noheader,nounits"],
     );
     if rc != 0 {
         return json!({"ok": false, "available": false, "error": format!("nvidia-smi rc={rc}: {}", err.trim())});
@@ -1316,6 +1399,8 @@ pub fn nvidia_telemetry() -> Value {
         "memory_used_mb": num(2),
         "memory_total_mb": num(3),
         "power_w": num(4),
+        "sm_clock_mhz": num(5),
+        "memory_clock_mhz": num(6),
         "nvidia_power_state": state,
         "nvidia_runtime_status": runtime,
     })
@@ -1342,7 +1427,29 @@ pub fn asusctl_state() -> Value {
     let epp_avail = read_trim("/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_available_preferences").unwrap_or_default();
     let (frc, fout, ferr) = cmd_output("asusctl", &["fan-curve", "--get-enabled"]);
     let fan_lines: Vec<String> = fout.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+    let fan_curves_enabled = asusctl::parse_fan_curve_enabled_output(&fout);
+    let (plrc, plout, _) = cmd_output("asusctl", &["profile", "list"]);
+    let profiles_available = if plrc == 0 {
+        json!(asusctl::parse_profile_list_output(&plout))
+    } else {
+        json!([])
+    };
+    let fan_curves_file_path = "/etc/asusd/fan_curves.ron";
+    let fan_curves_file = match fs::read_to_string(fan_curves_file_path) {
+        Ok(text) => json!({
+            "ok": true,
+            "path": fan_curves_file_path,
+            "profiles": asusctl::parse_fan_curves_ron(&text),
+        }),
+        Err(e) => json!({
+            "ok": false,
+            "path": fan_curves_file_path,
+            "profiles": {},
+            "error": e.to_string(),
+        }),
+    };
     let ron = fs::read_to_string("/etc/asusd/asusd.ron").unwrap_or_default();
+    let tunings = asusctl::parse_asusd_ron_tunings(&ron);
     let ron_flag = |key: &str| -> Option<bool> {
         for line in ron.lines() {
             let t = line.trim();
@@ -1367,11 +1474,14 @@ pub fn asusctl_state() -> Value {
         "epp_available": epp_avail,
         "ppd_profile": ppd_get(),
         "asusd": systemd_active("asusd"),
+        "profiles_available": profiles_available,
         "fan_curves": {
             "ok": frc == 0,
             "lines": fan_lines,
+            "enabled": fan_curves_enabled,
             "error": if frc == 0 { String::new() } else { ferr.trim().to_string() },
         },
+        "fan_curves_file": fan_curves_file,
         "fan_curves_profile": fan_curves_for_profile(&canonical_profile()),
         "asusd_ron": {
             "linked_epp": ron_flag("platform_profile_linked_epp"),
@@ -1379,6 +1489,7 @@ pub fn asusctl_state() -> Value {
             "change_on_ac": ron_flag("change_platform_profile_on_ac"),
             "profile_on_battery": ron.lines().find_map(|l| l.trim().strip_prefix("platform_profile_on_battery:")).map(|s| s.trim().trim_end_matches(',').to_string()),
             "profile_on_ac": ron.lines().find_map(|l| l.trim().strip_prefix("platform_profile_on_ac:")).map(|s| s.trim().trim_end_matches(',').to_string()),
+            "tunings": tunings,
         },
         "raw": out.trim(),
         "error": if rc == 0 { String::new() } else { err.trim().to_string() },
@@ -1886,39 +1997,21 @@ pub fn modern_standby_state() -> Value {
 }
 
 pub fn shortcut_state() -> Value {
-    let home = env::var("HOME").unwrap_or_else(|_| "/home/turie".to_string());
-    let path = PathBuf::from(home).join(".config/kglobalshortcutsrc");
-    let text = fs::read_to_string(&path).unwrap_or_default();
-    let mut section = String::new();
-    let mut rog_shortcut = String::new();
-    let mut tuf_shortcut = String::new();
-    for line in text.lines() {
-        let t = line.trim();
-        if t.starts_with('[') && t.ends_with(']') {
-            section = t.trim_matches(|c| c == '[' || c == ']').to_string();
-            continue;
-        }
-        if section.contains("rog-control-center") && t.starts_with("toggle_rog=") {
-            rog_shortcut = t.trim_start_matches("toggle_rog=").split(',').next().unwrap_or("").trim().to_string();
-        }
-        if (section.contains("asustuf") || section.contains("tuf-control") || section.contains("TufControl"))
-            && (t.contains("Launch (3)") || t.contains("Launch (3)"))
-        {
-            tuf_shortcut = "Launch (3)".to_string();
-        }
+    match shortcut::resolve_desktop_user() {
+        Ok(user) => shortcut::shortcut_state_at(&user.home),
+        Err(e) => json!({
+            "ok": false,
+            "available": false,
+            "enabled": false,
+            "owner": "nenhum",
+            "shortcut": shortcut::SHORTCUT_KEY,
+            "rog_shortcut": "",
+            "tuf_shortcut": "",
+            "both_active": false,
+            "warning": Value::Null,
+            "error": e,
+        }),
     }
-    let enabled = !tuf_shortcut.is_empty();
-    let owner = if enabled { "tuf-control" } else if rog_shortcut.contains("Launch") { "rog-control-center" } else { "nenhum" };
-    json!({
-        "ok": true,
-        "available": true,
-        "enabled": enabled,
-        "owner": owner,
-        "shortcut": "Launch (3)",
-        "rog_shortcut": rog_shortcut,
-        "tuf_shortcut": tuf_shortcut,
-        "path": path.to_string_lossy(),
-    })
 }
 
 pub fn manual_mode_state() -> Value {
@@ -2388,6 +2481,134 @@ pub fn ppd_get() -> Option<String> {
     }
 }
 
+/// Mapeia fatos reais detectados no aparelho + saída do `asustuf-mux-compat
+/// status --json` para o objeto `capabilities` consumido pela UI.
+///
+/// Regra central: nenhuma capacidade é inferida por nome comercial/pesquisa;
+/// cada campo só é verdadeiro quando o backend/atributo/serviço correspondente
+/// foi realmente detectado. O MUX ao vivo exige modelo FX507VV exato E compat
+/// disponível/ready, mesmo que um display MUX físico seja detectado em outro SKU.
+pub fn capabilities_from_facts(facts: &Value, compat: &Value) -> Value {
+    let model = facts.get("model").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let vendor = facts.get("vendor").and_then(|v| v.as_str()).unwrap_or("").to_uppercase();
+    let is_asus = vendor.contains("ASUS") || vendor.contains("ASUSTEK");
+
+    let compat_available = compat.get("available").and_then(|v| v.as_bool()).unwrap_or(false);
+    let compat_state = compat.get("state").and_then(|v| v.as_str()).unwrap_or("unknown").to_string();
+    let compat_model_ok = compat.get("model_supported").and_then(|v| v.as_bool());
+    let exact_model = mux::model_is_fx507vv(&model);
+    let model_supported = is_asus && exact_model && compat_model_ok.unwrap_or(true);
+
+    let edp = facts.pointer("/gpu/edp_connectors").and_then(|v| v.as_array());
+    let (mut edp_igpu, mut edp_dgpu) = (false, false);
+    if let Some(arr) = edp {
+        for c in arr {
+            match c.get("gpu").and_then(|v| v.as_str()) {
+                Some("igpu") => edp_igpu = true,
+                Some("dgpu") => edp_dgpu = true,
+                _ => {}
+            }
+        }
+    }
+    let compat_display = compat.get("display_mux_detected").and_then(|v| v.as_bool());
+    let display_mux_detected = is_asus && compat_display.unwrap_or(edp_igpu && edp_dgpu);
+
+    let live_mux = is_asus
+        && exact_model
+        && model_supported
+        && compat_available
+        && matches!(compat_state.as_str(), "ready" | "loaded")
+        && display_mux_detected;
+
+    let asusd_active = facts.get("asusd").and_then(|v| v.as_bool()) == Some(true)
+        || facts.pointer("/services/asusd").and_then(|v| v.as_str()) == Some("active")
+        || facts.pointer("/asusctl/asusd").and_then(|v| v.as_str()) == Some("active");
+    let asusd_installed = facts.get("asusd_present").and_then(|v| v.as_bool()).unwrap_or(false);
+    let asusd = is_asus && (asusd_active || asusd_installed);
+
+    let fan_curves_ok = facts.pointer("/asusctl/fan_curves/ok").and_then(|v| v.as_bool()) == Some(true);
+    let fan_curves = is_asus && asusd && fan_curves_ok;
+
+    let cw_available = facts.pointer("/cardwire/available").and_then(|v| v.as_bool()) == Some(true);
+    let cw_present = facts.get("cardwire_present").and_then(|v| v.as_bool()).unwrap_or(false);
+    let cardwire = is_asus && (cw_available || cw_present);
+
+    let battery_attr = facts.get("battery_limit_attr").and_then(|v| v.as_bool()).unwrap_or(false);
+    let battery_info_ok = facts.pointer("/battery/supported").and_then(|v| v.as_bool()) == Some(true);
+    let battery_limit = is_asus && (battery_attr || battery_info_ok);
+
+    // Atributos reais: sysfs asus-armoury tem prioridade; `asusctl armoury list`
+    // (somente leitura) complementa nomes detectados via asusd. A presença de um
+    // atributo específico é o que conta, não o modelo comercial.
+    let sysfs_attrs = facts.get("asus_attrs").and_then(|v| v.as_object());
+    let armoury_attrs = facts.pointer("/armoury_list/attributes").and_then(|v| v.as_object());
+    let has_attr = |k: &str| {
+        sysfs_attrs.map(|m| m.contains_key(k)).unwrap_or(false)
+            || armoury_attrs.map(|m| m.contains_key(k)).unwrap_or(false)
+    };
+    let panel_overdrive = is_asus && has_attr("panel_overdrive");
+
+    // RGB: o mapa `aura_support.ron` da versão instalada do asusd só promete
+    // Aura quando o modelo consta exatamente nele; o fallback sysfs vale só
+    // quando o backend real de status reporta ok+available (atributo seguro).
+    let keyboard_rgb_sysfs = is_asus
+        && facts.pointer("/keyboard_rgb/ok").and_then(|v| v.as_bool()) == Some(true)
+        && facts.pointer("/keyboard_rgb/available").and_then(|v| v.as_bool()) == Some(true);
+    let aura_matched = facts
+        .pointer("/aura_support/matched")
+        .map(|v| v.is_object())
+        .unwrap_or(false);
+    let aura = is_asus && asusd_active && aura_matched;
+    let keyboard_rgb = is_asus && (keyboard_rgb_sysfs || aura);
+
+    let p_total = facts.pointer("/cpu_cores/p_total").and_then(|v| v.as_u64()).unwrap_or(0);
+    let e_total = facts.pointer("/cpu_cores/e_total").and_then(|v| v.as_u64()).unwrap_or(0);
+    let cpu_p_e_cores = facts.pointer("/cpu_cores/ok").and_then(|v| v.as_bool()) == Some(true)
+        && p_total > 0
+        && e_total > 0;
+
+    let kwin_running = facts.get("kwin_running").and_then(|v| v.as_bool()).unwrap_or(false);
+    let kscreen_tools = facts.get("kscreen_tools").and_then(|v| v.as_bool()).unwrap_or(false);
+    let gamevisual = is_asus
+        && facts.pointer("/gamevisual/ok").and_then(|v| v.as_bool()) == Some(true)
+        && kwin_running
+        && kscreen_tools;
+
+    let display_refresh = facts.pointer("/display/ok").and_then(|v| v.as_bool()) == Some(true)
+        && facts.pointer("/display/supports_60hz").and_then(|v| v.as_bool()) == Some(true)
+        && kwin_running
+        && kscreen_tools;
+
+    let manual_attrs = ["ppt_pl1_spl", "ppt_pl2_sppt", "nv_dynamic_boost", "nv_temp_target"]
+        .iter()
+        .all(|k| has_attr(k));
+    let manual_mode = is_asus && asusd && fan_curves && manual_attrs;
+
+    json!({
+        "model": model,
+        "vendor": vendor,
+        "is_asus": is_asus,
+        "model_supported": model_supported,
+        "compat_available": compat_available,
+        "compat_state": compat_state,
+        "compat_reasons": compat.get("reasons").cloned().unwrap_or_else(|| json!([])),
+        "live_mux": live_mux,
+        "display_mux_detected": display_mux_detected,
+        "cardwire": cardwire,
+        "asusd": asusd,
+        "fan_curves": fan_curves,
+        "battery_limit": battery_limit,
+        "panel_overdrive": panel_overdrive,
+        "keyboard_rgb": keyboard_rgb,
+        "keyboard_rgb_sysfs": keyboard_rgb_sysfs,
+        "aura": aura,
+        "cpu_p_e_cores": cpu_p_e_cores,
+        "gamevisual": gamevisual,
+        "display_refresh": display_refresh,
+        "manual_mode": manual_mode,
+    })
+}
+
 /// Snapshot completo do sistema. `read_running_dsdt` só funciona como root.
 pub fn status_snapshot(root: &Path, read_running_dsdt: bool) -> Value {
     // status_snapshot é chamado pela UI a cada atualização; várias leituras
@@ -2396,6 +2617,8 @@ pub fn status_snapshot(root: &Path, read_running_dsdt: bool) -> Value {
     // paralelo para não segurar a UI por ~2 s.
     let h_audio = std::thread::spawn(audio_runtime);
     let h_asus = std::thread::spawn(asusctl_state);
+    let h_asus_info = std::thread::spawn(asusctl::asusctl_info);
+    let h_armoury = std::thread::spawn(asusctl::armoury_list);
     let h_nv = std::thread::spawn(nvidia_telemetry);
     let root_a = root.to_path_buf();
     let h_core = std::thread::spawn(move || {
@@ -2414,6 +2637,12 @@ pub fn status_snapshot(root: &Path, read_running_dsdt: bool) -> Value {
     let h_cpucores = { let r = root_b.clone(); std::thread::spawn(move || cpu_cores_state(&r)) };
     let h_display = { let r = root_b.clone(); std::thread::spawn(move || display_mode_state(&r)) };
     let h_syscfg = std::thread::spawn(system_config_state);
+    let root_c = root.to_path_buf();
+    // Consulta fresca a cada snapshot: instalar/remover/recompilar o módulo
+    // no mesmo kernel precisa refletir imediatamente em missing_module/ready.
+    let h_compat = std::thread::spawn(move || {
+        mux::compat_status(&mux::driver_root_trusted(&root_c))
+    });
 
     let abi = module_abi(root);
     let driver = nvidia_driver_version();
@@ -2422,9 +2651,18 @@ pub fn status_snapshot(root: &Path, read_running_dsdt: bool) -> Value {
     let on_ac = batt["on_ac"].clone();
     let attrs = asus_attrs();
     let ppd = ppd_get();
+    let model = read_trim("/sys/class/dmi/id/product_name").unwrap_or_default();
+    let vendor = read_trim("/sys/class/dmi/id/sys_vendor").unwrap_or_default();
+    let product_family = read_trim("/sys/class/dmi/id/product_family").unwrap_or_default();
+    let board_name = read_trim("/sys/class/dmi/id/board_name").unwrap_or_default();
+    let product_id = read_trim("/sys/class/dmi/id/product_id").unwrap_or_default();
+    let edp = edp_connectors();
+    let kwin_pid_val = kwin_pid();
 
     let audio = h_audio.join().unwrap_or_else(|_| json!({"ok": false, "error": "audio thread falhou"}));
     let asusctl = h_asus.join().unwrap_or_else(|_| json!({"ok": false, "error": "asusctl thread falhou"}));
+    let asus_info = h_asus_info.join().unwrap_or_else(|_| json!({"ok": false, "error": "asusctl info thread falhou"}));
+    let armoury_list = h_armoury.join().unwrap_or_else(|_| json!({"ok": false, "attributes": {}, "error": "armoury list thread falhou"}));
     let nvidia_telemetry_val = h_nv.join().unwrap_or(Value::Null);
     let (cardwire, eco_boot, policy_auto, wake, monitoring_val) = h_core.join().unwrap_or_else(|_| (
         json!({"ok": false, "error": "core thread falhou"}), Value::Null, Value::Null, Value::Null, Value::Null));
@@ -2434,30 +2672,109 @@ pub fn status_snapshot(root: &Path, read_running_dsdt: bool) -> Value {
     let cpu_cores = h_cpucores.join().unwrap_or(Value::Null);
     let display = h_display.join().unwrap_or(Value::Null);
     let system_config = h_syscfg.join().unwrap_or(Value::Null);
+    let compat = h_compat.join().unwrap_or_else(|_| {
+        json!({"available": false, "state": "thread_failed", "reasons": ["thread de compat falhou"]})
+    });
 
     let ee_running = audio["running"].clone();
+    let asusd_svc = systemd_active("asusd");
+    let ppd_svc = systemd_active("power-profiles-daemon");
+    let cardwired_svc = systemd_active("cardwired");
+    let policy_svc = systemd_active(POLICY_UNIT);
+    let services = json!({
+        "asusd": asusd_svc,
+        "power-profiles-daemon": ppd_svc,
+        "cardwired": cardwired_svc,
+        "asustuf-policy": policy_svc,
+        "easyeffects_running": ee_running,
+    });
+
+    let cardwire_present = command_exists("cardwire")
+        && (cardwire.get("available").and_then(|v| v.as_bool()) == Some(true)
+            || unit_file_exists("cardwired.service"));
+    let asusd_present = asusd_svc == "active" || unit_file_exists("asusd.service")
+        || asusctl.get("asusd").and_then(|v| v.as_str()) == Some("active");
+    // Identidade primária é DMI; `asusctl info` só complementa board/família.
+    let effective_board = if !board_name.is_empty() {
+        board_name.clone()
+    } else {
+        asus_info.get("board_name").and_then(|v| v.as_str()).unwrap_or("").to_string()
+    };
+    let effective_family = if !product_family.is_empty() {
+        product_family.clone()
+    } else {
+        asus_info.get("product_family").and_then(|v| v.as_str()).unwrap_or("").to_string()
+    };
+    let aura_support = asusctl::aura_support_state(
+        Path::new("/usr/share/asusd/aura_support.ron"),
+        &model,
+        &effective_board,
+        &product_id,
+    );
+    let facts = json!({
+        "model": model,
+        "vendor": vendor,
+        "product_family": effective_family,
+        "board_name": effective_board,
+        "product_id": product_id,
+        "gpu": {
+            "edp_connectors": &edp,
+            "nvidia_driver": driver,
+        },
+        "cardwire": &cardwire,
+        "cardwire_present": cardwire_present,
+        "asus_attrs": &attrs,
+        "armoury_list": &armoury_list,
+        "aura_support": &aura_support,
+        "asus_info": &asus_info,
+        "asusd_present": asusd_present,
+        "services": &services,
+        "asusctl": &asusctl,
+        "battery_limit_attr": battery_limit_attr_present(),
+        "keyboard_rgb": &keyboard_rgb,
+        "cpu_cores": &cpu_cores,
+        "display": &display,
+        "gamevisual": &gamevisual,
+        "kwin_running": kwin_pid_val.is_some(),
+        "kscreen_tools": command_exists("kscreen-doctor"),
+    });
+    let mut capabilities = capabilities_from_facts(&facts, &compat);
+    if let Some(obj) = capabilities.as_object_mut() {
+        obj.insert(
+            "mux_consent".into(),
+            mux::consent_status_at(Path::new(mux::MUX_CONSENT_PATH), &model, true),
+        );
+    }
+
     json!({
         "ok": true,
         "version": env!("CARGO_PKG_VERSION"),
         "timestamp_epoch": timestamp_epoch,
         "root": root.to_string_lossy(),
         "system": {
-            "model": read_trim("/sys/class/dmi/id/product_name"),
-            "vendor": read_trim("/sys/class/dmi/id/sys_vendor"),
+            "model": model,
+            "vendor": vendor,
+            "product_family": effective_family,
+            "board_name": effective_board,
+            "product_id": product_id,
             "bios": read_trim("/sys/class/dmi/id/bios_version"),
             "kernel": read_trim("/proc/sys/kernel/osrelease"),
             "boot_id": read_trim("/proc/sys/kernel/random/boot_id"),
         },
+        "capabilities": capabilities,
+        "asus_info": asus_info,
+        "armoury_list": armoury_list,
+        "aura_support": aura_support,
         "gpu": {
             "panel_mux": panel_mux_state(),
-            "edp_connectors": edp_connectors(),
+            "edp_connectors": edp,
             "nvidia": nvidia_power(),
             "nvidia_driver": driver,
             "module_abi": abi,
             "abi_ok": driver.is_some() && driver == abi,
             "module_loaded": module_loaded(),
             "asustufmux_proc": Path::new("/proc/asustufmux").exists(),
-            "kwin_pid": kwin_pid(),
+            "kwin_pid": kwin_pid_val,
         },
         "asus_attrs": attrs,
         "power": {
@@ -2484,13 +2801,7 @@ pub fn status_snapshot(root: &Path, read_running_dsdt: bool) -> Value {
         "manual_mode": manual_mode_state(),
         "wake": wake,
         "monitoring": monitoring_val,
-        "services": {
-            "asusd": systemd_active("asusd"),
-            "power-profiles-daemon": systemd_active("power-profiles-daemon"),
-            "cardwired": systemd_active("cardwired"),
-            "asustuf-policy": systemd_active(POLICY_UNIT),
-            "easyeffects_running": ee_running,
-        }
+        "services": services
     })
 }
 
@@ -2609,6 +2920,200 @@ mod tests {
         let unit_space = policy_unit_text(Path::new("/tmp/root com espaco"));
         assert!(unit_space.contains("WorkingDirectory=\"/tmp/root com espaco\""));
         assert!(unit_space.contains("--root \"/tmp/root com espaco\""));
+    }
+
+    #[test]
+    fn parse_nvidia_version_de_amostra() {
+        let sample = "NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  620.85.02  Release Build  (notroot@)  Thu Dec 24 12:42:33 UTC 2026";
+        assert_eq!(parse_nvidia_driver_version(sample).as_deref(), Some("620.85.02"));
+        let sample2 = "NVRM version: NVIDIA UNIX x86_64 Kernel Module  550.54.14  Thu Feb 22 01:44:15 UTC 2024";
+        assert_eq!(parse_nvidia_driver_version(sample2).as_deref(), Some("550.54.14"));
+        assert_eq!(parse_nvidia_driver_version("sem versao aqui"), None);
+        assert_eq!(parse_nvidia_driver_version(""), None);
+        assert_eq!(parse_nvidia_driver_version("NVRM version: 620.85.02.extra"), None);
+    }
+
+
+    fn facts_fx507vv(cardwire: bool, compat: Value) -> Value {
+        json!({
+            "model": "ASUS TUF Gaming F15 FX507VV_FX507VV",
+            "vendor": "ASUSTeK COMPUTER INC.",
+            "gpu": {
+                "edp_connectors": [
+                    {"connector": "eDP-1", "gpu": "igpu"},
+                    {"connector": "eDP-1", "gpu": "dgpu"}
+                ],
+                "nvidia_driver": "620.85.02"
+            },
+            "cardwire": {"available": cardwire},
+            "cardwire_present": cardwire,
+            "asus_attrs": {
+                "panel_overdrive": {"current_value": 0},
+                "ppt_pl1_spl": {"current_value": 40},
+                "ppt_pl2_sppt": {"current_value": 70},
+                "nv_dynamic_boost": {"current_value": 25},
+                "nv_temp_target": {"current_value": 80}
+            },
+            "armoury_list": {"ok": false, "attributes": {}},
+            "aura_support": {"ok": true, "matched": null},
+            "asusd_present": true,
+            "services": {"asusd": "active"},
+            "asusctl": {"asusd": "active", "fan_curves": {"ok": true}},
+            "battery_limit_attr": true,
+            "keyboard_rgb": {"ok": true, "available": true},
+            "cpu_cores": {"ok": true, "p_total": 6, "e_total": 4},
+            "display": {"ok": true, "supports_60hz": true},
+            "gamevisual": {"ok": true},
+            "kwin_running": true,
+            "kscreen_tools": true
+        })
+    }
+
+    fn compat_ready() -> Value {
+        json!({
+            "available": true,
+            "state": "ready",
+            "model_supported": true,
+            "display_mux_detected": true,
+            "reasons": []
+        })
+    }
+
+    #[test]
+    fn capabilities_fx507vv_mapeia_tudo_que_existe() {
+        let caps = capabilities_from_facts(&facts_fx507vv(true, compat_ready()), &compat_ready());
+        assert_eq!(caps["is_asus"], true);
+        assert_eq!(caps["model_supported"], true);
+        assert_eq!(caps["live_mux"], true);
+        assert_eq!(caps["display_mux_detected"], true);
+        assert_eq!(caps["cardwire"], true);
+        assert_eq!(caps["asusd"], true);
+        assert_eq!(caps["fan_curves"], true);
+        assert_eq!(caps["battery_limit"], true);
+        assert_eq!(caps["panel_overdrive"], true);
+        assert_eq!(caps["keyboard_rgb"], true);
+        assert_eq!(caps["cpu_p_e_cores"], true);
+        assert_eq!(caps["gamevisual"], true);
+        assert_eq!(caps["display_refresh"], true);
+        assert_eq!(caps["manual_mode"], true);
+
+        // Sem compat ready (ex.: ABI do módulo divergente), MUX ao vivo cai
+        // mesmo com MUX físico detectado.
+        let mut compat_bad = compat_ready();
+        compat_bad["available"] = json!(false);
+        compat_bad["state"] = json!("nvidia_abi_mismatch");
+        let caps_bad = capabilities_from_facts(&facts_fx507vv(true, compat_bad.clone()), &compat_bad);
+        assert_eq!(caps_bad["live_mux"], false);
+        assert_eq!(caps_bad["display_mux_detected"], true);
+    }
+
+    #[test]
+    fn capabilities_fa607nuq_bloqueia_mux_e_respeita_cardwire_ausente() {
+        // A16 FA607NUQ: não é FX507VV; mesmo que o compat/EDP indique display
+        // MUX físico, live_mux deve ser sempre falso. Sem cardwire, Eco some.
+        let mut facts = facts_fx507vv(false, compat_ready());
+        facts["model"] = json!("ASUS TUF Gaming A16 FA607NUQ_FA607NUQ");
+        facts["asus_attrs"] = json!({});
+        facts["asusctl"] = json!({"asusd": "active", "fan_curves": {"ok": false}});
+        facts["battery_limit_attr"] = json!(false);
+        facts["keyboard_rgb"] = json!({"ok": false});
+        let compat = json!({
+            "available": true,
+            "state": "unsupported_model",
+            "model_supported": false,
+            "display_mux_detected": true,
+            "reasons": ["modelo não validado"]
+        });
+        let caps = capabilities_from_facts(&facts, &compat);
+        assert_eq!(caps["is_asus"], true);
+        assert_eq!(caps["model_supported"], false);
+        assert_eq!(caps["live_mux"], false);
+        assert_eq!(caps["cardwire"], false);
+        assert_eq!(caps["fan_curves"], false);
+        assert_eq!(caps["manual_mode"], false);
+        assert_eq!(caps["battery_limit"], false);
+        assert_eq!(caps["panel_overdrive"], false);
+        assert_eq!(caps["keyboard_rgb"], false);
+    }
+
+    #[test]
+    fn capabilities_nao_asus_esconde_especificos() {
+        let mut facts = facts_fx507vv(true, compat_ready());
+        facts["vendor"] = json!("LENOVO");
+        facts["model"] = json!("ThinkPad T14 Gen 4");
+        let compat = json!({
+            "available": false,
+            "state": "compat_missing",
+            "model_supported": false,
+            "display_mux_detected": true,
+            "reasons": ["não ASUS"]
+        });
+        let caps = capabilities_from_facts(&facts, &compat);
+        assert_eq!(caps["is_asus"], false);
+        assert_eq!(caps["model_supported"], false);
+        assert_eq!(caps["live_mux"], false);
+        assert_eq!(caps["display_mux_detected"], false);
+        for k in ["cardwire", "asusd", "fan_curves", "battery_limit", "panel_overdrive",
+                  "keyboard_rgb", "gamevisual", "manual_mode"] {
+            assert_eq!(caps[k], false, "campo ASUS {k} deveria ser false em não-ASUS: {caps}");
+        }
+        // Topologia P/E e taxa de atualização são fatos genéricos do sistema,
+        // não capacidades ASUS: continuam derivadas do hardware real.
+        assert_eq!(caps["cpu_p_e_cores"], true);
+        assert_eq!(caps["display_refresh"], true);
+    }
+
+    #[test]
+    fn capabilities_aura_e_armoury_list_complementam_sem_promessa_universal() {
+        // Sem backend sysfs de RGB, mas modelo presente no mapa Aura instalado
+        // e asusd ativo: Aura é reconhecido pela entrada exata do mapa.
+        let mut facts = facts_fx507vv(true, compat_ready());
+        facts["keyboard_rgb"] = json!({"ok": false, "available": false});
+        facts["aura_support"] = json!({
+            "ok": true,
+            "matched": {"device_name": "FX507VV", "layout_name": "fa506i",
+                        "basic_modes": ["Static"], "power_zones": ["Keyboard"]}
+        });
+        let caps = capabilities_from_facts(&facts, &compat_ready());
+        assert_eq!(caps["aura"], true);
+        assert_eq!(caps["keyboard_rgb"], true);
+        assert_eq!(caps["keyboard_rgb_sysfs"], false);
+
+        // Modelo fora do mapa Aura: não promete Aura; fallback sysfs só vale
+        // se o backend real reportar atributo seguro.
+        let mut facts2 = facts.clone();
+        facts2["aura_support"] = json!({"ok": true, "matched": null});
+        let caps2 = capabilities_from_facts(&facts2, &compat_ready());
+        assert_eq!(caps2["aura"], false);
+        assert_eq!(caps2["keyboard_rgb"], false);
+        facts2["keyboard_rgb"] = json!({"ok": true, "available": true});
+        let caps3 = capabilities_from_facts(&facts2, &compat_ready());
+        assert_eq!(caps3["aura"], false);
+        assert_eq!(caps3["keyboard_rgb"], true);
+
+        // `asusctl armoury list` (leitura) complementa sysfs: se o atributo
+        // específico aparece na lista real do asusd, ele conta; nome genérico
+        // de outro atributo não libera panel_overdrive.
+        let mut facts4 = facts_fx507vv(true, compat_ready());
+        facts4["asus_attrs"] = json!({});
+        facts4["armoury_list"] = json!({
+            "ok": true,
+            "attributes": {
+                "panel_overdrive": {"current": "[0,(1)]"},
+                "ppt_pl1_spl": {"current": "28..[115]..135"},
+                "ppt_pl2_sppt": {"current": "28..[135]..135"},
+                "nv_dynamic_boost": {"current": "5..[25]..25"},
+                "nv_temp_target": {"current": "75..[87]..87"}
+            }
+        });
+        let caps4 = capabilities_from_facts(&facts4, &compat_ready());
+        assert_eq!(caps4["panel_overdrive"], true);
+        assert_eq!(caps4["manual_mode"], true);
+
+        facts4["armoury_list"] = json!({"ok": true, "attributes": {"charge_mode": {"current": "[0,(1)]"}}});
+        let caps5 = capabilities_from_facts(&facts4, &compat_ready());
+        assert_eq!(caps5["panel_overdrive"], false);
+        assert_eq!(caps5["manual_mode"], false);
     }
 
     #[test]

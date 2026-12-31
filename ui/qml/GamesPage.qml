@@ -13,6 +13,8 @@ Item {
     property string filterText: ""
     property string exePath: ""
 
+    readonly property var caps: app ? (app.caps || ({})) : ({})
+    readonly property bool autoMux: caps.live_mux === true
     readonly property var added: app ? (app.addedGames || []) : []
     readonly property var installed: app ? (app.installedGames || []) : []
     readonly property var running: app ? (app.runningAddedGames || []) : []
@@ -81,17 +83,22 @@ Item {
     }
     function statusText() {
         var names = runningNames();
+        if (!page.autoMux) {
+            if (names.length > 0)
+                return "Em execução: " + names + ". A troca automática do painel (MUX) não está disponível neste modelo.";
+            return "Nenhum jogo adicionado em execução. A lista de jogos funciona neste aparelho; a troca automática de painel não é validada para este modelo.";
+        }
         if (names.length > 0) {
             if (!app || !app.optimizedActive)
                 return "Em execução: " + names + ". Ative o modo Otimizado em Notebook → Desempenho da GPU para a troca automática.";
             if (!app.power || app.power.on_ac !== true)
-                return "Em execução: " + names + ". Na bateria o modo Otimizado age como Eco (RTX 4060 bloqueada).";
+                return "Em execução: " + names + ". Na bateria o modo Otimizado age como Eco (GPU dedicada bloqueada).";
             if (app.muxState === "dgpu")
-                return "Em execução: " + names + ". A RTX 4060 está conduzindo a tela interna.";
-            return "Em execução: " + names + ". Preparando a troca da tela para a RTX 4060…";
+                return "Em execução: " + names + ". A GPU dedicada está conduzindo a tela interna.";
+            return "Em execução: " + names + ". Preparando a troca da tela para a GPU dedicada…";
         }
         if (app && app.optimizedActive)
-            return "Nenhum jogo adicionado em execução. Na tomada, ao abrir um jogo adicionado, a RTX 4060 assume a tela (com o TUF Control aberto). Na bateria, vale o modo Eco.";
+            return "Nenhum jogo adicionado em execução. Na tomada, ao abrir um jogo adicionado, a GPU dedicada assume a tela (com o TUF Control aberto). Na bateria, vale o modo Eco.";
         return "Nenhum jogo adicionado em execução. Ative o modo Otimizado em Notebook → Desempenho da GPU para usar a troca automática.";
     }
     function reloadStatus() {
@@ -139,25 +146,6 @@ Item {
 
             Card {
                 Layout.fillWidth: true
-                title: "Como funciona"
-                subtitle: "Jogos que ativam a troca da tela para a RTX 4060 no modo Otimizado"
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 10
-                    Text {
-                        Layout.fillWidth: true
-                        text: "A procura por jogos instalados roda somente ao abrir esta aba ou ao clicar em Procurar novamente — não há serviço em segundo plano varrendo processos. Com o modo Otimizado ativo e o TUF Control aberto, somente os jogos adicionados abaixo são verificados para trocar o painel."
-                        color: theme.text2; font.pixelSize: 12; wrapMode: Text.Wrap; lineHeight: 1.3
-                    }
-                    Pill {
-                        label: app && app.optimizedActive ? "OTIMIZADO ATIVO" : "OTIMIZADO DESLIGADO"
-                        tone: app && app.optimizedActive ? theme.accent : theme.muted
-                    }
-                }
-            }
-
-            Card {
-                Layout.fillWidth: true
                 title: "Status agora"
                 subtitle: "Jogos adicionados em execução"
                 RowLayout {
@@ -173,6 +161,12 @@ Item {
                         color: page.running.length > 0 ? theme.text : theme.text2
                         font.pixelSize: 12; wrapMode: Text.Wrap; lineHeight: 1.25
                     }
+                    Pill {
+                        visible: page.autoMux
+                        label: app && app.optimizedActive ? "OTIMIZADO ATIVO" : "OTIMIZADO DESLIGADO"
+                        tone: app && app.optimizedActive ? theme.accent : theme.muted
+                        Layout.alignment: Qt.AlignVCenter
+                    }
                     AppButton {
                         text: "Verificar agora"
                         variant: "ghost"
@@ -180,13 +174,22 @@ Item {
                         enabled: app && !app.gamesWatchBusy
                         onClicked: if (app) app.checkAddedRunning(true)
                     }
+                    AppButton {
+                        text: "Ajuda"
+                        iconName: "info"; iconFallback: "dialog-information"
+                        variant: "ghost"
+                        implicitHeight: 32
+                        onClicked: helpGames.open()
+                    }
                 }
             }
 
             Card {
                 Layout.fillWidth: true
                 title: "Meus jogos (" + page.added.length + ")"
-                subtitle: "Somente estes jogos disparam a troca para a RTX 4060 no modo Otimizado"
+                subtitle: page.autoMux
+                    ? "Somente estes jogos disparam a troca para a GPU dedicada no modo Otimizado"
+                    : "Jogos adicionados manualmente (sem troca automática de painel neste modelo)"
                 Text {
                     visible: page.added.length === 0
                     Layout.fillWidth: true
@@ -415,5 +418,25 @@ Item {
                 }
             }
         }
+    }
+
+    HelpDialog {
+        id: helpGames
+        title: "Ajuda — Jogos"
+        subtitle: page.autoMux
+            ? "Jogos que ativam a troca da tela para a GPU dedicada no modo Otimizado"
+            : "Lista de jogos adicionados (troca automática de painel indisponível neste modelo)"
+        sections: [
+            { title: "Como funciona", text: page.autoMux
+                ? "A procura por jogos instalados roda somente ao abrir esta aba ou ao clicar em Procurar novamente — não há serviço em segundo plano varrendo processos. Com o modo Otimizado ativo e o TUF Control aberto, somente os jogos adicionados abaixo são verificados para trocar o painel."
+                : "A procura por jogos instalados roda somente ao abrir esta aba ou ao clicar em Procurar novamente — não há serviço em segundo plano varrendo processos. Neste modelo a lista de jogos é apenas organizacional: a troca automática de painel (MUX) não é validada." },
+            { title: "Adicionar e remover jogos", text: "Use a lista de jogos instalados ou adicione um executável manualmente. A lista é atualizada apenas quando você procura; nenhum processo é monitorado para montá-la." },
+            { title: "Modo Otimizado", text: page.autoMux
+                ? "Com o modo Otimizado ativo e o TUF Control aberto, os jogos adicionados disparam a troca da tela para a RTX 4060 na tomada. Na bateria, o modo Otimizado age como Eco (GPU dedicada bloqueada)."
+                : "A troca automática de painel não está disponível neste modelo; a lista de jogos funciona apenas para organização." }
+        ]
+        safetyText: page.autoMux
+            ? "A troca ao vivo do painel (MUX) é experimental e validada apenas no modelo FX507VV com consentimento e compatibilidade confirmada. Salve seu trabalho e prefira estar conectado à tomada; não suspenda o notebook enquanto o painel estiver na RTX 4060."
+            : "A troca automática de painel não é validada para este modelo; os gates de segurança continuam bloqueando MUX, Ultimate, Otimizado e auto-MUX."
     }
 }

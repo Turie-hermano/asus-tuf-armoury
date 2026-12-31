@@ -1,7 +1,33 @@
-/* TUF Control — permite executar o helper root instalado via pkexec sem pedir
- * senha para usuários locais ativos do grupo wheel. O caminho é fixo no helper
- * instalado em /usr/local/lib/asustuf-armoury (root-owned); nunca permita
- * caminhos em diretórios graváveis pelo usuário. */
+/* TUF Control — regra polkit de MENOR PRIVILÉGIO.
+ *
+ * Modelo:
+ *  - Usuário local ativo do grupo wheel pode rodar, SEM SENHA, apenas:
+ *      a) LEITURA allowlisted do helper geral root-owned (status/selftest/
+ *         wake-check e subcomandos status/battery info/policy auto status/
+ *         mux consent status/policy --dry-run exatos);
+ *      b) a entrada ESTREITA asustuf-mux-agent, somente para comandos fixos:
+ *         `status`, `switch dgpu|igpu`,
+ *         `gpu-mode set ultimate|standard|eco|optimized` e
+ *         `auto-mux dgpu|igpu`. O próprio agente exige root + consentimento
+ *         root-owned persistido + DMI FX507VV exato e, para operações com
+ *         MUX/Otimizado, compat assert rc=0 a cada chamada; ele nunca aceita
+ *         raiz arbitrária, flags extras, caminhos ou outros subcomandos, e
+ *         delega ao helper geral como root apenas com argumentos fixos.
+ *  - TODA mutação do helper geral (inclusive `mux consent enable|disable`,
+ *    `mux switch`, gpu-mode, cardwire, eco, modern-standby, policy --execute
+ *    etc.) retorna AUTH_ADMIN_KEEP: exige autenticação administrativa. Nunca
+ *    retorna YES para mutações.
+ *  - command_line é comparado por IGUALDADE EXATA (ancorado ao caminho exato
+ *    do executável + argumentos fixos). Nada com raiz arbitrária ou argumentos livres
+ *    é liberado sem senha: uma raiz arbitrária poderia apontar para scripts
+ *    controlados pelo usuário.
+ *  - Outros programas não são tratados por esta regra (continuam sujeitos à
+ *    política padrão do polkit/negados).
+ *
+ * O consentimento MUX é dado UMA VEZ via comando admin
+ * (`asustuf-helper mux consent enable`, que cai em AUTH_ADMIN_KEEP). Depois
+ * disso o agente estreito executa trocas sem senha, sempre revalidando o gate.
+ */
 polkit.addRule(function(action, subject) {
     if (action.id !== "org.freedesktop.policykit.exec") {
         return;
@@ -10,8 +36,80 @@ polkit.addRule(function(action, subject) {
         return;
     }
     var program = action.lookup("program");
-    if (program === "/usr/local/lib/asustuf-armoury/daemon/target/release/asustuf-helper" ||
-        program === "/usr/local/bin/asustuf-helper") {
-        return polkit.Result.YES;
+    var commandLine = action.lookup("command_line");
+    if (typeof program !== "string" || typeof commandLine !== "string") {
+        return;
     }
+
+    var agentPaths = [
+        "/usr/local/lib/asustuf-armoury/daemon/target/release/asustuf-mux-agent",
+        "/usr/local/bin/asustuf-mux-agent"
+    ];
+    var helperPaths = [
+        "/usr/local/lib/asustuf-armoury/daemon/target/release/asustuf-helper",
+        "/usr/local/bin/asustuf-helper"
+    ];
+
+    var i;
+    for (i = 0; i < agentPaths.length; i++) {
+        if (program === agentPaths[i]) {
+            var ap = agentPaths[i];
+            if (commandLine === ap + " status" ||
+                commandLine === ap + " switch dgpu" ||
+                commandLine === ap + " switch igpu" ||
+                commandLine === ap + " gpu-mode set ultimate" ||
+                commandLine === ap + " gpu-mode set standard" ||
+                commandLine === ap + " gpu-mode set eco" ||
+                commandLine === ap + " gpu-mode set optimized" ||
+                commandLine === ap + " auto-mux dgpu" ||
+                commandLine === ap + " auto-mux igpu") {
+                return polkit.Result.YES;
+            }
+            // Qualquer outro comando do agente exige admin (e o agente ainda
+            // recusa subcomandos fora da lista fixa).
+            return polkit.Result.AUTH_ADMIN_KEEP;
+        }
+    }
+
+    for (i = 0; i < helperPaths.length; i++) {
+        if (program === helperPaths[i]) {
+            var hp = helperPaths[i];
+            var allowed = [
+                hp + " status",
+                hp + " selftest",
+                hp + " wake-check",
+                hp + " brightness status",
+                hp + " keyboard-rgb status",
+                hp + " cpu-cores status",
+                hp + " eco-refresh status",
+                hp + " modern-standby status",
+                hp + " power-sync status",
+                hp + " manual status",
+                hp + " shortcut status",
+                hp + " cardwire status",
+                hp + " eco status",
+                hp + " gpu-mode status",
+                hp + " panel-overdrive status",
+                hp + " battery info",
+                hp + " policy auto status",
+                hp + " mux consent status",
+                hp + " policy --dry-run",
+                hp + " policy --dry-run --simulate-ac auto",
+                hp + " policy --dry-run --simulate-ac 1",
+                hp + " policy --dry-run --simulate-ac 0",
+                hp + " policy --simulate-ac auto --dry-run",
+                hp + " policy --simulate-ac 1 --dry-run",
+                hp + " policy --simulate-ac 0 --dry-run"
+            ];
+            for (var j = 0; j < allowed.length; j++) {
+                if (commandLine === allowed[j]) {
+                    return polkit.Result.YES;
+                }
+            }
+            // Toda mutação do helper geral exige senha administrativa.
+            return polkit.Result.AUTH_ADMIN_KEEP;
+        }
+    }
+    // Outros programas: não tratados por esta regra.
+    return;
 });

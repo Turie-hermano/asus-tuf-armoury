@@ -12,6 +12,7 @@ Item {
     signal tabRequested(int index)
 
     readonly property var status: app ? app.status : ({})
+    readonly property var caps: (status && status.capabilities) ? status.capabilities : ({})
     readonly property var syscfg: status.system_config || ({})
     readonly property var tpCfg: syscfg.touchpad || ({})
     readonly property var shortcutCfg: syscfg.shortcut || ({})
@@ -21,10 +22,24 @@ Item {
     readonly property var displayCfg: app ? app.display : ({})
     readonly property var ecoRefreshCfg: app ? app.ecoRefresh : ({})
 
-    readonly property var tabs: [
+    readonly property var allTabs: [
         "Configuração do sistema", "Memória", "Desempenho da GPU",
         "Iluminação", "Áudio", "Monitor de recursos"
     ]
+    readonly property var visibleTabIndexes: {
+        var out = [];
+        for (var i = 0; i < allTabs.length; i++) {
+            if (i === 3 && nb.caps.keyboard_rgb !== true) continue;
+            out.push(i);
+        }
+        return out;
+    }
+    readonly property var tabs: visibleTabIndexes.map(function(i) { return allTabs[i]; })
+    readonly property bool showExperimentalMultimodel: app ? app.exactFx507vv !== true : false
+    function ensureValidTab() {
+        if (visibleTabIndexes.indexOf(currentTab) < 0 && visibleTabIndexes.length > 0)
+            tabRequested(visibleTabIndexes[0]);
+    }
 
     // drafts de configuração
     property int draftP: -1
@@ -176,6 +191,7 @@ Item {
         nb.gpuLoading = false;
     }
     function refreshPanelOverdrive(force) {
+        if (nb.caps.panel_overdrive !== true) { nb.odSupported = false; return; }
         if (nb.odLoading) return;
         var now = Date.now();
         if (!force && nb.odChecked && (now - nb.odLastCheck) < 4000) return;
@@ -250,8 +266,10 @@ Item {
         return "Estático";
     }
 
-    Component.onCompleted: { resetCpuDraft(); syncLighting(true); }
+    Component.onCompleted: { ensureValidTab(); resetCpuDraft(); syncLighting(true); }
+    onVisibleTabIndexesChanged: ensureValidTab()
     onCurrentTabChanged: {
+        if (visibleTabIndexes.indexOf(currentTab) < 0) { ensureValidTab(); return; }
         if (currentTab === 0 && !nb.cpuDirty) resetCpuDraft();
         if (currentTab === 1) refreshMemory();
         if (currentTab === 2) { refreshGpu(); refreshPanelOverdrive(false); }
@@ -276,46 +294,58 @@ Item {
             Layout.preferredHeight: 62
             color: theme.bg
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.lineSoft }
-            Row {
-                id: tabsRow
+            RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 28; anchors.rightMargin: 28
                 anchors.topMargin: 6; anchors.bottomMargin: 4
-                spacing: 4
-                Repeater {
-                    model: nb.tabs
-                    delegate: Rectangle {
-                        width: (tabsRow.width - (nb.tabs.length - 1) * tabsRow.spacing) / nb.tabs.length
-                        height: tabsRow.height
-                        radius: 2
-                        color: nb.currentTab === index ? theme.accentSelected : (tabMouse.containsMouse ? theme.surfaceHover : "transparent")
-                        Rectangle {
-                            visible: nb.currentTab === index
-                            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-                            height: 2; color: theme.accent
-                        }
-                        Text {
-                            id: tabText
-                            anchors.centerIn: parent
-                            width: parent.width - 12
-                            text: modelData
-                            color: nb.currentTab === index ? theme.text : theme.text2
-                            font.pixelSize: 12
-                            fontSizeMode: Text.HorizontalFit
-                            minimumPixelSize: 9
-                            font.weight: nb.currentTab === index ? Font.DemiBold : Font.Normal
-                            horizontalAlignment: Text.AlignHCenter
-                            elide: Text.ElideRight
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                        MouseArea {
-                            id: tabMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: nb.tabRequested(index)
+                spacing: 12
+                Row {
+                    id: tabsRow
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    spacing: 4
+                    Repeater {
+                        model: nb.visibleTabIndexes
+                        delegate: Rectangle {
+                            readonly property int tabIndex: modelData
+                            width: (tabsRow.width - Math.max(0, nb.visibleTabIndexes.length - 1) * tabsRow.spacing) / Math.max(1, nb.visibleTabIndexes.length)
+                            height: tabsRow.height
+                            radius: 2
+                            color: nb.currentTab === tabIndex ? theme.accentSelected : (tabMouse.containsMouse ? theme.surfaceHover : "transparent")
+                            Rectangle {
+                                visible: nb.currentTab === tabIndex
+                                anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                                height: 2; color: theme.accent
+                            }
+                            Text {
+                                id: tabText
+                                anchors.centerIn: parent
+                                width: parent.width - 12
+                                text: nb.allTabs[tabIndex]
+                                color: nb.currentTab === tabIndex ? theme.text : theme.text2
+                                font.pixelSize: 12
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: 9
+                                font.weight: nb.currentTab === tabIndex ? Font.DemiBold : Font.Normal
+                                horizontalAlignment: Text.AlignHCenter
+                                elide: Text.ElideRight
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            MouseArea {
+                                id: tabMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: nb.tabRequested(tabIndex)
+                            }
                         }
                     }
+                }
+                Pill {
+                    visible: nb.showExperimentalMultimodel
+                    label: "MULTIMODELO EXPERIMENTAL"
+                    tone: theme.muted
+                    Layout.alignment: Qt.AlignVCenter
                 }
             }
         }
@@ -332,7 +362,24 @@ Item {
                 ColumnLayout {
                     width: tab0.availableWidth - 56; x: 28; y: 14; spacing: 10
 
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 8
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Configuração do sistema"
+                            color: theme.text; font.pixelSize: 17; font.weight: Font.DemiBold
+                        }
+                        AppButton {
+                            text: "Ajuda"
+                            iconName: "info"; iconFallback: "dialog-information"
+                            variant: "ghost"
+                            implicitHeight: 30
+                            onClicked: helpSystem.open()
+                        }
+                    }
+
                     Card {
+                        visible: nb.caps.cpu_p_e_cores === true
                         Layout.fillWidth: true
                         title: "Configuração de núcleos de CPU"
                         subtitle: "Escolha quantos núcleos P-Core e E-Core ficam ativos. Reduzir núcleos economiza energia e pode reduzir o desempenho máximo."
@@ -396,14 +443,13 @@ Item {
                                 onToggled: function(want) { nb.setTouchpad(want); }
                             }
                             ToggleCard {
+                                visible: nb.caps.is_asus === true
                                 width: (toggleRow1.width - 2 * toggleRow1.spacing) / 3
                                 title: "Atalho (Tecla AC)"
-                                description: nb.shortcutCfg.owner === "rog-control-center"
-                                    ? "Tecla AC (Launch 3) está com o ROG Control Center. Troca exige recarregar o KWin."
-                                    : "Usa a Tecla AC (Launch 3) para abrir o TUF Control."
+                                description: "Substitui o ROG Control Center na Tecla AC, com backup e restauração."
                                 iconName: "ac_key"; iconFallback: "input-keyboard"
                                 checked: nb.shortcutCfg.owner === "tuf-control"
-                                available: true
+                                available: nb.shortcutCfg.available !== false
                                 busy: app.busy
                                 onToggled: function(want) { app.runHelper("Atalho do TUF Control", ["shortcut", want ? "enable" : "disable"]); }
                             }
@@ -422,11 +468,34 @@ Item {
                             }
                         }
 
+                        RowLayout {
+                            visible: nb.shortcutCfg.both_active === true || !!(nb.shortcutCfg.warning && String(nb.shortcutCfg.warning).length > 0)
+                            Layout.fillWidth: true
+                            spacing: 8
+                            AppIcon {
+                                implicitWidth: 16; implicitHeight: 16
+                                name: "warning"; fallback: "dialog-warning"
+                                color: theme.accent
+                                Layout.alignment: Qt.AlignTop
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: nb.shortcutCfg.warning && String(nb.shortcutCfg.warning).length > 0
+                                      ? String(nb.shortcutCfg.warning)
+                                      : "Os atalhos do TUF Control e do ROG Control Center estão ativos ao mesmo tempo para a Tecla AC."
+                                color: theme.accent
+                                font.pixelSize: 11
+                                wrapMode: Text.Wrap
+                            }
+                        }
+
                         Row {
                             id: toggleRow2
+                            visible: nb.caps.live_mux === true || (nb.caps.display_refresh === true && nb.caps.cardwire === true)
                             Layout.fillWidth: true
                             spacing: 14
                             ToggleCard {
+                                visible: nb.caps.live_mux === true
                                 width: (toggleRow2.width - toggleRow2.spacing) / 2
                                 title: "Sincronização do modo de energia"
                                 description: "Ativa o modo Otimizado: na tomada a RTX assume a tela nos jogos adicionados; na bateria aplica Silencioso e bloqueia a RTX."
@@ -436,6 +505,7 @@ Item {
                                 onToggled: function(want) { app.setPowerSync(want); }
                             }
                             ToggleCard {
+                                visible: nb.caps.display_refresh === true && nb.caps.cardwire === true
                                 width: (toggleRow2.width - toggleRow2.spacing) / 2
                                 title: "60 Hz no modo Eco"
                                 description: "Usa 60 Hz no painel interno enquanto o modo Eco estiver ativo e restaura a maior taxa (165 Hz) fora dele."
@@ -447,27 +517,18 @@ Item {
                         }
                     }
 
-                    Card {
-                        Layout.fillWidth: true
-                        title: "Sobre a suspensão assistida"
-                        subtitle: "Equivalente ao Assistente de Suspensão Moderno do Windows usando o systemd"
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 10
+                        Pill {
+                            label: nb.modernCfg.preflight && nb.modernCfg.preflight.ok === true ? "SUSPENSÃO ASSISTIDA • PRÉ-REQUISITOS OK" : "SUSPENSÃO ASSISTIDA • PRÉ-REQUISITOS PENDENTES"
+                            tone: nb.modernCfg.preflight && nb.modernCfg.preflight.ok === true ? theme.accent : theme.red
+                        }
                         Text {
-                            Layout.fillWidth: true
-                            text: "No Windows, o recurso hiberna o notebook após um longo período em espera moderna na bateria. No Linux, o TUF Control usa a suspensão seguida de hibernação (systemd) após 60 minutos e ajusta a tampa/tecla de suspensão.\n\nRequer swap em disco, retomada configurada no kernel e hibernação suportada. Evite com o painel na RTX no modo Ultimate. Ao desligar, tudo é revertido."
-                            color: theme.textSoft
-                            font.pixelSize: 12
-                            wrapMode: Text.Wrap
-                            lineHeight: 1.25
+                            visible: nb.modernCfg.enabled === true
+                            text: "Ativo • hiberna após " + (nb.modernCfg.delay_min || 60) + " min"
+                            color: theme.accent; font.pixelSize: 11
                         }
-                        RowLayout {
-                            Layout.fillWidth: true; spacing: 8
-                            Pill { label: nb.modernCfg.preflight && nb.modernCfg.preflight.ok === true ? "PRÉ-REQUISITOS OK" : "PRÉ-REQUISITOS PENDENTES"; tone: nb.modernCfg.preflight && nb.modernCfg.preflight.ok === true ? theme.accent : theme.red }
-                            Text {
-                                visible: nb.modernCfg.enabled === true
-                                text: "Ativo • hiberna após " + (nb.modernCfg.delay_min || 60) + " min"
-                                color: theme.accent; font.pixelSize: 11
-                            }
-                        }
+                        Item { Layout.fillWidth: true }
                     }
                 }
             }
@@ -518,7 +579,7 @@ Item {
                                 Text { anchors.centerIn: parent; visible: parent.color !== "transparent"; text: "✓"; color: theme.onAccent; font.pixelSize: 11; font.weight: Font.Bold }
                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: nb.selectAll("mem", nb.selectedCount("mem") !== nb.visibleMem.length) }
                             }
-                            Text { text: "Processo"; color: theme.text2; font.pixelSize: 11; Layout.fillWidth: true }
+                            Text { text: "Processo e comando"; color: theme.text2; font.pixelSize: 11; Layout.fillWidth: true }
                             Text { text: "Memória"; color: theme.text2; font.pixelSize: 11; Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
                         }
                         Rectangle { Layout.fillWidth: true; height: 1; color: theme.lineStrong }
@@ -532,11 +593,11 @@ Item {
                             model: nb.visibleMem
                             delegate: Rectangle {
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: 34
+                                Layout.preferredHeight: 54
                                 color: nb.memSelected[modelData.pid] ? theme.accentWash : (rowMouse.containsMouse ? theme.surfaceHover2 : "transparent")
                                 radius: 2
                                 RowLayout {
-                                    anchors.fill: parent; anchors.leftMargin: 2; anchors.rightMargin: 6; spacing: 10
+                                    anchors.fill: parent; anchors.leftMargin: 2; anchors.rightMargin: 6; anchors.topMargin: 4; anchors.bottomMargin: 4; spacing: 10
                                     Rectangle {
                                         width: 16; height: 16; radius: 1
                                         color: nb.memSelected[modelData.pid] ? theme.accent : "transparent"
@@ -544,9 +605,9 @@ Item {
                                         Text { anchors.centerIn: parent; visible: nb.memSelected[modelData.pid] === true; text: "✓"; color: theme.onAccent; font.pixelSize: 11; font.weight: Font.Bold }
                                     }
                                     ColumnLayout {
-                                        Layout.fillWidth: true; spacing: 0
-                                        Text { text: modelData.name || "Processo sem nome"; color: theme.text; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
-                                        Text { visible: modelData.cmd && modelData.cmd.length > 0; text: modelData.cmd || ""; color: theme.textFaint; font.pixelSize: 9; elide: Text.ElideRight; Layout.fillWidth: true }
+                                        Layout.fillWidth: true; spacing: 1
+                                        Text { text: modelData.name || "Processo sem nome"; color: theme.text; font.pixelSize: 13; elide: Text.ElideRight; wrapMode: Text.NoWrap; Layout.fillWidth: true }
+                                        Text { visible: modelData.cmd && modelData.cmd.length > 0; text: modelData.cmd || ""; color: theme.textSoft; font.pixelSize: 11; elide: Text.ElideMiddle; wrapMode: Text.NoWrap; Layout.fillWidth: true }
                                     }
                                     Text { text: mb(modelData.rss_mb); color: theme.text; font.pixelSize: 12; font.weight: Font.DemiBold; Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
                                 }
@@ -556,6 +617,11 @@ Item {
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: nb.toggleSel("mem", modelData.pid)
+                                    C.ToolTip.delay: 500
+                                    C.ToolTip.visible: containsMouse
+                                    C.ToolTip.text: (modelData.name || "Processo sem nome") +
+                                        (modelData.cmd && modelData.cmd.length > 0 ? "\n" + modelData.cmd : "") +
+                                        "\nPID " + modelData.pid
                                 }
                             }
                         }
@@ -570,19 +636,34 @@ Item {
                 ColumnLayout {
                     width: tab2.availableWidth - 56; x: 28; y: 20; spacing: 14
 
+                    Card {
+                        visible: app.capLiveMux !== true && app.capDisplayMux === true
+                        Layout.fillWidth: true
+                        title: "Painel com MUX físico detectado"
+                        subtitle: "Troca ao vivo não validada para este modelo"
+                        Text {
+                            Layout.fillWidth: true
+                            text: "O hardware indica um MUX de display, mas o modelo " + app.deviceName() + " não está na lista de modelos validados para troca ao vivo. Por segurança, os controles de MUX, Ultimate, Otimizado e auto-MUX ficam ocultos."
+                            color: theme.textSoft; font.pixelSize: 12; wrapMode: Text.Wrap
+                        }
+                    }
+
                     RowLayout {
+                        visible: app.capLiveMux === true || app.capCardwire === true
                         Layout.fillWidth: true
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 2
                             Text { text: "Modo atual: " + app.modeDisplay(); color: theme.text; font.pixelSize: 19; font.weight: Font.DemiBold }
                             Text { text: app.modeSummary(); color: theme.text2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
                         }
-                        Pill { label: "PAINEL: " + (app.muxState === "dgpu" ? "RTX 4060" : "INTEL"); tone: theme.accent }
+                        Pill { visible: app.capLiveMux === true; label: "PAINEL: " + (app.muxState === "dgpu" ? "GPU DEDICADA" : "GPU INTEGRADA"); tone: theme.accent }
                     }
 
                     RowLayout {
+                        visible: app.capLiveMux === true || app.capCardwire === true
                         Layout.fillWidth: true; spacing: 10
                         ModeTile {
+                            visible: app.capLiveMux === true
                             Layout.fillWidth: true
                             title: "Ultimate"
                             subtitle: "Tela ligada direto na RTX 4060"
@@ -596,23 +677,25 @@ Item {
                             onClicked: app.activateUltimate()
                         }
                         ModeTile {
+                            visible: app.capLiveMux === true || app.capCardwire === true
                             Layout.fillWidth: true
                             title: "Standard"
-                            subtitle: "Tela sempre na Intel; RTX 4060 sob demanda"
+                            subtitle: "Tela sempre na GPU integrada; GPU dedicada sob demanda"
                             icon: "gpu_standard"; iconOn: "gpu_standard_on"; iconFallback: "computer"
-                            explanation: "A tela interna é gerenciada pela iGPU o tempo todo; a dGPU renderiza sob demanda e envia a imagem pela iGPU."
+                            explanation: "A tela interna é gerenciada pela GPU integrada o tempo todo; a GPU dedicada renderiza sob demanda e envia a imagem pela iGPU."
                             active: app.standardActive
-                            bullets: ["Intel conduz a tela interna, inclusive em jogos", "RTX 4060 acelera jogos e aplicativos sob demanda"]
+                            bullets: ["A GPU integrada conduz a tela interna, inclusive em jogos", "A GPU dedicada acelera jogos e aplicativos sob demanda"]
                             buttonText: app.standardActive ? "Em uso" : "Usar Standard"
                             buttonEnabled: !app.busy && !app.standardActive
                             onClicked: app.activateStandard()
                         }
                         ModeTile {
+                            visible: app.capCardwire === true
                             Layout.fillWidth: true
                             title: "Eco"
-                            subtitle: "RTX 4060 bloqueada para economizar"
+                            subtitle: "GPU dedicada bloqueada para economizar"
                             icon: "gpu_eco"; iconOn: "gpu_eco_on"; iconFallback: "battery-good"
-                            explanation: "A dGPU fica bloqueada e desligada; a tela interna é controlada apenas pela iGPU, economizando bateria."
+                            explanation: "A GPU dedicada fica bloqueada e desligada; a tela interna é controlada apenas pela GPU integrada, economizando bateria."
                             active: app.ecoActive
                             bullets: ["Menor consumo, temperatura e ruído", "Desempenho gráfico reduzido"]
                             buttonText: app.ecoActive ? "Em uso" : "Ativar Eco"
@@ -620,6 +703,7 @@ Item {
                             onClicked: app.activateEco()
                         }
                         ModeTile {
+                            visible: app.capLiveMux === true
                             Layout.fillWidth: true
                             title: "Otimizado"
                             subtitle: "Automático: RTX em jogos; Eco na bateria"
@@ -634,8 +718,10 @@ Item {
                     }
 
                     RowLayout {
+                        visible: app.capLiveMux === true || app.capCardwire === true
                         Layout.fillWidth: true; spacing: 14
                         Card {
+                            visible: app.capLiveMux === true
                             Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
                             title: "Painel atual"
                             subtitle: "Alternância entre a iGPU e a RTX 4060 com a sessão aberta"
@@ -668,11 +754,19 @@ Item {
                             RowLayout { Layout.fillWidth: true; spacing: 8
                                 AppButton { text: "Ativar Ultimate"; variant: "danger"; enabled: !app.busy && !app.ultimateActive; onClicked: app.activateUltimate() }
                                 AppButton { text: "Voltar para Standard"; variant: "ghost"; enabled: !app.busy && app.muxState === "dgpu" && !app.standardActive; onClicked: app.activateStandard() }
+                                AppButton {
+                                    visible: app.muxConsentValid
+                                    text: "Revogar consentimento MUX"
+                                    variant: "quiet"
+                                    enabled: !app.busy
+                                    onClicked: app.runHelper("Revogar consentimento MUX", ["mux", "consent", "disable"])
+                                }
                             }
                         }
                         Card {
+                            visible: app.capCardwire === true
                             Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                            title: "Economia da RTX 4060"
+                            title: "Economia da GPU dedicada"
                             subtitle: "Estado da placa e Eco ao iniciar"
                             Text { text: app.gpuEconomyLabel(); color: theme.text; font.pixelSize: 18; font.weight: Font.DemiBold }
                             Text {
@@ -691,6 +785,7 @@ Item {
                     }
 
                     Card {
+                        visible: app.capPanelOverdrive === true
                         Layout.fillWidth: true
                         title: "Overdrive do painel"
                         subtitle: "Brilho máximo e tempo de resposta do painel interno"
@@ -744,15 +839,15 @@ Item {
 
                     Card {
                         Layout.fillWidth: true
-                        title: "Processos usando a GPU"
-                        subtitle: "Aplicativos usando a RTX 4060 neste momento. Feche-os para economizar energia."
+                        title: "Processos usando a GPU dedicada"
+                        subtitle: "Aplicativos usando a GPU dedicada neste momento. Feche-os para economizar energia."
                         RowLayout {
                             Layout.fillWidth: true; spacing: 8
                             Text {
                                 Layout.fillWidth: true
                                 text: nb.gpuError.length > 0 ? nb.gpuError :
                                       (nb.gpuLoading ? "Consultando processos da GPU…" :
-                                      (!nb.gpuAvailable ? "A RTX 4060 está desligada ou em economia no momento." :
+                                      (!nb.gpuAvailable ? "A GPU dedicada está desligada ou em economia no momento." :
                                        (nb.visibleGpu.length === 0 ? "Nenhum processo do usuário usando a GPU agora." :
                                         nb.visibleGpu.length + " processo(s) usando a GPU")))
                                 color: nb.gpuError.length > 0 ? theme.accent : theme.textSoft; font.pixelSize: 12; wrapMode: Text.Wrap
@@ -775,7 +870,7 @@ Item {
                         RowLayout {
                             Layout.fillWidth: true; spacing: 10; Layout.leftMargin: 2; Layout.rightMargin: 6
                             Item { width: 16; height: 1 }
-                            Text { text: "Processo"; color: theme.text2; font.pixelSize: 11; Layout.fillWidth: true }
+                            Text { text: "Processo e comando"; color: theme.text2; font.pixelSize: 11; Layout.fillWidth: true }
                             Text { text: "Memória GPU"; color: theme.text2; font.pixelSize: 11; Layout.preferredWidth: 84; horizontalAlignment: Text.AlignRight }
                             Text { text: "RAM"; color: theme.text2; font.pixelSize: 11; Layout.preferredWidth: 80; horizontalAlignment: Text.AlignRight }
                         }
@@ -783,21 +878,36 @@ Item {
                         Repeater {
                             model: nb.visibleGpu
                             delegate: Rectangle {
-                                Layout.fillWidth: true; Layout.preferredHeight: 34; radius: 2
+                                Layout.fillWidth: true; Layout.preferredHeight: 54; radius: 2
                                 color: nb.gpuSelected[modelData.pid] ? theme.accentWash : (gpuMouse.containsMouse ? theme.surfaceHover2 : "transparent")
                                 RowLayout {
-                                    anchors.fill: parent; anchors.leftMargin: 2; anchors.rightMargin: 6; spacing: 10
+                                    anchors.fill: parent; anchors.leftMargin: 2; anchors.rightMargin: 6; anchors.topMargin: 4; anchors.bottomMargin: 4; spacing: 10
                                     Rectangle {
                                         width: 16; height: 16; radius: 1
                                         color: nb.gpuSelected[modelData.pid] ? theme.accent : "transparent"
                                         border.color: nb.gpuSelected[modelData.pid] ? theme.accent : theme.textDisabled; border.width: 1
                                         Text { anchors.centerIn: parent; visible: nb.gpuSelected[modelData.pid] === true; text: "✓"; color: theme.onAccent; font.pixelSize: 11; font.weight: Font.Bold }
                                     }
-                                    Text { text: modelData.name || "Processo sem nome"; color: theme.text; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true; spacing: 1
+                                        Text { text: modelData.name || "Processo sem nome"; color: theme.text; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideRight; wrapMode: Text.NoWrap }
+                                        Text { visible: modelData.cmd && modelData.cmd.length > 0; text: modelData.cmd || ""; color: theme.textSoft; font.pixelSize: 11; Layout.fillWidth: true; elide: Text.ElideMiddle; wrapMode: Text.NoWrap }
+                                    }
                                     Text { text: modelData.gpu_memory_mb !== null && modelData.gpu_memory_mb !== undefined ? (Number(modelData.gpu_memory_mb).toFixed(0) + " MB") : "—"; color: theme.text2; font.pixelSize: 11; Layout.preferredWidth: 84; horizontalAlignment: Text.AlignRight }
                                     Text { text: mb(modelData.rss_mb); color: theme.text; font.pixelSize: 12; Layout.preferredWidth: 80; horizontalAlignment: Text.AlignRight }
                                 }
-                                MouseArea { id: gpuMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: nb.toggleSel("gpu", modelData.pid) }
+                                MouseArea {
+                                    id: gpuMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: nb.toggleSel("gpu", modelData.pid)
+                                    C.ToolTip.delay: 500
+                                    C.ToolTip.visible: containsMouse
+                                    C.ToolTip.text: (modelData.name || "Processo sem nome") +
+                                        (modelData.cmd && modelData.cmd.length > 0 ? "\n" + modelData.cmd : "") +
+                                        "\nPID " + modelData.pid
+                                }
                             }
                         }
                     }
@@ -1024,20 +1134,23 @@ Item {
                     RowLayout {
                         Layout.fillWidth: true; spacing: 14
                         Card {
-                            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                            Layout.fillWidth: true; Layout.fillHeight: true
                             title: "CPU"; subtitle: "Carga e temperatura"
                             Sparkline { Layout.fillWidth: true; Layout.preferredHeight: 100; values: app.histCpuLoad || []; maxValue: 100; lineColor: theme.accent }
                             MetricRow { Layout.fillWidth: true; label: "Carga"; value: app.cpuLoadText(); fraction: app.cpuLoadFraction() }
                             MetricRow { Layout.fillWidth: true; label: "Temperatura"; value: app.tempValue("cpu"); fraction: app.tempFractionValue("cpu") }
                             MetricRow { Layout.fillWidth: true; label: "Frequência"; value: app.cpuFreqText() }
-                            MetricRow { Layout.fillWidth: true; label: "Núcleos ativos (P/E)"; value: (nb.cpuCfg.ok === true ? (nb.cpuCfg.p_online + " / " + nb.cpuCfg.e_online) : "Indisponível") }
+                            MetricRow { Layout.fillWidth: true; visible: nb.caps.cpu_p_e_cores === true; label: "Núcleos ativos (P/E)"; value: (nb.cpuCfg.ok === true ? (nb.cpuCfg.p_online + " / " + nb.cpuCfg.e_online) : "Indisponível") }
                         }
                         Card {
-                            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                            title: "GPU"; subtitle: "Estado da RTX 4060"
+                            Layout.fillWidth: true; Layout.fillHeight: true
+                            title: "GPU"; subtitle: "Estado da GPU dedicada"
                             MetricRow { Layout.fillWidth: true; label: "Estado"; value: app.gpuStateText() }
                             MetricRow { Layout.fillWidth: true; label: "Temperatura"; value: app.tempValue("gpu") }
-                            MetricRow { Layout.fillWidth: true; label: "Painel"; value: app.muxState === "dgpu" ? "RTX 4060" : "Intel" }
+                            MetricRow { Layout.fillWidth: true; label: "Frequência"; value: app.gpuClockText() }
+                            MetricRow { Layout.fillWidth: true; visible: app.gpuMemClockAvailable(); label: "Clock da memória"; value: app.gpuMemClockText() }
+                            MetricRow { Layout.fillWidth: true; label: "VRAM"; value: app.gpuVramText() }
+                            MetricRow { Layout.fillWidth: true; visible: app.capLiveMux === true; label: "Painel"; value: app.muxState === "dgpu" ? "GPU dedicada" : "GPU integrada" }
                             MetricRow { Layout.fillWidth: true; label: "Processos na GPU"; value: nb.gpuLoading ? "Consultando…" : (nb.visibleGpu.length + " agora") }
                             AppButton { text: "Atualizar processos"; variant: "ghost"; enabled: !nb.gpuLoading; onClicked: nb.refreshGpu() }
                         }
@@ -1067,6 +1180,20 @@ Item {
                 }
             }
         }
+    }
+
+    HelpDialog {
+        id: helpSystem
+        title: "Ajuda — Configuração do sistema"
+        subtitle: "Opções do notebook e como cada uma se comporta."
+        sections: [
+            { title: "Núcleos de CPU", text: "Quando o modelo expõe controle de núcleos P-Core e E-Core, reduzir núcleos economiza energia e pode reduzir o desempenho máximo. A alteração não é salva para o próximo boot." },
+            { title: "Atalho (Tecla AC)", text: "Ativar o atalho faz o helper identificar o usuário gráfico real, guardar um backup completo do kglobalshortcutsrc em /var/lib/asustuf/backups/shortcut-<timestamp>/ e criar um comando local para abrir o TUF Control. A tecla Launch (3) deixa de abrir o ROG Control Center (o grupo original é preservado) e apenas o serviço plasma-kglobalaccel do usuário é reiniciado. Desativar restaura o atalho anterior do ROG e remove apenas o comando criado pelo helper." },
+            { title: "Suspensão assistida", text: "Equivalente ao Assistente de Suspensão Moderno do Windows usando o systemd. No Linux, o TUF Control usa a suspensão seguida de hibernação (systemd) após 60 minutos e ajusta a tampa/tecla de suspensão. Requer swap em disco, retomada configurada no kernel e hibernação suportada. Ao desligar, tudo é revertido." },
+            { title: "Sincronização do modo de energia", text: "Quando disponível, ativa o modo Otimizado: na tomada a RTX assume a tela nos jogos adicionados; na bateria aplica Silencioso e bloqueia a RTX." },
+            { title: "60 Hz no modo Eco", text: "Quando disponível, usa 60 Hz no painel interno enquanto o modo Eco estiver ativo e restaura a maior taxa fora dele." }
+        ]
+        safetyText: "A suspensão assistida requer swap em disco, retomada configurada no kernel e hibernação suportada. Evite usá-la com o painel na RTX no modo Ultimate. A troca do atalho restaura o ROG Control Center ao ser desativada e preserva as demais customizações do arquivo."
     }
 
     // Diálogo de confirmação para liberar memória / parar processos da GPU

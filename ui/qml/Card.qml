@@ -10,6 +10,7 @@ Rectangle {
     property string icon: ""
     property string iconFallback: ""
     property bool highlight: false
+    property real iconScale: 1.0
     property int cutSize: 10
     property int padding: 18
     default property alias content: body.data
@@ -64,12 +65,12 @@ Rectangle {
             spacing: 10
             AppIcon {
                 visible: card.icon.length > 0
-                implicitWidth: 20
-                implicitHeight: 20
+                implicitWidth: 20 * card.iconScale
+                implicitHeight: 20 * card.iconScale
                 name: card.icon
                 fallback: card.iconFallback
                 color: card.highlight ? theme.accent : theme.textIcon
-                Layout.alignment: Qt.AlignTop
+                Layout.alignment: Qt.AlignVCenter
             }
             ColumnLayout {
                 Layout.fillWidth: true

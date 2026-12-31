@@ -30,6 +30,7 @@ public:
     Q_INVOKABLE QString loadAudioPreset(const QString &preset);
     Q_INVOKABLE QString setAudioBypass(bool bypass);
     Q_INVOKABLE QString runHelper(const QStringList &args);
+    Q_INVOKABLE QString runMuxAgent(const QStringList &args);
     Q_INVOKABLE QString openLogs();
     Q_INVOKABLE QString setDisplayRefresh(const QString &target);
     Q_INVOKABLE QString applyEcoRefresh();

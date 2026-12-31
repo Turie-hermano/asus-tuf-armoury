@@ -4,7 +4,7 @@
 //!   asustuf-helper [--root DIR] status
 //!   asustuf-helper [--root DIR] selftest
 //!   asustuf-helper [--root DIR] wake-check
-//!   asustuf-helper [--root DIR] mux preflight|status|switch <dgpu|igpu>
+//!   asustuf-helper [--root DIR] mux preflight|status|consent status|enable|disable|switch <dgpu|igpu> [--confirm-live-mux]
 //!   asustuf-helper [--root DIR] brightness status|record|set|apply
 //!   asustuf-helper [--root DIR] keyboard-rgb status|set ...|apply-saved|brightness
 //!   asustuf-helper [--root DIR] cpu-cores status|set --p N --e M
@@ -25,6 +25,8 @@
 //! O helper nunca chama ACPI/EC bruto: MUX vai pelo RM via asustuf-mux-switch,
 //! bloqueio da dGPU vai pelo cardwire (eBPF) e perfil térmico via asusctl/asusd.
 
+use asustuf_core::modern_standby;
+use asustuf_core::mux;
 use asustuf_core::*;
 use serde_json::{json, Value};
 use std::env;
@@ -58,105 +60,103 @@ fn need_root(cmd: &str) -> Result<(), Value> {
     }
 }
 
-fn tail(s: &str, max_lines: usize) -> String {
-    let lines: Vec<&str> = s.lines().collect();
-    lines[lines.len().saturating_sub(max_lines)..].join("\n")
+fn mux_agent_bin() -> Option<PathBuf> {
+    let exe = env::current_exe().ok()?;
+    let cand = exe.with_file_name("asustuf-mux-agent");
+    if cand.is_file() {
+        Some(cand)
+    } else {
+        None
+    }
 }
 
-fn mux_switch(root: &Path, target: &str) -> Value {
-    if let Err(e) = need_root("mux switch") {
-        return e;
-    }
-    if target != "dgpu" && target != "igpu" {
-        return json!({"ok": false, "error": format!("alvo invalido: {target}")});
-    }
-    let script = driver_root(root).join("bin/asustuf-mux-switch");
-    if !script.is_file() {
-        return json!({"ok": false, "error": format!("script ausente: {}", script.display())});
-    }
-    let logdir = PathBuf::from("/var/log/asus-tuf-mux");
-    let _ = fs::create_dir_all(&logdir);
-    let ts = now_epoch();
-    let logf = logdir.join(format!("helper-switch-{ts}-{target}.log"));
-    let unit = format!("asustuf-mux-h-{target}-{ts}-{}", std::process::id());
-    let logf_s = logf.to_string_lossy().to_string();
-    let script_s = script.to_string_lossy().to_string();
-    let brightness_tool = root.join("bin/asustuf-brightness");
-    let brightness_tool_s = brightness_tool.to_string_lossy().to_string();
-    let unit_arg = format!("--unit={unit}");
-    let systemd_ok = Path::new("/run/systemd/system").is_dir();
-    let (rc, out, err) = if systemd_ok {
-        cmd_output(
-            "systemd-run",
-            &[
-                "--scope",
-                "--quiet",
-                "--collect",
-                &unit_arg,
-                "--setenv=CHILD=1",
-                "--setenv=ASUSTUF_MUX_OPT_IN=1",
-                &format!("--setenv=MUX_SELF={script_s}"),
-                &format!("--setenv=LOGF={logf_s}"),
-                &format!("--setenv=ASUSTUF_BRIGHTNESS_TOOL={brightness_tool_s}"),
-                "/bin/sh",
-                &script_s,
-                target,
-                "full",
-            ],
-        )
-    } else {
-        cmd_output_env(
-            "/bin/sh",
-            &[&script_s, target, "full"],
-            &[
-                ("CHILD", "1"),
-                ("ASUSTUF_MUX_OPT_IN", "1"),
-                ("MUX_SELF", &script_s),
-                ("LOGF", &logf_s),
-                ("ASUSTUF_BRIGHTNESS_TOOL", &brightness_tool_s),
-            ],
-        )
-    };
-    let logtext = fs::read_to_string(&logf).unwrap_or_default();
-    // O KWin/PowerDevil reaplica o brilho do output novo (eDP-2/eDP-1) alguns
-    // instantes depois do hotplug, sobrescrevendo o valor do modo aplicado
-    // dentro do script. Reaplica o brilho salvo do modo de destino depois que
-    // o KWin/kscreen estabiliza, para manter os dois níveis (igpu/dgpu).
-    let panel_after = panel_mux_state();
-    let expected = if target == "dgpu" { "dgpu" } else { "igpu" };
-    let mut brightness_reapply = Value::Null;
-    if rc == 0 && panel_after == expected {
-        let btool = root.join("bin/asustuf-brightness");
-        if btool.is_file() {
-            thread::sleep(Duration::from_millis(1300));
-            let (brc1, bout1, berr1) = cmd_output(
-                btool.to_str().unwrap_or(""),
-                &["target", target, "--apply", "--json"],
-            );
-            thread::sleep(Duration::from_millis(700));
-            let (brc2, bout2, _berr2) = cmd_output(
-                btool.to_str().unwrap_or(""),
-                &["target", target, "--apply", "--json"],
-            );
-            brightness_reapply = json!({
-                "first": {"rc": brc1, "out": bout1.trim(), "err": berr1.trim()},
-                "second": {"rc": brc2, "out": bout2.trim()},
-            });
+/// Caminho usado por gpu-mode/auto-mux/policy: usa a entrada estreita
+/// asustuf-mux-agent quando disponível e, caso contrário, o núcleo
+/// compartilhado (que ainda exige consentimento persistido + gate).
+fn mux_switch_for_gpu(root: &Path, target: &str) -> Value {
+    if let Some(agent) = mux_agent_bin() {
+        let (rc, out, err) = cmd_output(agent.to_string_lossy().as_ref(), &["switch", target]);
+        match serde_json::from_str::<Value>(out.trim()) {
+            Ok(mut v) => {
+                if rc != 0 {
+                    if let Some(obj) = v.as_object_mut() {
+                        obj.insert("ok".into(), Value::Bool(false));
+                        if !err.trim().is_empty() {
+                            obj.entry("stderr").or_insert_with(|| json!(err.trim()));
+                        }
+                    }
+                }
+                v["via"] = Value::String("asustuf-mux-agent".into());
+                return v;
+            }
+            Err(e) => {
+                return json!({
+                    "ok": false,
+                    "stage": "mux_agent",
+                    "via": "asustuf-mux-agent",
+                    "rc": rc,
+                    "error": format!("saida invalida do asustuf-mux-agent: {e}"),
+                    "stdout": out.trim(),
+                    "stderr": err.trim(),
+                });
+            }
         }
     }
-    let panel = panel_mux_state();
-    json!({
-        "ok": rc == 0 && panel == expected,
-        "rc": rc,
-        "target": target,
-        "panel_mux_after": panel,
-        "panel_expected": expected,
-        "brightness_reapply": brightness_reapply,
-        "log": logf_s,
-        "log_tail": tail(&logtext, 60),
-        "stdout": out.trim(),
-        "stderr": err.trim(),
-    })
+    let mut v = mux::mux_switch_authorized(root, target, false, false, true);
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert("via".into(), Value::String("shared-core".into()));
+    }
+    v
+}
+
+fn mux_consent_cmd(root: &Path, rest: &[&str]) -> Value {
+    let path = Path::new(mux::MUX_CONSENT_PATH);
+    let model = mux::live_model();
+    match rest.get(1).copied().unwrap_or("status") {
+        "status" => mux::consent_status_at(path, &model, true),
+        "enable" => {
+            if let Err(e) = need_root("mux consent enable") {
+                return e;
+            }
+            if !mux::model_is_fx507vv(&model) {
+                return json!({
+                    "ok": false,
+                    "code": "MUX_GATE_FAILED",
+                    "error": format!("consentimento MUX recusado: modelo '{}' não é FX507VV exato", model),
+                    "model": model,
+                });
+            }
+            match mux::consent_enable_at(path, &model) {
+                Ok(_) => {
+                    let st = mux::consent_status_at(path, &model, true);
+                    json!({
+                        "ok": st["enabled"] == true,
+                        "enabled": st["enabled"],
+                        "valid": st["valid"],
+                        "path": st["path"],
+                        "consent": st["consent"],
+                        "note": "Consentimento MUX experimental ativado (root-owned). Trocas seguintes usam o asustuf-mux-agent sem senha, após novo gate de modelo/compatibilidade.",
+                        "root": root.to_string_lossy(),
+                    })
+                }
+                Err(e) => json!({"ok": false, "error": e}),
+            }
+        }
+        "disable" => {
+            if let Err(e) = need_root("mux consent disable") {
+                return e;
+            }
+            match mux::consent_disable_at(path) {
+                Ok(v) => v,
+                Err(e) => json!({"ok": false, "error": e}),
+            }
+        }
+        other => json!({
+            "ok": false,
+            "error": format!("subcomando inválido: {other}"),
+            "usage": "mux consent status|enable|disable",
+        }),
+    }
 }
 
 fn brightness_tool(root: &Path, args: &[&str]) -> Value {
@@ -246,11 +246,74 @@ fn shortcut_cmd(rest: &[&str]) -> Value {
     let sub = rest.first().copied().unwrap_or("status");
     match sub {
         "status" => shortcut_state(),
-        "enable" | "disable" => json!({
-            "ok": false,
-            "error": "A troca automática do atalho da Tecla AC (Launch 3) exige recarregar o KWin/relogar e ainda não foi validada neste ambiente. Use Configurações do Sistema → Atalhos Globais para atribuir a abertura do TUF Control; o atalho atual pertence ao ROG Control Center.",
-            "state": shortcut_state(),
-        }),
+        "enable" | "disable" => {
+            if let Err(e) = need_root(&format!("shortcut {sub}")) {
+                return e;
+            }
+            let user = match shortcut::resolve_desktop_user() {
+                Ok(u) => u,
+                Err(e) => return json!({"ok": false, "error": e}),
+            };
+            let backup_root = shortcut::default_backup_root();
+            let result = if sub == "enable" {
+                shortcut::enable_at(&user.home, user.uid, user.gid, &user.name, &backup_root)
+            } else {
+                shortcut::disable_at(&user.home, user.uid, user.gid, &backup_root)
+            };
+            match result {
+                Err(e) => json!({
+                    "ok": false,
+                    "error": e,
+                    "state": shortcut::shortcut_state_at(&user.home),
+                }),
+                Ok(mut info) => {
+                    let restored_rog = info
+                        .get("restored_rog")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    let mut live = if sub == "enable" {
+                        shortcut::reload_live_enable(&user)
+                    } else {
+                        shortcut::reload_live_disable(&user, restored_rog)
+                    };
+                    if live["ok"] != true {
+                        // Fallback para instalações antigas que ainda têm o
+                        // serviço systemd plasma-kglobalaccel.service. No
+                        // Plasma 6.8+ ele é inexistente e o D-Bus/KWin acima
+                        // já é o caminho principal.
+                        let fallback = shortcut::restart_kglobalaccel(&user);
+                        if let Some(obj) = live.as_object_mut() {
+                            obj.insert("service_fallback".into(), fallback.clone());
+                        }
+                        if fallback["ok"] == true {
+                            live = json!({
+                                "ok": true,
+                                "method": "systemctl",
+                                "service_fallback": fallback,
+                            });
+                        }
+                    }
+                    let live_ok = live["ok"] == true;
+                    if let Some(obj) = info.as_object_mut() {
+                        obj.insert("user".into(), json!(user.name));
+                        obj.insert("uid".into(), json!(user.uid));
+                        obj.insert("reload".into(), live.clone());
+                        obj.insert("restart".into(), live.clone());
+                        if !live_ok {
+                            obj.insert("warning".into(), json!(
+                                "Arquivos do atalho atualizados, mas o reload ao vivo do kglobalaccel falhou; o atalho será aplicado ao iniciar a sessão."
+                            ));
+                        } else if live["active"] == false && sub == "enable" {
+                            obj.insert("warning".into(), json!(
+                                "Componente do atalho registrado, mas a verificação da tecla não confirmou atividade; verifique no próximo ciclo do kglobalaccel."
+                            ));
+                        }
+                        obj.insert("state".into(), shortcut::shortcut_state_at(&user.home));
+                    }
+                    info
+                }
+            }
+        }
         other => json!({"ok": false, "error": format!("subcomando inválido: {other}"), "usage": "shortcut status|enable|disable"}),
     }
 }
@@ -687,7 +750,6 @@ fn manual_mode_cmd(rest: &[&str]) -> Value {
 fn modern_standby_cmd(rest: &[&str]) -> Value {
     let sleep_path = PathBuf::from("/etc/systemd/sleep.conf.d/10-asustuf-modern-standby.conf");
     let logind_path = PathBuf::from("/etc/systemd/logind.conf.d/10-asustuf-modern-standby.conf");
-    let marker = "# managed by asustuf-helper modern-standby";
     let sub = rest.first().copied().unwrap_or("status");
     match sub {
         "status" => modern_standby_state(),
@@ -712,56 +774,42 @@ fn modern_standby_cmd(rest: &[&str]) -> Value {
             if pre["ok"] != true {
                 return json!({"ok": false, "error": "pré-requisitos de hibernação não atendidos", "preflight": pre});
             }
-            if let Some(dir) = sleep_path.parent() {
-                if let Err(e) = fs::create_dir_all(dir) {
-                    return json!({"ok": false, "error": format!("falha ao criar {}: {e}", dir.display())});
+            let model = read_trim("/sys/class/dmi/id/product_name").unwrap_or_default();
+            match modern_standby::apply(Path::new("/etc"), Path::new("/var/lib/asustuf"), delay, &model) {
+                Err(e) => json!({"ok": false, "error": e, "code": "MODERN_STANDBY_BACKUP_OR_WRITE_FAILED"}),
+                Ok(info) => {
+                    let (rrc, rout, rerr) = cmd_output("systemctl", &["reload", "systemd-logind.service"]);
+                    json!({
+                        "ok": true,
+                        "enabled": true,
+                        "delay_min": delay,
+                        "changed": info["changed"],
+                        "idempotent": info["idempotent"],
+                        "backup_dir": info["backup_dir"],
+                        "manifest": info["manifest"],
+                        "sleep_conf": sleep_path.to_string_lossy(),
+                        "logind_conf": logind_path.to_string_lossy(),
+                        "logind_reload": {"ok": rrc == 0, "rc": rrc, "stdout": rout.trim(), "stderr": rerr.trim()},
+                        "note": "Suspensão assistida ativada com backup root-owned; disable restaura arquivos pré-existentes do usuário.",
+                        "preflight": pre,
+                    })
                 }
             }
-            if let Some(dir) = logind_path.parent() {
-                if let Err(e) = fs::create_dir_all(dir) {
-                    return json!({"ok": false, "error": format!("falha ao criar {}: {e}", dir.display())});
-                }
-            }
-            let sleep_text = format!("{marker}\n[Sleep]\nAllowSuspendThenHibernate=yes\nHibernateDelaySec={delay}min\n");
-            let logind_text = format!("{marker}\n[Login]\nHandleLidSwitch=suspend-then-hibernate\nHandleLidSwitchDocked=ignore\nHandleSuspendKey=suspend-then-hibernate\n");
-            if let Err(e) = fs::write(&sleep_path, sleep_text) {
-                return json!({"ok": false, "error": format!("falha ao gravar {}: {e}", sleep_path.display())});
-            }
-            let _ = fs::set_permissions(&sleep_path, fs::Permissions::from_mode(0o644));
-            if let Err(e) = fs::write(&logind_path, logind_text) {
-                let _ = fs::remove_file(&sleep_path);
-                return json!({"ok": false, "error": format!("falha ao gravar {}: {e}", logind_path.display())});
-            }
-            let _ = fs::set_permissions(&logind_path, fs::Permissions::from_mode(0o644));
-            let (rrc, rout, rerr) = cmd_output("systemctl", &["reload", "systemd-logind.service"]);
-            json!({
-                "ok": true,
-                "enabled": true,
-                "delay_min": delay,
-                "sleep_conf": sleep_path.to_string_lossy(),
-                "logind_conf": logind_path.to_string_lossy(),
-                "logind_reload": {"ok": rrc == 0, "rc": rrc, "stdout": rout.trim(), "stderr": rerr.trim()},
-                "note": "Suspensão assistida ativada: ao suspender via logind/tampa, o sistema hiberna após o atraso configurado. O PowerDevil pode precisar usar suspender-e-hibernar; desative para voltar ao comportamento anterior.",
-                "preflight": pre,
-            })
         }
         "disable" => {
             if let Err(e) = need_root("modern-standby disable") {
                 return e;
             }
-            let mut removed = Vec::new();
-            for p in [&sleep_path, &logind_path] {
-                if p.is_file() {
-                    let txt = fs::read_to_string(p).unwrap_or_default();
-                    if txt.contains(marker) {
-                        if fs::remove_file(p).is_ok() {
-                            removed.push(p.to_string_lossy().to_string());
-                        }
+            match modern_standby::restore(Path::new("/etc"), Path::new("/var/lib/asustuf")) {
+                Err(e) => json!({"ok": false, "error": e, "code": "MODERN_STANDBY_RESTORE_REFUSED"}),
+                Ok(mut info) => {
+                    let (rrc, _, _) = cmd_output("systemctl", &["reload", "systemd-logind.service"]);
+                    if let Some(obj) = info.as_object_mut() {
+                        obj.insert("logind_reload_rc".into(), json!(rrc));
                     }
+                    info
                 }
             }
-            let (rrc, _, _) = cmd_output("systemctl", &["reload", "systemd-logind.service"]);
-            json!({"ok": true, "enabled": false, "removed": removed, "logind_reload_rc": rrc})
         }
         other => json!({"ok": false, "error": format!("subcomando inválido: {other}"), "usage": "modern-standby status|enable [--delay-min N]|disable"}),
     }
@@ -2455,6 +2503,28 @@ fn gpu_mode_set(root: &Path, target: &str) -> Value {
     if let Err(e) = need_root("gpu-mode set") {
         return e;
     }
+    if !["ultimate", "standard", "eco", "optimized"].contains(&target) {
+        return json!({"ok": false, "error": format!("modo inválido: {target}"), "usage": "gpu-mode set <ultimate|standard|eco|optimized>"});
+    }
+    // Precheck de MUX somente quando o caminho realmente executa uma troca
+    // de painel (ou o Otimizado, que depende de auto-mux). Eco/Standard via
+    // cardwire em aparelho sem MUX validado continuam possíveis.
+    let panel_now = panel_mux_state();
+    let needs_mux = mux::gpu_mode_needs_mux(target, panel_now);
+    if needs_mux {
+        let auth = mux::check_authorization(
+            root,
+            &mux::driver_root_trusted(root),
+            Path::new(mux::MUX_CONSENT_PATH),
+            &mux::live_model(),
+            false,
+            false,
+            true,
+        );
+        if auth["ok"] != true {
+            return json!({"ok": false, "stage": "precheck_mux", "error": auth["error"], "code": auth["code"], "authorization": auth, "state": gpu_mode_status(root)});
+        }
+    }
     let mut steps: Vec<Value> = Vec::new();
     match target {
         "ultimate" => {
@@ -2472,7 +2542,7 @@ fn gpu_mode_set(root: &Path, target: &str) -> Value {
                 }
             }
             if panel_mux_state() != "dgpu" {
-                let sw = mux_switch(root, "dgpu");
+                let sw = mux_switch_for_gpu(root, "dgpu");
                 if !step_record(&mut steps, "mux_switch_dgpu", sw.clone()) {
                     return json!({"ok": false, "stage": "mux_switch_dgpu", "steps": steps, "result": sw, "state": gpu_mode_status(root)});
                 }
@@ -2485,7 +2555,7 @@ fn gpu_mode_set(root: &Path, target: &str) -> Value {
                 Err(e) => return e,
             }
             if panel_mux_state() == "dgpu" {
-                let sw = mux_switch(root, "igpu");
+                let sw = mux_switch_for_gpu(root, "igpu");
                 if !step_record(&mut steps, "mux_switch_igpu", sw.clone()) {
                     return json!({"ok": false, "stage": "mux_switch_igpu", "steps": steps, "result": sw, "state": gpu_mode_status(root)});
                 }
@@ -2506,7 +2576,7 @@ fn gpu_mode_set(root: &Path, target: &str) -> Value {
                 Err(e) => return e,
             }
             if panel_mux_state() == "dgpu" {
-                let sw = mux_switch(root, "igpu");
+                let sw = mux_switch_for_gpu(root, "igpu");
                 if !step_record(&mut steps, "mux_switch_igpu", sw.clone()) {
                     return json!({"ok": false, "stage": "mux_switch_igpu", "steps": steps, "result": sw, "state": gpu_mode_status(root)});
                 }
@@ -2550,6 +2620,21 @@ fn gpu_mode_auto_mux(root: &Path, target: &str) -> Value {
     if let Err(e) = need_root("gpu-mode auto-mux") {
         return e;
     }
+    if target != "dgpu" && target != "igpu" {
+        return json!({"ok": false, "error": "uso: gpu-mode auto-mux <dgpu|igpu>"});
+    }
+    let auth = mux::check_authorization(
+        root,
+        &mux::driver_root_trusted(root),
+        Path::new(mux::MUX_CONSENT_PATH),
+        &mux::live_model(),
+        false,
+        false,
+        true,
+    );
+    if auth["ok"] != true {
+        return json!({"ok": false, "stage": "precheck_mux", "error": auth["error"], "code": auth["code"], "authorization": auth});
+    }
     if !policy_auto_is_enabled(root) {
         return json!({"ok": false, "error": "modo Otimizado não está ativo"});
     }
@@ -2570,14 +2655,14 @@ fn gpu_mode_auto_mux(root: &Path, target: &str) -> Value {
             if panel_mux_state() == "dgpu" {
                 return json!({"ok": true, "changed": false, "target": "dgpu", "panel_mux": "dgpu", "steps": steps});
             }
-            let sw = mux_switch(root, "dgpu");
+            let sw = mux_switch_for_gpu(root, "dgpu");
             json!({"ok": sw["ok"] == true, "changed": true, "target": "dgpu", "panel_mux": panel_mux_state(), "mux": sw, "steps": steps})
         }
         "igpu" => {
             if panel_mux_state() == "igpu" {
                 return json!({"ok": true, "changed": false, "target": "igpu", "panel_mux": "igpu"});
             }
-            let sw = mux_switch(root, "igpu");
+            let sw = mux_switch_for_gpu(root, "igpu");
             json!({"ok": sw["ok"] == true, "changed": true, "target": "igpu", "panel_mux": panel_mux_state(), "mux": sw})
         }
         _ => json!({"ok": false, "error": "uso: gpu-mode auto-mux <dgpu|igpu>"}),
@@ -2658,6 +2743,37 @@ fn policy_execute(root: &Path, simulate_ac: &str) -> Value {
         return json!({"ok": false, "error": "execute nao aceita --simulate-ac; use --dry-run"});
     }
     let (plan, _ac, _profile) = policy_plan("auto", root);
+    // Precheck antes de QUALQUER mutação: se o plano inclui troca de MUX e o
+    // painel ainda não está no alvo, exige consentimento + gate agora para não
+    // deixar cardwire/perfil aplicados pela metade.
+    let needs_mux = plan["steps"].as_array().map(|steps| {
+        steps.iter().any(|st| {
+            st["action"].as_str() == Some("mux_switch")
+                && st["target"].as_str().map(|t| t != panel_mux_state()).unwrap_or(true)
+        })
+    }).unwrap_or(false);
+    if needs_mux {
+        let auth = mux::check_authorization(
+            root,
+            &mux::driver_root_trusted(root),
+            Path::new(mux::MUX_CONSENT_PATH),
+            &mux::live_model(),
+            false,
+            false,
+            true,
+        );
+        if auth["ok"] != true {
+            return json!({
+                "ok": false,
+                "stage": "precheck_mux",
+                "error": auth["error"],
+                "code": auth["code"],
+                "authorization": auth,
+                "plan": plan,
+                "results": [],
+            });
+        }
+    }
     let mut results = Vec::new();
     let mut all_ok = true;
     let mut deferred: Vec<String> = Vec::new();
@@ -2670,7 +2786,7 @@ fn policy_execute(root: &Path, simulate_ac: &str) -> Value {
                     if panel_mux_state() == target {
                         json!({"ok": true, "skipped": "already_in_mux", "panel_mux": panel_mux_state()})
                     } else {
-                        mux_switch(root, target)
+                        mux_switch_for_gpu(root, target)
                     }
                 }
                 "cardwire" => cardwire_set(st["mode"].as_str().unwrap_or("hybrid")),
@@ -2844,11 +2960,25 @@ fn main() {
                 let (rc, o, e) = cmd_output(script.to_str().unwrap_or(""), &[]);
                 json!({"ok": rc == 0, "rc": rc, "stdout": o, "stderr": e, "panel_mux": panel_mux_state()})
             }
+            Some("consent") => mux_consent_cmd(&root, &rest),
             Some("switch") => {
                 let target = rest.get(1).copied().unwrap_or("");
-                mux_switch(&root, target)
+                let mut explicit = false;
+                let mut bad_flag: Option<&str> = None;
+                for a in rest.iter().skip(2) {
+                    if *a == "--confirm-live-mux" {
+                        explicit = true;
+                    } else {
+                        bad_flag = Some(*a);
+                    }
+                }
+                if let Some(f) = bad_flag {
+                    json!({"ok": false, "error": format!("flag inválida: {f}"), "usage": "mux switch <dgpu|igpu> [--confirm-live-mux]"})
+                } else {
+                    mux::mux_switch_authorized(&root, target, true, explicit, true)
+                }
             }
-            _ => json!({"ok": false, "error": "uso: mux preflight|status|switch <dgpu|igpu>"}),
+            _ => json!({"ok": false, "error": "uso: mux preflight|status|consent status|enable|disable|switch <dgpu|igpu> [--confirm-live-mux]"}),
         },
         "brightness" => brightness_cmd(&root, &rest),
         "keyboard-rgb" => keyboard_rgb_cmd(&root, &rest),

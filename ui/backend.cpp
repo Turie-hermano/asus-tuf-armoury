@@ -515,6 +515,66 @@ QString Backend::runHelper(const QStringList &args)
     return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
 }
 
+QString Backend::runMuxAgent(const QStringList &args)
+{
+    // Entrada ESTREITA dedicada, no caminho exato instalado que a regra
+    // polkit libera sem senha após o consentimento: status, switch dgpu|igpu,
+    // gpu-mode set ultimate|standard|eco|optimized e auto-mux dgpu|igpu.
+    const bool validStatus = args.size() == 1 && args.at(0) == QStringLiteral("status");
+    const bool validSwitch = args.size() == 2 && args.at(0) == QStringLiteral("switch")
+        && (args.at(1) == QStringLiteral("dgpu") || args.at(1) == QStringLiteral("igpu"));
+    const bool validGpuMode = args.size() == 3 && args.at(0) == QStringLiteral("gpu-mode")
+        && args.at(1) == QStringLiteral("set")
+        && (args.at(2) == QStringLiteral("ultimate") || args.at(2) == QStringLiteral("standard")
+            || args.at(2) == QStringLiteral("eco") || args.at(2) == QStringLiteral("optimized"));
+    const bool validAutoMux = args.size() == 2 && args.at(0) == QStringLiteral("auto-mux")
+        && (args.at(1) == QStringLiteral("dgpu") || args.at(1) == QStringLiteral("igpu"));
+    if (!validStatus && !validSwitch && !validGpuMode && !validAutoMux)
+        return errorJson(QStringLiteral("uso restrito do agente MUX: status|switch dgpu|igpu|gpu-mode set ultimate|standard|eco|optimized|auto-mux dgpu|igpu"));
+    const QString agent = QStringLiteral("/usr/local/lib/asustuf-armoury/daemon/target/release/asustuf-mux-agent");
+    if (!isFlatpak() && !QFileInfo::exists(agent))
+        return errorJson(QStringLiteral("agente MUX não instalado: %1 (rode bin/asustuf-install-host)").arg(agent));
+
+    QStringList prog;
+    QString launcher;
+    if (isFlatpak()) {
+        launcher = QStandardPaths::findExecutable(QStringLiteral("flatpak-spawn"));
+        if (launcher.isEmpty())
+            return errorJson(QStringLiteral("flatpak-spawn não encontrado"));
+        prog << QStringLiteral("--host") << QStringLiteral("/usr/bin/pkexec") << agent;
+    } else {
+        launcher = QStandardPaths::findExecutable(QStringLiteral("pkexec"));
+        if (launcher.isEmpty())
+            return errorJson(QStringLiteral("pkexec não encontrado"));
+        prog << agent;
+    }
+    prog << args;
+
+    QProcess proc;
+    proc.setProcessChannelMode(QProcess::SeparateChannels);
+    proc.start(launcher, prog);
+    if (!proc.waitForStarted(5000))
+        return errorJson(QStringLiteral("falha ao iniciar pkexec: %1").arg(proc.errorString()));
+    if (!proc.waitForFinished(120000)) {
+        proc.kill();
+        proc.waitForFinished(2000);
+        return errorJson(QStringLiteral("tempo esgotado aguardando o agente MUX"));
+    }
+    const QString out = QString::fromUtf8(proc.readAllStandardOutput()).trimmed();
+    const QString err = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+    if (out.startsWith('{'))
+        return out;
+    QJsonObject o;
+    o.insert(QStringLiteral("ok"), false);
+    o.insert(QStringLiteral("error"), proc.exitCode() == 126 || proc.exitCode() == 127
+                                         ? QStringLiteral("autenticação negada ou agente MUX indisponível")
+                                         : QStringLiteral("agente MUX não retornou JSON"));
+    o.insert(QStringLiteral("rc"), proc.exitCode());
+    o.insert(QStringLiteral("stdout"), out);
+    o.insert(QStringLiteral("stderr"), err);
+    return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
+
 QString Backend::openLogs()
 {
     const QString path = QStringLiteral("/var/log/asustuf-lab/latest");

@@ -36,7 +36,8 @@ modules:
       - install -Dm755 _mk-icc /app/share/asustuf-armoury/build/mk-icc
       - install -Dm755 _asustufd /app/share/asustuf-armoury/daemon/target/release/asustufd
       - install -Dm755 _asustuf-helper /app/share/asustuf-armoury/daemon/target/release/asustuf-helper
-      - rm -f _drm-lut _mk-icc _asustufd _asustuf-helper
+      - install -Dm755 _asustuf-mux-agent /app/share/asustuf-armoury/daemon/target/release/asustuf-mux-agent
+      - rm -f _drm-lut _mk-icc _asustufd _asustuf-helper _asustuf-mux-agent
       - chmod 755 /app/share/asustuf-armoury/bin/asustuf-install-host /app/share/asustuf-armoury/bin/asustuf-install-audio
       - install -Dm644 flatpak/io.github.Turie_hermano.TufControl.desktop /app/share/applications/io.github.Turie_hermano.TufControl.desktop
       - install -Dm644 flatpak/io.github.Turie_hermano.TufControl.metainfo.xml /app/share/metainfo/io.github.Turie_hermano.TufControl.metainfo.xml
@@ -76,3 +77,6 @@ modules:
       - type: file
         path: daemon/target/release/asustuf-helper
         dest-filename: _asustuf-helper
+      - type: file
+        path: daemon/target/release/asustuf-mux-agent
+        dest-filename: _asustuf-mux-agent

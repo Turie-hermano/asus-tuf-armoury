@@ -10,7 +10,7 @@ Kirigami.ApplicationWindow {
     minimumWidth: 1120
     minimumHeight: 720
     visible: true
-    title: "TUF Control"
+    title: "TUF Control — " + root.modelDisplay
     color: theme.bg
 
     // Direção visual documentada em docs/design-armoury-gpt-6-luna.md
@@ -47,6 +47,7 @@ Kirigami.ApplicationWindow {
     property string tradeoff: "preferEfficiency"
     property string muxTarget: ""
     property string pendingGpuMode: "standard"
+    property string pendingConsentKind: ""
     property string ecoAction: "enable"
     property bool showAdvanced: false
     property string advancedResult: ""
@@ -74,6 +75,11 @@ Kirigami.ApplicationWindow {
     property int manualBoost: 25
     property int manualTemp: 80
     property int manualTab: 0
+    property var manualDrafts: ({})
+    property bool manualDraftDirty: false
+    property string manualDraftProfile: ""
+    property string manualOriginText: ""
+    property bool manualPrefillBusy: false
     property var addedGames: []
     property var installedGames: []
     property var runningAddedGames: []
@@ -82,6 +88,36 @@ Kirigami.ApplicationWindow {
     property bool gamesWatchBusy: false
     property int gameMissingTicks: 0
 
+    readonly property var caps: status.capabilities || ({})
+    readonly property bool capIsAsus: caps.is_asus === true
+    readonly property bool capModelSupported: caps.model_supported === true
+    readonly property bool capLiveMux: caps.live_mux === true
+    readonly property bool capDisplayMux: caps.display_mux_detected === true
+    readonly property bool capCardwire: caps.cardwire === true
+    readonly property bool capAsusd: caps.asusd === true
+    readonly property bool capFanCurves: caps.fan_curves === true
+    readonly property bool capBatteryLimit: caps.battery_limit === true
+    readonly property bool capPanelOverdrive: caps.panel_overdrive === true
+    readonly property bool capKeyboardRgb: caps.keyboard_rgb === true
+    readonly property bool capCpuPe: caps.cpu_p_e_cores === true
+    readonly property bool capGamevisual: caps.gamevisual === true
+    readonly property bool capDisplayRefresh: caps.display_refresh === true
+    readonly property bool capManualMode: caps.manual_mode === true
+    readonly property bool muxConsentValid: !!(caps.mux_consent && caps.mux_consent.valid === true)
+    readonly property bool exactFx507vv: /(^|[\s_])FX507VV(_FX507VV)?\s*$/i.test(String(g(root.systemInfo, "model", "")).trim())
+    readonly property string modelDisplay: {
+        var m = String(g(root.systemInfo, "model", "")).trim();
+        if (m.length === 0) return "Notebook";
+        var parts = m.split(/\s+/);
+        var last = parts[parts.length - 1];
+        if (last.indexOf("_") >= 0) {
+            var toks = last.split("_");
+            var allSame = toks.length > 1;
+            for (var i = 1; i < toks.length; i++) if (toks[i] !== toks[0]) allSame = false;
+            if (allSame) parts[parts.length - 1] = toks[0];
+        }
+        return parts.join(" ").replace(/_/g, " ").replace(/\s+/g, " ").trim();
+    }
     readonly property var gpu: status.gpu || ({})
     readonly property var mon: status.monitoring || ({})
     readonly property var wake: status.wake || ({})
@@ -127,11 +163,11 @@ Kirigami.ApplicationWindow {
     readonly property string profileNow: String(power.platform_profile || "").toLowerCase()
 
     // Páginas internas (0..6), inspiradas na navegação do Armoury Crate:
-    // Início, Dispositivos > Notebook FX507VV (com abas), Exibição, Bateria e Utilidades.
+    // Início, Dispositivos > Notebook <modelo real> (com abas), Exibição, Bateria e Utilidades.
     readonly property var pages: [
         { title: "Visão geral", sub: "Como está seu notebook e o que fazer agora", eyebrow: "INÍCIO" },
-        { title: "Definições do sistema", sub: "Configuração, memória, GPU, iluminação, áudio e monitor", eyebrow: "DISPOSITIVOS  /  FX507VV" },
-        { title: "GameVisual", sub: "Perfis de cor próprios do TUF Control (LUTs reais)", eyebrow: "EXIBIÇÃO  /  GAMEVISUAL" },
+        { title: "Definições do sistema", sub: "Configuração, memória, GPU, iluminação, áudio e monitor", eyebrow: "DISPOSITIVOS  /  " + root.modelDisplay },
+        { title: "Efeitos de Painel", sub: "Perfis de cor próprios do TUF Control (LUTs reais)", eyebrow: "EXIBIÇÃO  /  EFEITOS DE PAINEL" },
         { title: "Tela e brilho", sub: "Brilho da tela e atalho para perfis de cor", eyebrow: "EXIBIÇÃO  /  TELA E BRILHO" },
         { title: "Bateria", sub: "Energia, política de bateria e economia da RTX", eyebrow: "ENERGIA  /  BATERIA" },
         { title: "Aparência", sub: "Cores do aplicativo: fundo, texto e detalhes", eyebrow: "UTILIDADES  /  APARÊNCIA" },
@@ -147,10 +183,10 @@ Kirigami.ApplicationWindow {
             { page: 0, title: "Início", iconName: "", iconOn: "", fallback: "go-home" }
         ] },
         { label: "DISPOSITIVOS", items: [
-            { page: 1, title: "Notebook FX507VV", iconName: "laptop", iconOn: "laptop_on", fallback: "computer" }
+            { page: 1, title: "Notebook " + root.modelDisplay, iconName: "laptop", iconOn: "laptop_on", fallback: "computer" }
         ] },
         { label: "EXIBIÇÃO", items: [
-            { page: 2, title: "GameVisual", iconName: "gamevisual", iconOn: "gamevisual_on", fallback: "preferences-desktop-display" },
+            { page: 2, title: "Efeitos de Painel", iconName: "gamevisual", iconOn: "gamevisual_on", fallback: "preferences-desktop-display" },
             { page: 3, title: "Tela e brilho", iconName: "brightness", iconOn: "brightness_on", fallback: "brightness-high" }
         ] },
         { label: "ENERGIA", items: [
@@ -182,8 +218,68 @@ Kirigami.ApplicationWindow {
         return Number(v || 0).toFixed(digits).replace(".", ",");
     }
     function deviceName() {
-        var m = String(g(root.systemInfo, "model", "ASUS TUF Gaming F15 FX507VV"));
-        return m.replace(/_FX507VV$/i, "").replace(/_/g, " ").trim();
+        return root.modelDisplay;
+    }
+    function gpuDisplayName() {
+        var nv = root.nvidiaTelemetry || {};
+        if (nv.available === true && nv.name) return String(nv.name);
+        if (root.exactFx507vv) return "RTX 4060 Laptop GPU";
+        if (String(g(root.gpu, "nvidia_driver", "")).length > 0) return "GPU NVIDIA";
+        return "";
+    }
+    function pageVisible(page) {
+        if (page === 2) return root.capGamevisual;
+        return true;
+    }
+    function ensureValidPage() {
+        if (!root.pageVisible(root.currentPage) && root.currentPage === 2)
+            root.currentPage = 0;
+    }
+    function muxConsentOk() {
+        return !!(root.caps.mux_consent && root.caps.mux_consent.valid === true);
+    }
+    function guardMuxConsent(kind) {
+        if (!root.capLiveMux) {
+            showToast("Troca de MUX", false, "A troca ao vivo do MUX não é validada para este modelo.");
+            return false;
+        }
+        if (!root.muxConsentOk()) {
+            root.pendingConsentKind = kind;
+            muxConsentDialog.open();
+            return false;
+        }
+        return true;
+    }
+    function acceptMuxConsent() {
+        muxConsentDialog.close();
+        if (root.busy) return;
+        var kind = root.pendingConsentKind;
+        var r = root.runHelper("Ativar consentimento MUX experimental", ["mux", "consent", "enable"]);
+        if (!(r && r.ok === true)) return;
+        root.pendingConsentKind = "";
+        if (kind === "ultimate") root.activateUltimate();
+        else if (kind === "standard") root.activateStandard();
+        else if (kind === "eco") root.activateEco();
+        else if (kind === "optimized") root.activateOptimized();
+        else if (kind === "switch") root.doMuxSwitch();
+    }
+    function muxAgentGpuMode(mode, label) {
+        if (root.busy) return null;
+        root.busy = true;
+        root.busyText = label + "…";
+        var r = parse(backend.runMuxAgent(["gpu-mode", "set", mode]));
+        root.busy = false;
+        root.setLast(label, r);
+        root.refresh();
+        root.applyEcoRefreshAfterChange();
+        if (!(r && r.ok === true)) showToast(label, false, friendlyError(r));
+        return r;
+    }
+    function runGpuModeSet(mode, label) {
+        if (root.capLiveMux && root.muxConsentOk())
+            return root.muxAgentGpuMode(mode, label);
+        root.runHelper(label, ["gpu-mode", "set", mode]);
+        return null;
     }
     function cpuModelText() {
         var s = String(g(root.mon, "cpu_model", "Intel Core i7-13620H"));
@@ -194,7 +290,7 @@ Kirigami.ApplicationWindow {
         var k = String(p || "").toLowerCase();
         if (k === "quiet") return "Silencioso";
         if (k === "balanced") return "Equilibrado";
-        if (k === "performance") return "Desempenho";
+        if (k === "performance") return "Performance";
         return cap(p || "—");
     }
     function friendlyPreset(n) {
@@ -242,6 +338,7 @@ Kirigami.ApplicationWindow {
         status = s;
         if (s && s.audio && s.audio.output_presets !== undefined) audioData = s.audio;
         if (root.bCurrent() !== null) root.brightnessDraft = root.bCurrent();
+        root.ensureValidPage();
         backendError = (s && s.ok === true) ? "" : (g(s, "error", "O serviço do TUF Control não está respondendo. Inicie o aplicativo pelo atalho ou reinstale o backend no sistema."));
         lastRefresh = new Date().toTimeString().slice(0, 5);
         if (s && s.ok === true) {
@@ -439,6 +536,38 @@ Kirigami.ApplicationWindow {
         var f = Number(g(root.mon, "cpu_freq_mhz", 0));
         return f > 0 ? f + " MHz" : "Indisponível";
     }
+    function nvidiaTelemetryAvailable() {
+        return !!(root.nvidiaTelemetry && root.nvidiaTelemetry.available === true);
+    }
+    function gpuClockText() {
+        if (!root.nvidiaTelemetryAvailable())
+            return (root.dgpuEco || root.cwIntegrated) ? "Em economia" : "Indisponível";
+        var v = g(root.nvidiaTelemetry, "sm_clock_mhz", null);
+        if (v === null || v === undefined || !isFinite(Number(v))) return "Indisponível";
+        return Math.round(Number(v)) + " MHz";
+    }
+    function gpuMemClockAvailable() {
+        if (!root.nvidiaTelemetryAvailable()) return false;
+        var v = g(root.nvidiaTelemetry, "memory_clock_mhz", null);
+        return v !== null && v !== undefined && isFinite(Number(v));
+    }
+    function gpuMemClockText() {
+        var v = g(root.nvidiaTelemetry, "memory_clock_mhz", null);
+        if (v === null || v === undefined || !isFinite(Number(v))) return "Indisponível";
+        return Math.round(Number(v)) + " MHz";
+    }
+    function gpuVramText() {
+        if (!root.nvidiaTelemetryAvailable())
+            return (root.dgpuEco || root.cwIntegrated) ? "Em economia" : "Indisponível";
+        var used = g(root.nvidiaTelemetry, "memory_used_mb", null);
+        var total = g(root.nvidiaTelemetry, "memory_total_mb", null);
+        if (used === null || used === undefined || total === null || total === undefined ||
+            !isFinite(Number(used)) || !isFinite(Number(total)) || Number(total) <= 0)
+            return "Indisponível";
+        if (Number(total) >= 1024)
+            return numComma(Number(used) / 1024, 1) + " / " + numComma(Number(total) / 1024, 1) + " GB";
+        return Math.round(Number(used)) + " / " + Math.round(Number(total)) + " MB";
+    }
     function cpuLoadFraction() {
         var v = g(root.mon, "cpu_load_pct", null);
         return v === null ? -1 : Math.max(0, Math.min(1, Number(v) / 100));
@@ -503,6 +632,7 @@ Kirigami.ApplicationWindow {
         return r;
     }
     function loadBatteryLimit(force) {
+        if (!root.capBatteryLimit) { root.batterySupported = false; return; }
         if (root.batteryLoading) return;
         var now = Date.now();
         if (!force && root.batteryChecked && (now - root.batteryLastCheck) < 4000) return;
@@ -602,13 +732,15 @@ Kirigami.ApplicationWindow {
     function activateOptimized() {
         if (busy) return;
         if (root.optimizedActive) { showToast("Modo Otimizado", true, "O modo Otimizado já está ativo."); return; }
+        if (!root.capLiveMux) { showToast("Modo Otimizado", false, "O modo Otimizado com troca automática de painel não está disponível neste modelo."); return; }
+        if (!root.guardMuxConsent("optimized")) return;
         if (root.muxState === "dgpu") {
             root.pendingGpuMode = "optimized";
             root.muxTarget = "igpu";
             confirmMux.open();
             return;
         }
-        runHelper("Ativar Otimizado", ["gpu-mode", "set", "optimized"]);
+        root.runGpuModeSet("optimized", "Ativar Otimizado");
     }
     function loadAddedGames() {
         var r = parse(backend.addedGames());
@@ -717,14 +849,17 @@ Kirigami.ApplicationWindow {
     }
     function autoMuxForGame(wantDgpu) {
         if (root.busy) return;
+        root.gameMissingTicks = 0;
+        if (!root.capLiveMux || !root.muxConsentOk()) return;
+        var target = wantDgpu ? "dgpu" : "igpu";
+        if (root.muxState === target) return;
         root.busy = true;
         root.busyText = wantDgpu ? "Ativando a RTX 4060 para o jogo…" : "Voltando a tela para a Intel…";
-        var r = parse(backend.runHelper(["gpu-mode", "auto-mux", wantDgpu ? "dgpu" : "igpu"]));
-        root.gameMissingTicks = 0;
+        var r = parse(backend.runMuxAgent(["switch", target]));
         if (r && r.ok === true) {
             showToast("Modo Otimizado", true, wantDgpu
-                ? (root.gameNameRunning().length > 0 ? root.gameNameRunning() + " em execução: RTX 4060 conduzindo a tela." : "Jogo adicionado em execução: RTX 4060 conduzindo a tela.")
-                : "Jogo encerrado: tela de volta para a Intel.");
+                ? (root.gameNameRunning().length > 0 ? root.gameNameRunning() + " em execução: painel na GPU dedicada." : "Jogo adicionado em execução: painel na GPU dedicada.")
+                : "Jogo encerrado: tela de volta para a GPU integrada.");
         } else {
             showToast("Modo Otimizado", false, friendlyError(r));
         }
@@ -745,7 +880,135 @@ Kirigami.ApplicationWindow {
         var profs = (root.manualMode && root.manualMode.profiles) ? root.manualMode.profiles : ({});
         return profs[root.manualProfileKey()] || ({});
     }
+    function manualProfileRonKey() {
+        return root.manualProfileKey().toLowerCase();
+    }
+    function markManualDirty() {
+        if (root.manualPrefillBusy) return;
+        root.manualDraftDirty = true;
+        root.manualDraftProfile = root.manualProfileKey();
+        root.manualOriginText = "rascunho do usuário (alterações ainda não aplicadas)";
+    }
+    function saveManualDraft() {
+        if (!root.manualDraftDirty) return;
+        var k = root.manualDraftProfile || root.manualProfileKey();
+        var d = root.manualDrafts || ({});
+        d[k] = {
+            pl1: root.manualPl1,
+            pl2: root.manualPl2,
+            boost: root.manualBoost,
+            temp: root.manualTemp,
+            cpu: { temps: manualCpuEditor.draftTemps.slice(), pcts: manualCpuEditor.draftPcts.slice(), enabled: manualCpuEditor.draftEnabled },
+            gpu: { temps: manualGpuEditor.draftTemps.slice(), pcts: manualGpuEditor.draftPcts.slice(), enabled: manualGpuEditor.draftEnabled },
+            origin: root.manualOriginText
+        };
+        root.manualDrafts = d;
+    }
+    function clearManualDraft(k) {
+        var d = root.manualDrafts || ({});
+        if (k && d[k] !== undefined) {
+            delete d[k];
+            root.manualDrafts = d;
+        }
+        root.manualDraftDirty = false;
+        root.manualDraftProfile = "";
+    }
+    function loadManualDraftIntoEditors(d) {
+        root.manualPl1 = d.pl1;
+        root.manualPl2 = d.pl2;
+        root.manualBoost = d.boost;
+        root.manualTemp = d.temp;
+        manualCpuEditor.load(d.cpu.temps, d.cpu.pcts, d.cpu.enabled);
+        manualGpuEditor.load(d.gpu.temps, d.gpu.pcts, d.gpu.enabled);
+        root.manualOriginText = d.origin || "rascunho do usuário (alterações ainda não aplicadas)";
+    }
+    function prefillManualFromAsusd() {
+        var key = root.manualProfileKey();
+        var ronKey = root.manualProfileRonKey();
+        var block = root.manualProfileBlock();
+        var active = block.active === true;
+        var origin = "";
+        var usingAsusd = false;
+        var vals = (active && block.values) ? block.values : ({});
+        if (active) {
+            origin = "personalização do usuário (modo manual ativo)";
+        } else {
+            var d = root.asusctl || {};
+            var ron = d.asusd_ron || {};
+            var tunings = ron.tunings || {};
+            var side = (root.power && root.power.on_ac === true) ? "ac" : "dc";
+            var sec = tunings[side] || {};
+            var tp = sec[ronKey] || {};
+            var tv = (tp && tp.enabled === true && tp.values) ? tp.values : {};
+            if (tv.pl1 !== undefined || tv.pl2 !== undefined || tv.boost !== undefined || tv.temp !== undefined)
+                usingAsusd = true;
+            if (g(root.attrs, "ppt_pl1_spl", null) !== null || g(root.attrs, "ppt_pl2_sppt", null) !== null
+                    || g(root.attrs, "nv_dynamic_boost", null) !== null || g(root.attrs, "nv_temp_target", null) !== null)
+                usingAsusd = true;
+            vals = {
+                pl1: tv.pl1 !== undefined ? tv.pl1 : g(root.attrs, "ppt_pl1_spl", 40),
+                pl2: tv.pl2 !== undefined ? tv.pl2 : g(root.attrs, "ppt_pl2_sppt", 70),
+                boost: tv.boost !== undefined ? tv.boost : g(root.attrs, "nv_dynamic_boost", 25),
+                temp: tv.temp !== undefined ? tv.temp : g(root.attrs, "nv_temp_target", 80)
+            };
+        }
+        root.manualPrefillBusy = true;
+        root.manualPl1 = Math.round(Number(vals.pl1 !== undefined ? vals.pl1 : 40));
+        root.manualPl2 = Math.round(Number(vals.pl2 !== undefined ? vals.pl2 : 70));
+        root.manualBoost = Math.round(Number(vals.boost !== undefined ? vals.boost : 25));
+        root.manualTemp = Math.round(Number(vals.temp !== undefined ? vals.temp : 80));
+        var d = root.asusctl || {};
+        var raw = g(d, "fan_curves_profile", {});
+        var rawCurves = raw.curves || {};
+        var file = g(d, "fan_curves_file", {});
+        var fprof = ((g(file, "profiles", {}))[ronKey]) || {};
+        var enabledMap = ((g(d, "fan_curves", {}))["enabled"]) || {};
+        var fileHasCurve = !!(fprof && (fprof.cpu || fprof.gpu));
+        var curveFor = function(fan) {
+            if (active && block.curves && block.curves[fan] && block.curves[fan].temps && block.curves[fan].temps.length === 8) {
+                return { enabled: block.curves[fan].enabled === true, temps: block.curves[fan].temps.slice(), pcts: block.curves[fan].pcts.slice() };
+            }
+            var rc = fileHasCurve ? (fprof[fan] || {}) : (rawCurves[fan] || {});
+            if (rc && rc.temp && rc.temp.length === 8 && rc.pwm && rc.pwm.length === 8) {
+                usingAsusd = true;
+                return {
+                    enabled: rc.enabled === true,
+                    temps: rc.temp.slice(),
+                    pcts: rc.pwm.map(function(p) { return Math.round(Number(p) * 100 / 255); })
+                };
+            }
+            var ed = enabledMap[fan] || {};
+            if (ed && ed.temps && ed.temps.length === 8 && ed.pcts && ed.pcts.length === 8) {
+                usingAsusd = true;
+                return { enabled: ed.enabled === true, temps: ed.temps.slice(), pcts: ed.pcts.slice() };
+            }
+            return { enabled: false, temps: [50, 65, 69, 73, 77, 81, 96, 97], pcts: [0, 6, 11, 18, 29, 40, 50, 100] };
+        };
+        var cpu = curveFor("cpu");
+        var gpu = curveFor("gpu");
+        manualCpuEditor.load(cpu.temps, cpu.pcts, cpu.enabled);
+        manualGpuEditor.load(gpu.temps, gpu.pcts, gpu.enabled);
+        root.manualPrefillBusy = false;
+        if (active) {
+            root.manualOriginText = origin;
+        } else if (usingAsusd) {
+            root.manualOriginText = "atual do asusd (não é padrão de fábrica)";
+        } else {
+            root.manualOriginText = "padrão de fábrica desconhecido — valores iniciais do editor (sem leitura do asusd)";
+        }
+    }
+    function loadManualFromAsusdConfirmed() {
+        root.prefillManualFromAsusd();
+        var k = root.manualProfileKey();
+        if (root.manualOriginText.indexOf("atual do asusd") === 0)
+            root.manualOriginText = "atual do asusd (carregado por solicitação; não é padrão de fábrica)";
+        root.manualDraftProfile = k;
+        root.manualDraftDirty = true;
+        root.saveManualDraft();
+        loadAsusdConfirm.close();
+    }
     function manualApplyConfig() {
+        if (root.busy) return;
         var args = [
             "manual", "apply",
             "--pl1", String(root.manualPl1),
@@ -759,36 +1022,37 @@ Kirigami.ApplicationWindow {
             "--gpu-pwm", manualGpuEditor.pctsCsv(),
             "--gpu-enabled", manualGpuEditor.draftEnabled ? "true" : "false"
         ];
-        runHelper("Aplicar modo manual (" + profileLabel(root.profileNow) + ")", args);
+        var k = root.manualProfileKey();
+        var r = runHelper("Aplicar modo manual (" + profileLabel(root.profileNow) + ")", args);
+        if (r && r.ok === true) {
+            root.clearManualDraft(k);
+            manualDialog.close();
+        }
     }
     function manualReset() {
-        runHelper("Restaurar modo manual (" + profileLabel(root.profileNow) + ")", ["manual", "reset"]);
+        var k = root.manualProfileKey();
+        var r = runHelper("Restaurar modo manual (" + profileLabel(root.profileNow) + ")", ["manual", "reset"]);
+        if (r && r.ok === true) root.clearManualDraft(k);
     }
     function prepareManualDialog() {
-        var block = root.manualProfileBlock();
-        var active = block.active === true;
-        var vals = (active && block.values) ? block.values : ({});
+        if (!root.capManualMode) {
+            showToast("Modo manual", false, "O modo manual não está disponível neste sistema.");
+            return;
+        }
+        var key = root.manualProfileKey();
+        var drafts = root.manualDrafts || ({});
+        root.manualPrefillBusy = true;
+        if (drafts[key] !== undefined) {
+            root.loadManualDraftIntoEditors(drafts[key]);
+            root.manualDraftDirty = true;
+            root.manualDraftProfile = key;
+        } else {
+            root.prefillManualFromAsusd();
+            root.manualDraftDirty = false;
+            root.manualDraftProfile = key;
+        }
+        root.manualPrefillBusy = false;
         root.manualTab = 0;
-        root.manualPl1 = Math.round(Number(active && vals.pl1 !== undefined ? vals.pl1 : g(root.attrs, "ppt_pl1_spl", 40)));
-        root.manualPl2 = Math.round(Number(active && vals.pl2 !== undefined ? vals.pl2 : g(root.attrs, "ppt_pl2_sppt", 70)));
-        root.manualBoost = Math.round(Number(active && vals.boost !== undefined ? vals.boost : g(root.attrs, "nv_dynamic_boost", 25)));
-        root.manualTemp = Math.round(Number(active && vals.temp !== undefined ? vals.temp : g(root.attrs, "nv_temp_target", 80)));
-        var raw = g(root.asusctl, "fan_curves_profile", {});
-        var rawCurves = raw.curves || {};
-        var curveFor = function(fan) {
-            if (active && block.curves && block.curves[fan] && block.curves[fan].temps && block.curves[fan].temps.length === 8) {
-                return block.curves[fan];
-            }
-            var rc = rawCurves[fan] || {};
-            var temps = (rc.temp && rc.temp.length === 8) ? rc.temp.slice() : [50, 65, 69, 73, 77, 81, 96, 97];
-            var srcPwm = (rc.pwm && rc.pwm.length === 8) ? rc.pwm : [2, 17, 30, 48, 76, 104, 130, 255];
-            var pcts = srcPwm.map(function(p) { return Math.round(Number(p) * 100 / 255); });
-            return { enabled: rc.enabled === true, temps: temps, pcts: pcts };
-        };
-        var cpu = curveFor("cpu");
-        var gpu = curveFor("gpu");
-        manualCpuEditor.load(cpu.temps, cpu.pcts, cpu.enabled);
-        manualGpuEditor.load(gpu.temps, gpu.pcts, gpu.enabled);
         manualDialog.open();
     }
     function runProfile(p) {
@@ -796,10 +1060,10 @@ Kirigami.ApplicationWindow {
     }
     function activateUltimate() {
         if (busy || root.ultimateActive) return;
+        if (!root.capLiveMux) { showToast("Ativar Ultimate", false, "A troca ao vivo do painel não é validada para este modelo."); return; }
+        if (!root.guardMuxConsent("ultimate")) return;
         if (root.muxState === "dgpu") {
-            // Otimizado com o painel já na RTX (jogo em andamento): assume o
-            // Ultimate manual sem trocar o MUX.
-            runHelper("Ativar Ultimate", ["gpu-mode", "set", "ultimate"]);
+            root.runGpuModeSet("ultimate", "Ativar Ultimate");
             return;
         }
         root.pendingGpuMode = "ultimate";
@@ -808,34 +1072,45 @@ Kirigami.ApplicationWindow {
     }
     function activateStandard() {
         if (busy || root.standardActive) return;
+        if (!root.capLiveMux && !root.capCardwire) return;
         if (root.muxState === "dgpu") {
+            if (!root.capLiveMux) { showToast("Usar Standard", false, "Não é possível trocar o painel ao vivo neste modelo."); return; }
+            if (!root.guardMuxConsent("standard")) return;
             root.pendingGpuMode = "standard";
             root.muxTarget = "igpu";
             confirmMux.open();
             return;
         }
-        runHelper("Usar Standard", ["gpu-mode", "set", "standard"]);
+        if (root.capLiveMux && !root.guardMuxConsent("standard")) return;
+        root.runGpuModeSet("standard", "Usar Standard");
     }
     function activateEco() {
         if (busy || root.ecoActive) return;
+        if (!root.capCardwire && !root.capLiveMux) return;
         if (root.muxState === "dgpu") {
+            if (!root.capLiveMux) { showToast("Ativar Eco", false, "Não é possível trocar o painel ao vivo neste modelo."); return; }
+            if (!root.guardMuxConsent("eco")) return;
             root.pendingGpuMode = "eco";
             root.muxTarget = "igpu";
             confirmMux.open();
             return;
         }
-        runHelper("Ativar Eco", ["gpu-mode", "set", "eco"]);
+        if (root.capLiveMux && !root.guardMuxConsent("eco")) return;
+        root.runGpuModeSet("eco", "Ativar Eco");
     }
     function doMuxSwitch() {
         var mode = root.pendingGpuMode || (root.muxTarget === "dgpu" ? "ultimate" : "standard");
         var labels = { ultimate: "Ativar Ultimate", standard: "Usar Standard", eco: "Ativar Eco", optimized: "Ativar Otimizado" };
-        runHelper(labels[mode] || "Modo de GPU", ["gpu-mode", "set", mode]);
+        if (!root.capLiveMux) { showToast("Modo de GPU", false, "A troca ao vivo do MUX não é validada para este modelo."); return; }
+        if (!root.guardMuxConsent("switch")) return;
+        var label = labels[mode] || "Modo de GPU";
+        root.muxAgentGpuMode(mode, label);
     }
     function runGameVisual(id) {
         if (busy) return;
         busy = true; busyText = "Aplicando " + modeLabel(id) + "…";
         var r = parse(backend.applyGameVisual(id, tradeoff));
-        setLast("GameVisual — " + modeLabel(id), r);
+        setLast("Efeitos de Painel — " + modeLabel(id), r);
         busy = false; refresh();
     }
     function runGameVisualRevert() {
@@ -909,7 +1184,7 @@ Kirigami.ApplicationWindow {
     Component.onCompleted: { loadModes(); loadAddedGames(); refresh(); applyEcoRefreshAfterChange(); if (root.currentPage === 8) scanInstalledGames(); if (root.currentPage === 4) loadBatteryLimit(false); }
     onCurrentPageChanged: {
         if (root.bCurrent() !== null) brightnessDraft = root.bCurrent();
-        if (root.currentPage === 4) root.loadBatteryLimit(false);
+        if (root.currentPage === 4 && root.capBatteryLimit) root.loadBatteryLimit(false);
     }
     onOptimizedActiveChanged: {
         if (root.optimizedActive) {
@@ -964,7 +1239,11 @@ Kirigami.ApplicationWindow {
                         ColumnLayout {
                             spacing: 0
                             Text { text: "TUF CONTROL"; color: root.cText; font.pixelSize: 14; font.weight: Font.Bold; font.letterSpacing: 1.1 }
-                            Text { text: "ASUS TUF Gaming F15"; color: root.cMuted; font.pixelSize: 10 }
+                            Text {
+                                text: root.capIsAsus ? "ASUS TUF" : String(root.caps.vendor || "Notebook")
+                                color: root.cMuted; font.pixelSize: 10
+                                Layout.fillWidth: true; elide: Text.ElideRight
+                            }
                         }
                         Item { Layout.fillWidth: true }
                     }
@@ -999,8 +1278,9 @@ Kirigami.ApplicationWindow {
                             delegate: Rectangle {
                                 id: navItem
                                 readonly property bool activeItem: root.currentPage === modelData.page
+                                visible: root.pageVisible(modelData.page)
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: 36
+                                Layout.preferredHeight: visible ? 36 : 0
                                 radius: 2
                                 color: activeItem ? root.cSelected : (navMouse.containsMouse ? theme.panel2 : "transparent")
                                 border.color: activeItem ? theme.accentSelectedBorder : "transparent"
@@ -1113,6 +1393,7 @@ Kirigami.ApplicationWindow {
                             font.pixelSize: 12
                         }
                         AppButton {
+                            visible: root.currentPage !== 0
                             text: "Atualizar"
                             iconName: "refresh"
                             iconFallback: "view-refresh"
@@ -1294,7 +1575,7 @@ Kirigami.ApplicationWindow {
                                 }
 
                                 Text {
-                                    text: "ASUS TUF GAMING F15"
+                                    text: root.capIsAsus ? "ASUS TUF" : String(root.caps.vendor || "NOTEBOOK").toUpperCase()
                                     color: root.cAmber
                                     font.pixelSize: 10
                                     font.weight: Font.DemiBold
@@ -1311,7 +1592,7 @@ Kirigami.ApplicationWindow {
                                     Layout.fillWidth: true
                                 }
                                 Text {
-                                    text: root.cpuModelText() + "  •  RTX 4060 Laptop GPU"
+                                    text: root.cpuModelText() + (root.gpuDisplayName().length > 0 ? "  •  " + root.gpuDisplayName() : "")
                                     color: root.cText2
                                     font.pixelSize: 11
                                     horizontalAlignment: Text.AlignHCenter
@@ -1338,7 +1619,7 @@ Kirigami.ApplicationWindow {
                                     Layout.topMargin: 4
                                     spacing: 8
                                     AppButton { text: "Definições"; iconName: "laptop"; iconFallback: "computer"; variant: "ghost"; onClicked: root.openNotebook(0) }
-                                    AppButton { text: "GPU e MUX"; iconName: "gpu"; iconFallback: "video-display"; variant: "ghost"; onClicked: root.openNotebook(2) }
+                                    AppButton { text: root.capLiveMux ? "GPU e MUX" : "GPU"; iconName: "gpu"; iconFallback: "video-display"; variant: "ghost"; onClicked: root.openNotebook(2) }
                                     AppButton { text: "Bateria"; iconName: "battery"; iconFallback: "battery-good"; variant: "ghost"; onClicked: root.currentPage = 4 }
                                 }
                             }
@@ -1350,6 +1631,7 @@ Kirigami.ApplicationWindow {
                                 spacing: 10
                                 RowLayout {
                                     Layout.fillWidth: true
+                                    spacing: 10
                                     SectionTitle { title: "Utilização do sistema" }
                                     Item { Layout.fillWidth: true }
                                     Text {
@@ -1358,15 +1640,24 @@ Kirigami.ApplicationWindow {
                                         color: root.cMuted
                                         font.pixelSize: 10
                                     }
+                                    AppButton {
+                                        text: "Ajuda"
+                                        iconName: "info"; iconFallback: "dialog-information"
+                                        variant: "ghost"
+                                        implicitHeight: 30
+                                        onClicked: helpHome.open()
+                                    }
                                 }
                                 GridLayout {
                                     Layout.fillWidth: true
+                                    Layout.fillHeight: true
                                     columns: 2
                                     columnSpacing: 14
                                     rowSpacing: 14
 
                                     MonitorGroup {
                                         Layout.fillWidth: true
+                                        Layout.fillHeight: true
                                         title: "CPU"
                                         MetricRow {
                                             Layout.fillWidth: true
@@ -1385,14 +1676,19 @@ Kirigami.ApplicationWindow {
                                     }
                                     MonitorGroup {
                                         Layout.fillWidth: true
+                                        Layout.fillHeight: true
                                         title: "GPU"
                                         MetricRow { Layout.fillWidth: true; label: "Estado"; value: root.gpuStateText() }
                                         MetricRow { Layout.fillWidth: true; label: "Temperatura"; value: root.tempValue("gpu") }
-                                        MetricRow { Layout.fillWidth: true; label: "Placa"; value: "RTX 4060 • 8 GB" }
-                                        MetricRow { Layout.fillWidth: true; label: "Painel"; value: root.muxState === "dgpu" ? "RTX 4060" : "Intel" }
+                                        MetricRow { Layout.fillWidth: true; label: "Frequência"; value: root.gpuClockText() }
+                                        MetricRow { Layout.fillWidth: true; visible: root.gpuMemClockAvailable(); label: "Clock da memória"; value: root.gpuMemClockText() }
+                                        MetricRow { Layout.fillWidth: true; label: "VRAM"; value: root.gpuVramText() }
+                                        MetricRow { Layout.fillWidth: true; label: "Placa"; value: root.gpuDisplayName().length > 0 ? root.gpuDisplayName() : "—" }
+                                        MetricRow { Layout.fillWidth: true; visible: root.capLiveMux; label: "Painel"; value: root.muxState === "dgpu" ? "GPU dedicada" : "GPU integrada" }
                                     }
                                     MonitorGroup {
                                         Layout.fillWidth: true
+                                        Layout.fillHeight: true
                                         title: "Ventoinhas"
                                         MetricRow { Layout.fillWidth: true; label: "Ventoinha CPU"; value: root.fanText("cpu") }
                                         MetricRow { Layout.fillWidth: true; label: "Ventoinha GPU"; value: root.fanText("gpu") }
@@ -1400,6 +1696,7 @@ Kirigami.ApplicationWindow {
                                     }
                                     MonitorGroup {
                                         Layout.fillWidth: true
+                                        Layout.fillHeight: true
                                         title: "Memória"
                                         MetricRow {
                                             Layout.fillWidth: true
@@ -1419,27 +1716,29 @@ Kirigami.ApplicationWindow {
                             }
                         }
 
-                        // Faixa de modo de operação (perfis) fixa no rodapé da tela,
-                        // acompanhando o redimensionamento vertical da janela.
+                        // Faixa de modos de desempenho (perfis do asusd), compacta
+                        // e alinhada, acompanhando a largura da janela.
                         Card {
+                            visible: root.capAsusd
                             Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            Layout.minimumHeight: 142
-                            padding: 14
+                            padding: 12
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 8
-                                SectionTitle { title: "Modo de operação" }
+                                SectionTitle { title: "Modos de desempenho" }
                                 Pill { visible: root.manualMode.active === true; label: "MODO MANUAL ATIVO • " + root.profileLabel(root.profileNow).toUpperCase(); tone: root.cAmber }
                                 Item { Layout.fillWidth: true }
                                 Text {
+                                    visible: root.capLiveMux
                                     text: "Otimizado: " + (root.policyAutoEnabled ? "ativado" : "desligado")
                                     color: root.cMuted
                                     font.pixelSize: 11
                                 }
                                 AppButton {
+                                    visible: root.capManualMode
                                     text: "Modo manual"
                                     iconName: "settings"; iconFallback: "preferences-system"
+                                    implicitHeight: 30
                                     variant: root.manualMode.active === true ? "primary" : "ghost"
                                     enabled: !root.busy
                                     onClicked: root.prepareManualDialog()
@@ -1447,12 +1746,10 @@ Kirigami.ApplicationWindow {
                             }
                             RowLayout {
                                 Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                Layout.topMargin: 4
+                                Layout.topMargin: 2
                                 spacing: 10
                                 ProfileOption {
                                     Layout.fillWidth: true
-                                    Layout.fillHeight: true
                                     title: "Silencioso"
                                     iconName: "silence"; iconOn: "silence_on"; iconFallback: "audio-volume-low"
                                     active: root.profileNow === "quiet"
@@ -1460,7 +1757,6 @@ Kirigami.ApplicationWindow {
                                 }
                                 ProfileOption {
                                     Layout.fillWidth: true
-                                    Layout.fillHeight: true
                                     title: "Equilibrado"
                                     iconName: "balanced"; iconOn: "balanced_on"; iconFallback: "speedometer"
                                     active: root.profileNow === "balanced"
@@ -1468,8 +1764,7 @@ Kirigami.ApplicationWindow {
                                 }
                                 ProfileOption {
                                     Layout.fillWidth: true
-                                    Layout.fillHeight: true
-                                    title: "Desempenho"
+                                    title: "Performance"
                                     iconName: "perf"; iconOn: "perf_on"; iconFallback: "media-playback-start"
                                     active: root.profileNow === "performance"
                                     onClicked: root.runProfile("Performance")
@@ -1487,20 +1782,28 @@ Kirigami.ApplicationWindow {
                     onTabRequested: function(i) { root.notebookTab = i; }
                 }
 
-                // ================= 3: GAMEVISUAL =================
+                // ================= 3: EFEITOS DE PAINEL =================
                 C.ScrollView {
                     id: page3; clip: true; contentWidth: availableWidth
                     C.ScrollBar.vertical.policy: C.ScrollBar.AsNeeded
                     ColumnLayout {
+                        id: gameVisualColumn
                         width: page3.availableWidth - 56; x: 28; y: 20; spacing: 16
                         Card {
                             Layout.fillWidth: true
-                            title: "GameVisual"; subtitle: "Perfis de cor próprios do TUF Control (LUTs reais)"
+                            title: "Efeitos de Painel"; subtitle: "Perfis de cor próprios do TUF Control (LUTs reais)"
                             icon: "gamevisual"; iconFallback: "preferences-desktop-display"
                             RowLayout {
                                 Layout.fillWidth: true; spacing: 10
-                                Text { text: "Aparência atual: " + root.modeLabel(root.gvMode); color: root.cText; font.pixelSize: 19; font.weight: Font.DemiBold; Layout.fillWidth: true }
-                                AppButton { text: "Restaurar padrão"; variant: "ghost"; enabled: !root.busy && root.gvMode !== "default"; onClicked: root.runGameVisualRevert() }
+                                Text { text: "Aparência atual: " + root.modeLabel(root.gvMode); color: root.cText; font.pixelSize: 19; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
+                                AppButton {
+                                    text: "Ajuda"
+                                    iconName: "info"; iconFallback: "dialog-information"
+                                    variant: "ghost"
+                                    implicitHeight: 32
+                                    onClicked: helpEffects.open()
+                                }
+                                AppButton { text: "Restaurar padrão"; variant: "ghost"; implicitHeight: 32; enabled: !root.busy && root.gvMode !== "default"; onClicked: root.runGameVisualRevert() }
                             }
                             Text {
                                 text: "Os perfis ajustam a cor da tela para jogos, filmes ou proteção ocular. Aplicar um perfil é reversível a qualquer momento."
@@ -1518,21 +1821,37 @@ Kirigami.ApplicationWindow {
                                     Repeater {
                                         model: root.groupModes(modelData)
                                         delegate: Rectangle {
-                                            Layout.fillWidth: true; implicitHeight: 232; radius: 2
+                                            Layout.fillWidth: true
+                                            implicitHeight: 258
+                                            Layout.minimumHeight: 258
+                                            radius: 2
                                             color: root.gvMode === modelData.id ? root.cSelected : root.cPanel
                                             border.color: root.gvMode === modelData.id ? root.cAmberBorder : root.cBorder
                                             border.width: 1
                                             ColumnLayout {
                                                 anchors.fill: parent; anchors.margins: 15; spacing: 8
                                                 RowLayout {
-                                                    Layout.fillWidth: true
+                                                    Layout.fillWidth: true; spacing: 8
                                                     Text { text: modelData.label; color: root.cText; font.pixelSize: 16; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
                                                     Pill { visible: root.gvMode === modelData.id; label: "EM USO"; tone: root.cAmber }
                                                 }
-                                                ColorPreview { id: preview; Layout.fillWidth: true; Layout.preferredHeight: 82; profileData: null }
-                                                Text { text: root.modeBlurb(modelData.id); color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true; Layout.fillHeight: true; lineHeight: 1.2 }
+                                                ColorPreview { id: preview; Layout.fillWidth: true; Layout.preferredHeight: 82; Layout.minimumHeight: 82; Layout.maximumHeight: 82; profileData: null }
+                                                Text {
+                                                    text: root.modeBlurb(modelData.id)
+                                                    color: root.cText2
+                                                    font.pixelSize: 12
+                                                    wrapMode: Text.Wrap
+                                                    maximumLineCount: 3
+                                                    elide: Text.ElideRight
+                                                    Layout.fillWidth: true
+                                                    Layout.fillHeight: true
+                                                    verticalAlignment: Text.AlignTop
+                                                    lineHeight: 1.2
+                                                }
                                                 AppButton {
                                                     Layout.fillWidth: true
+                                                    Layout.preferredHeight: 36
+                                                    implicitHeight: 36
                                                     text: root.gvMode === modelData.id ? "Reaplicar" : "Aplicar"
                                                     variant: "ghost"
                                                     enabled: !root.busy
@@ -1548,6 +1867,7 @@ Kirigami.ApplicationWindow {
                                 }
                             }
                         }
+                        Item { Layout.fillWidth: true; Layout.preferredHeight: 8 }
                     }
                 }
 
@@ -1560,7 +1880,7 @@ Kirigami.ApplicationWindow {
 
                         Card {
                             Layout.fillWidth: true
-                            title: "Brilho da tela"; subtitle: "Ajuste de exibição independente do GameVisual"
+                            title: "Brilho da tela"; subtitle: "Ajuste de exibição independente dos Efeitos de Painel"
                             icon: "brightness"; iconFallback: "brightness-high"
                             RowLayout {
                                 Layout.fillWidth: true; spacing: 14
@@ -1626,19 +1946,20 @@ Kirigami.ApplicationWindow {
                                 color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
                             }
                             Text {
-                                text: "Ajustes de cor (GameVisual) são separados do brilho e ficam no hub de perfis de cor abaixo."
+                                text: "Os Efeitos de Painel são separados do brilho e ficam no hub de perfis de cor."
                                 color: root.cMuted; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true
                             }
                         }
 
                         Card {
+                            visible: root.capGamevisual
                             Layout.fillWidth: true
                             title: "Perfis de cor"; subtitle: "Aparência da tela para jogos, filmes e leitura"
                             icon: "gamevisual"; iconFallback: "preferences-desktop-display"
                             RowLayout {
                                 Layout.fillWidth: true; spacing: 10
                                 Text { text: "Aparência atual: " + root.modeLabel(root.gvMode); color: root.cText; font.pixelSize: 16; font.weight: Font.DemiBold; Layout.fillWidth: true }
-                                AppButton { text: "Abrir GameVisual"; variant: "ghost"; enabled: !root.busy; onClicked: root.currentPage = 2 }
+                                AppButton { text: "Abrir Efeitos de Painel"; variant: "ghost"; enabled: !root.busy; onClicked: root.currentPage = 2 }
                             }
                         }
                     }
@@ -1654,7 +1975,8 @@ Kirigami.ApplicationWindow {
                         RowLayout {
                             Layout.fillWidth: true; spacing: 16
                             Card {
-                                Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                Layout.fillWidth: true; Layout.fillHeight: true
+                                iconScale: 1.7
                                 title: "Bateria"; subtitle: "Carga e fonte de energia"
                                 icon: "battery"; iconFallback: "battery-good"
                                 RowLayout {
@@ -1669,11 +1991,21 @@ Kirigami.ApplicationWindow {
                                             color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
                                         }
                                     }
+                                    AppButton {
+                                        text: "Ajuda"
+                                        iconName: "info"; iconFallback: "dialog-information"
+                                        variant: "ghost"
+                                        implicitHeight: 32
+                                        Layout.alignment: Qt.AlignTop
+                                        onClicked: helpBattery.open()
+                                    }
                                 }
                             }
                             Card {
-                                Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                                title: "Economia da RTX 4060"; subtitle: "Consumo da placa de vídeo"
+                                visible: root.capCardwire
+                                Layout.fillWidth: true; Layout.fillHeight: true
+                                iconScale: 1.7
+                                title: "Economia da GPU dedicada"; subtitle: "Consumo da placa de vídeo"
                                 icon: "gpu"; iconFallback: "video-display"
                                 Text { text: root.gpuEconomyLabel(); color: root.cText; font.pixelSize: 20; font.weight: Font.DemiBold }
                                 Text {
@@ -1689,10 +2021,12 @@ Kirigami.ApplicationWindow {
                         RowLayout {
                             Layout.fillWidth: true; spacing: 16
                             Card {
-                                Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                visible: root.capLiveMux
+                                Layout.fillWidth: true; Layout.fillHeight: true
+                                iconScale: 1.7
                                 title: "Política de energia"; subtitle: "Escolha manual ou automática"
                                 Text {
-                                    text: "Na bateria: perfil Silencioso e RTX 4060 bloqueada.\nNa tomada: perfil Desempenho e RTX 4060 liberada."
+                                    text: "Na bateria: perfil Silencioso e RTX 4060 bloqueada.\nNa tomada: perfil Performance e RTX 4060 liberada."
                                     color: root.cText2; font.pixelSize: 13; wrapMode: Text.Wrap; Layout.fillWidth: true; lineHeight: 1.35
                                 }
                                 RowLayout {
@@ -1711,7 +2045,9 @@ Kirigami.ApplicationWindow {
                                 }
                             }
                             Card {
-                                Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                                visible: root.capCardwire
+                                Layout.fillWidth: true; Layout.fillHeight: true
+                                iconScale: 1.7
                                 title: "Eco ao iniciar"; subtitle: "Economia máxima desde a inicialização"
                                 icon: "power_saving"; iconFallback: "battery-good"
                                 RowLayout {
@@ -1721,7 +2057,7 @@ Kirigami.ApplicationWindow {
                                     Pill { visible: root.ecoEffective; label: "ATIVO AGORA"; tone: root.cAmber }
                                 }
                                 Text {
-                                    text: "Com o Eco ao iniciar, o notebook começa com a RTX 4060 bloqueada e em economia máxima, ideal para usar na bateria. É necessário reiniciar para aplicar e a configuração atual será preservada para poder ser desfeita."
+                                    text: "Com o Eco ao iniciar, o notebook começa com a GPU dedicada bloqueada e em economia máxima, ideal para usar na bateria. É necessário reiniciar para aplicar e a configuração atual será preservada para poder ser desfeita."
                                     color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
                                 }
                                 AppButton {
@@ -1734,7 +2070,9 @@ Kirigami.ApplicationWindow {
                         }
 
                         Card {
+                            visible: root.capBatteryLimit
                             Layout.fillWidth: true
+                            iconScale: 1.7
                             title: "Limite de carga da bateria"
                             subtitle: "Limite máximo de carga para preservar a saúde da bateria"
                             icon: "battery"; iconFallback: "battery-good"
@@ -1821,7 +2159,8 @@ Kirigami.ApplicationWindow {
                                     color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
                                 }
                                 Text {
-                                    text: "Dica: reinicie o notebook antes de suspender se tiver acabado de usar o painel na RTX 4060."
+                                    visible: root.capLiveMux
+                                    text: "Dica: reinicie o notebook antes de suspender se tiver acabado de usar o painel na GPU dedicada."
                                     color: root.cMuted; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true
                                 }
                                 AppButton { text: "Verificar agora"; variant: "ghost"; enabled: !root.busy; onClicked: root.runWakeCheck() }
@@ -1855,12 +2194,12 @@ Kirigami.ApplicationWindow {
                             }
                             Flow {
                                 Layout.fillWidth: true; spacing: 8
-                                Pill { label: "Painel: " + root.muxState; tone: root.cMuted }
-                                Pill { label: "Cardwire: " + (root.cardwire.available === true ? g(root.cardwire, "mode", "?") : "parado"); tone: root.cMuted }
-                                Pill { label: "Módulo MUX: " + (g(root.gpu, "module_loaded", false) ? "carregado" : "descarregado"); tone: root.cMuted }
+                                Pill { visible: root.capLiveMux; label: "Painel: " + root.muxState; tone: root.cMuted }
+                                Pill { visible: root.capCardwire; label: "Cardwire: " + (root.cardwire.available === true ? g(root.cardwire, "mode", "?") : "parado"); tone: root.cMuted }
+                                Pill { visible: root.capIsAsus; label: "Módulo MUX: " + (g(root.gpu, "module_loaded", false) ? "carregado" : "descarregado"); tone: root.cMuted }
                                 Pill { label: "PPD: " + cap(g(root.power, "ppd_profile", "—")); tone: root.cMuted }
-                                Pill { label: "asusd: " + g(root.services, "asusd", "—"); tone: root.cMuted }
-                                Pill { label: "cardwired: " + g(root.services, "cardwired", "—"); tone: root.cMuted }
+                                Pill { visible: root.capIsAsus; label: "asusd: " + g(root.services, "asusd", "—"); tone: root.cMuted }
+                                Pill { visible: root.capCardwire; label: "cardwired: " + g(root.services, "cardwired", "—"); tone: root.cMuted }
                             }
                             Rectangle {
                                 visible: root.advancedResult.length > 0
@@ -1977,7 +2316,7 @@ Kirigami.ApplicationWindow {
             Text {
                 Layout.fillWidth: true
                 text: "Cada modo tem o seu próprio manual: estes ajustes valem para o modo " + root.profileLabel(root.profileNow) +
-                      " e ficam salvos separadamente dos demais (Silencioso, Equilibrado, Desempenho). Trocar de modo muda o manual exibido."
+                      " e ficam salvos separadamente dos demais (Silencioso, Equilibrado, Performance). Trocar de modo muda o manual exibido."
                 color: theme.text2; font.pixelSize: 12; wrapMode: Text.Wrap; lineHeight: 1.25
             }
             RowLayout {
@@ -2013,28 +2352,28 @@ Kirigami.ApplicationWindow {
                             hint: "PL1 / SPL  •  ppt_pl1_spl"
                             unit: "W"; labelWidth: 210
                             value: root.manualPl1; minimum: 28; maximum: 135
-                            onChanged: function(v) { root.manualPl1 = v; } Layout.fillWidth: true
+                            onChanged: function(v) { root.manualPl1 = v; root.markManualDirty(); } Layout.fillWidth: true
                         }
                         Stepper {
                             label: "Limite de turbo da CPU"
                             hint: "PL2 / SPPT  •  ppt_pl2_sppt"
                             unit: "W"; labelWidth: 210
                             value: root.manualPl2; minimum: 28; maximum: 135
-                            onChanged: function(v) { root.manualPl2 = v; } Layout.fillWidth: true
+                            onChanged: function(v) { root.manualPl2 = v; root.markManualDirty(); } Layout.fillWidth: true
                         }
                         Stepper {
                             label: "Incremento de força da GPU"
                             hint: "Dynamic Boost  •  nv_dynamic_boost"
                             unit: "W"; labelWidth: 210
                             value: root.manualBoost; minimum: 5; maximum: 25
-                            onChanged: function(v) { root.manualBoost = v; } Layout.fillWidth: true
+                            onChanged: function(v) { root.manualBoost = v; root.markManualDirty(); } Layout.fillWidth: true
                         }
                         Stepper {
                             label: "Limite de temperatura da GPU"
                             hint: "Thermal Target  •  nv_temp_target"
                             unit: "°C"; labelWidth: 210
                             value: root.manualTemp; minimum: 75; maximum: 87
-                            onChanged: function(v) { root.manualTemp = v; } Layout.fillWidth: true
+                            onChanged: function(v) { root.manualTemp = v; root.markManualDirty(); } Layout.fillWidth: true
                         }
                     }
                     Text {
@@ -2043,18 +2382,81 @@ Kirigami.ApplicationWindow {
                         color: theme.muted; font.pixelSize: 10; wrapMode: Text.Wrap
                     }
                 }
-                FanCurveEditor { id: manualCpuEditor; title: "Ventoinha CPU — " + root.profileLabel(root.profileNow) }
-                FanCurveEditor { id: manualGpuEditor; title: "Ventoinha GPU — " + root.profileLabel(root.profileNow) }
+                FanCurveEditor { id: manualCpuEditor; title: "Ventoinha CPU — " + root.profileLabel(root.profileNow); onChanged: root.markManualDirty() }
+                FanCurveEditor { id: manualGpuEditor; title: "Ventoinha GPU — " + root.profileLabel(root.profileNow); onChanged: root.markManualDirty() }
             }
+            Text {
+                Layout.fillWidth: true
+                text: "Origem dos valores: " + root.manualOriginText + (root.manualDraftDirty ? " • há alterações não aplicadas" : "")
+                color: root.manualDraftDirty ? theme.accent : theme.textDim
+                font.pixelSize: 11; wrapMode: Text.Wrap
+            }
+        }
+        onClosed: root.saveManualDraft()
+        footer: RowLayout {
+            spacing: 8
+            AppButton { text: "Restaurar anterior"; variant: "ghost"; enabled: !root.busy && root.manualMode.active === true; onClicked: { root.manualReset(); manualDialog.close(); } }
+            AppButton { text: "Carregar do asusd…"; variant: "ghost"; enabled: !root.busy; onClicked: loadAsusdConfirm.open() }
+            Item { Layout.fillWidth: true }
+            AppButton { text: "Fechar"; variant: "ghost"; onClicked: manualDialog.close() }
+            AppButton { text: "Aplicar (" + root.profileLabel(root.profileNow) + ")"; variant: "primary"; enabled: !root.busy; onClicked: root.manualApplyConfig() }
+        }
+        background: Rectangle { color: theme.panel; radius: 2; border.color: theme.accentBorder; border.width: 1 }
+    }
+
+    C.Dialog {
+        id: loadAsusdConfirm
+        title: "Carregar valores atuais do asusd?"
+        modal: true
+        anchors.centerIn: parent
+        width: 480
+        contentItem: Text {
+            text: "Isto substitui o rascunho atual do editor pelos valores lidos agora do asusd (curvas/tunings atuais). Personalizações já salvas no modo manual não são alteradas até você aplicar."
+            color: theme.text2; font.pixelSize: 12; wrapMode: Text.Wrap; lineHeight: 1.25
         }
         footer: RowLayout {
             spacing: 8
-            AppButton { text: "Restaurar padrão"; variant: "ghost"; enabled: !root.busy && root.manualMode.active === true; onClicked: { root.manualReset(); manualDialog.close(); } }
             Item { Layout.fillWidth: true }
-            AppButton { text: "Fechar"; variant: "ghost"; onClicked: manualDialog.close() }
-            AppButton { text: "Aplicar (" + root.profileLabel(root.profileNow) + ")"; variant: "primary"; enabled: !root.busy; onClicked: { root.manualApplyConfig(); manualDialog.close(); } }
+            AppButton { text: "Cancelar"; variant: "ghost"; onClicked: loadAsusdConfirm.close() }
+            AppButton { text: "Carregar do asusd"; variant: "primary"; onClicked: root.loadManualFromAsusdConfirmed() }
         }
         background: Rectangle { color: theme.panel; radius: 2; border.color: theme.accentBorder; border.width: 1 }
+    }
+
+    // Diálogos de ajuda reutilizáveis (HelpDialog.qml)
+    HelpDialog {
+        id: helpHome
+        title: "Ajuda — Início"
+        subtitle: "Visão geral do notebook e dos modos de desempenho."
+        sections: [
+            { title: "Utilização do sistema", text: "CPU e GPU mostram temperatura, carga e frequência em tempo real. Para a GPU dedicada, quando disponível, a leitura usa a telemetria real da NVIDIA (frequência SM, clock da memória, VRAM e temperatura). Quando a dGPU está em economia ou suspensa, essas leituras ficam indisponíveis para não acordá-la." },
+            { title: "Modos de desempenho", text: "Silencioso prioriza baixo ruído e consumo; Equilibrado mantém o uso diário; Performance libera mais energia para jogos e criação. O modo ativo corresponde ao perfil atual do asusd." },
+            { title: "Atualização em tempo real", text: "Os dados são atualizados periodicamente enquanto o TUF Control está aberto; não há necessidade de clicar em Atualizar nesta tela." },
+            { title: "Modo manual", text: "Quando disponível, o Modo manual permite ajustar limites de energia, temperatura e curvas de ventoinha separadamente para cada modo de desempenho." }
+        ]
+    }
+
+    HelpDialog {
+        id: helpEffects
+        title: "Ajuda — Efeitos de Painel"
+        subtitle: "Perfis de cor do TUF Control para a tela interna."
+        sections: [
+            { title: "Como funciona", text: "Os perfis ajustam a cor da tela para jogos, filmes ou proteção ocular usando perfis de cor locais do TUF Control. Aplicar um perfil é reversível a qualquer momento; use Restaurar padrão para voltar à aparência original." },
+            { title: "Brilho e cor", text: "Os Efeitos de Painel são independentes do brilho da tela, controlado em Tela e brilho. O brilho é lembrado separadamente para cada modo de GPU." }
+        ]
+    }
+
+    HelpDialog {
+        id: helpBattery
+        title: "Ajuda — Bateria"
+        subtitle: "Carga, economia de energia e saúde da bateria."
+        sections: [
+            { title: "Carga e fonte", text: "A porcentagem e o estado indicam a carga atual e se o notebook está na tomada ou na bateria. A leitura é atualizada automaticamente." },
+            { title: "Economia da GPU dedicada", text: "Quando disponível, o modo Eco bloqueia a GPU dedicada e reduz o consumo. O Eco ao iniciar aplica essa economia desde a inicialização e pode ser desfeito." },
+            { title: "Política de energia e Otimizado", text: "Quando disponível, o modo Otimizado alterna automaticamente entre o perfil Silencioso com a RTX bloqueada na bateria e o perfil Performance com a RTX liberada na tomada. Ele é aplicado alguns segundos depois de conectar ou desconectar o carregador." },
+            { title: "Limite de carga", text: "Quando o notebook oferece suporte, o limite preserva a saúde da bateria; a carga completa libera uma única carga até 100% e depois retorna ao limite configurado." }
+        ]
+        safetyText: root.capLiveMux ? "Enquanto o painel estiver na RTX 4060 (modo Ultimate), não suspenda o notebook; volte ao Standard ou reinicie antes de fechar a tampa." : ""
     }
 
     // Toast contextual
@@ -2098,7 +2500,7 @@ Kirigami.ApplicationWindow {
         onAccepted: root.runHelper(root.ecoAction === "enable" ? "Ativar Eco ao iniciar" : "Desativar Eco ao iniciar", ["eco", root.ecoAction])
         contentItem: Text {
             text: root.ecoAction === "enable"
-                ? "Após reiniciar, o notebook vai iniciar com a RTX 4060 bloqueada e em economia máxima, usando apenas a placa Intel. É necessário reiniciar para aplicar. As configurações atuais serão preservadas e poderão ser desfeitas ao desativar. Continuar?"
+                ? "Após reiniciar, o notebook vai iniciar com a GPU dedicada bloqueada e em economia máxima, usando apenas a GPU integrada. É necessário reiniciar para aplicar. As configurações atuais serão preservadas e poderão ser desfeitas ao desativar. Continuar?"
                 : "O Eco ao iniciar será desativado e as configurações anteriores do sistema e da GPU serão restauradas. Reinicie para voltar ao comportamento normal. Continuar?"
             color: theme.textStrong; font.pixelSize: 13; wrapMode: Text.Wrap; lineHeight: 1.35
         }
@@ -2115,6 +2517,37 @@ Kirigami.ApplicationWindow {
         background: Rectangle { color: theme.panel; radius: 2; border.color: root.cAmberBorder; border.width: 1 }
     }
     C.Dialog {
+        id: muxConsentDialog
+        title: "Ativar consentimento para troca experimental de MUX?"
+        modal: true; anchors.centerIn: parent; width: 600
+        contentItem: ColumnLayout {
+            spacing: 10
+            Text {
+                Layout.fillWidth: true
+                text: "A troca ao vivo do painel (MUX), o modo Otimizado e os ajustes fixos de modo GPU/cardwire/política associados são experimentais; a troca de painel pode apagar a tela ou exigir reinício. Salve seu trabalho e prefira estar conectado à tomada.\n\nAo confirmar, o TUF Control pedirá sua senha de administrador UMA VEZ para gravar o consentimento (root-owned) e, só depois dele, trocas de painel, auto-MUX e ajustes fixos de modo GPU passam a usar o agente estreito sem senha, revalidando modelo FX507VV, consentimento e compatibilidade do kernel/driver a cada operação com MUX. Você pode revogar o consentimento depois com um comando administrativo.\n\nContinuar?"
+                color: theme.textStrong; font.pixelSize: 13; wrapMode: Text.Wrap; lineHeight: 1.35
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: !root.capModelSupported || !root.capLiveMux
+                text: "Atenção: a troca ao vivo do MUX só é validada no modelo FX507VV com compatibilidade confirmada. Neste aparelho ela permanece bloqueada."
+                color: root.cAmber; font.pixelSize: 11; wrapMode: Text.Wrap
+            }
+        }
+        footer: RowLayout {
+            spacing: 8
+            Item { Layout.fillWidth: true }
+            AppButton { text: "Cancelar"; variant: "ghost"; onClicked: muxConsentDialog.reject() }
+            AppButton {
+                text: "Entendo os riscos e quero ativar"
+                variant: "danger"
+                enabled: root.capLiveMux && !root.busy
+                onClicked: root.acceptMuxConsent()
+            }
+        }
+        background: Rectangle { color: theme.panel; radius: 2; border.color: root.cAmberBorder; border.width: 1 }
+    }
+    C.Dialog {
         id: confirmMux
         title: root.pendingGpuMode === "ultimate" ? "Ativar Ultimate (painel na RTX 4060)?"
              : root.pendingGpuMode === "optimized" ? "Ativar Otimizado (painel volta para a Intel)?"
@@ -2124,7 +2557,7 @@ Kirigami.ApplicationWindow {
         onAccepted: root.doMuxSwitch()
         contentItem: Text {
             text: root.muxTarget === "dgpu"
-                ? "A tela será movida para a RTX 4060 com a sessão aberta. Ela pode piscar por alguns segundos. Salve seu trabalho e prefira estar conectado à tomada. Enquanto o painel estiver na RTX 4060, não suspenda o notebook: use o modo Standard ou reinicie antes de fechar a tampa. Continuar?"
+                ? "A troca de MUX é experimental e pode apagar a tela. A tela será movida para a GPU dedicada com a sessão aberta. Ela pode piscar por alguns segundos. Salve seu trabalho e prefira estar conectado à tomada. Enquanto o painel estiver na GPU dedicada, não suspenda o notebook: use o modo Standard ou reinicie antes de fechar a tampa. Continuar?"
                 : (root.pendingGpuMode === "eco"
                     ? "O painel voltará para a placa Intel com a sessão aberta. A tela pode piscar por alguns segundos. Depois a RTX 4060 será bloqueada para economia. Continuar?"
                     : (root.pendingGpuMode === "optimized"

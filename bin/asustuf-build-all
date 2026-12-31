@@ -11,14 +11,17 @@ sh bin/asustuf-build-tools
 echo "== daemon/helper Rust =="
 if command -v cargo >/dev/null 2>&1; then
     cargo build --release --manifest-path daemon/Cargo.toml
+    cargo test --manifest-path daemon/Cargo.toml --locked
 elif [ -x "$HOME/.cargo/bin/cargo" ]; then
     PATH="$HOME/.cargo/bin:$PATH" cargo build --release --manifest-path daemon/Cargo.toml
+    PATH="$HOME/.cargo/bin:$PATH" cargo test --manifest-path daemon/Cargo.toml --locked
 else
     echo "ERRO: cargo/rust não encontrado. Instale com 'sudo pacman -S --needed rust' (ou rustup) e rode de novo." >&2
     exit 1
 fi
 test -x daemon/target/release/asustufd
 test -x daemon/target/release/asustuf-helper
+test -x daemon/target/release/asustuf-mux-agent
 
 echo "== UI Qt6/QML + Kirigami =="
 sh bin/asustuf-build-ui

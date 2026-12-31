@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  arch-linux:
+    name: Testes e build (Arch Linux)
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    steps:
+      - name: Instalar dependências
+        run: |
+          pacman -Syu --noconfirm --needed \
+            git rust pkgconf python \
+            qt6-base qt6-declarative qt6-tools kirigami \
+            libdrm lcms2
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # Não há teste de ABI de kernel/NVIDIA neste runner: ele usa o kernel
+      # compartilhado do container, sem os headers do kernel do usuário, sem
+      # nvidia-open carregado e sem o módulo asustufmux/entrada /proc/asustufmux.
+      # Por isso o CI NÃO executa asustuf-mux-compat contra o kernel real nem
+      # tenta trocar o MUX; a validação de ABI/consentimento/gate é feita pelos
+      # testes unitários Rust com fatos sintéticos e tempdirs, e a verificação
+      # real de kernel/ABI fica para o host com o módulo compilado.
+      - name: Testes Rust (lockfile fechado)
+        run: cargo test --manifest-path daemon/Cargo.toml --locked
+
+      - name: Sintaxe dos scripts shell
+        run: |
+          for f in \
+            bin/asustuf-build-all \
+            bin/asustuf-build-tools \
+            bin/asustuf-build-ui \
+            bin/asustuf-install-host \
+            bin/asustuf-control \
+            bin/asustuf-night-run \
+            packaging/PKGBUILD \
+            driver/bin/asustuf-mux-compat \
+            driver/bin/asustuf-mux-preflight \
+            driver/bin/asustuf-mux-status \
+            driver/bin/asustuf-mux-switch \
+            driver/bin/asustuf-mux-reboot-wmi; do
+            if [ -f "$f" ]; then sh -n "$f"; fi
+          done
+
+      - name: Sintaxe dos scripts Python
+        run: |
+          PYTHONPYCACHEPREFIX=/tmp/asustuf-pycache \
+            python3 -m py_compile \
+              bin/asustuf-gamevisual \
+              bin/asustuf-brightness \
+              bin/asustuf-eco-boot \
+              bin/asustuf-battery-test \
+              bin/asustuf-final-test \
+              bin/asustuf-night-lab \
+              bin/asustuf-policy-daemon \
+              bin/asustuf-keyboard-rgb \
+              bin/asustuf-cpu-cores \
+              bin/asustuf-display-mode \
+              bin/asustuf-install-audio \
+              tools/extract-gamevisual-luts.py
+
+      - name: Build das ferramentas C
+        run: sh bin/asustuf-build-tools
+
+      - name: Build da UI Qt6/QML + Kirigami
+        run: sh bin/asustuf-build-ui
+
+      - name: Smoke test da UI (offscreen, sem D-Bus/root)
+        run: |
+          QT_QPA_PLATFORM=offscreen ASUSTUF_ROOT="$PWD" \
+            timeout 20 ./build/asustuf-control --smoke-test

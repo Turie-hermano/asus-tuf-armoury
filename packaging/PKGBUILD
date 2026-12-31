@@ -6,15 +6,16 @@
 pkgname=asus-tuf-armoury
 pkgver=0.4.3
 pkgrel=1
-pkgdesc="Armoury recriado / TUF Control para ASUS TUF FX507VV (software; requer driver asus-tuf-control)"
+pkgdesc="Armoury recriado / TUF Control para ASUS (recursos detectados; MUX ao vivo validado em FX507VV)"
 arch=('x86_64')
 url="https://github.com/Turie-hermano/asus-tuf-armoury"
 license=('MIT')
-depends=('asus-tuf-control' 'cardwire' 'asusctl' 'power-profiles-daemon' 'flatpak'
+depends=('cardwire' 'asusctl' 'power-profiles-daemon' 'flatpak'
          'kscreen' 'python' 'python-dbus' 'qt6-declarative' 'kirigami' 'lcms2'
          'libdrm' 'polkit')
 makedepends=('rust' 'gcc' 'pkgconf' 'qt6-base' 'qt6-tools' 'git')
-optdepends=('nvidia-open: módulos open da NVIDIA'
+optdepends=('asus-tuf-control: driver MUX experimental; instale apenas em FX507VV validado'
+            'nvidia-open: módulos open da NVIDIA'
             'linux-cachyos-headers: headers para o driver no CachyOS'
             'linux-headers: headers para o driver no Arch')
 source=("git+https://github.com/Turie-hermano/asus-tuf-armoury.git#branch=main")
@@ -28,8 +29,23 @@ build() {
 
 package() {
   local libdir="$pkgdir/usr/local/lib/asustuf-armoury"
-  local entry name target
+  local entry name target mux_host=0 model last part
+  local -a _parts=()
   cd "$srcdir/asus-tuf-armoury"
+
+  # Instalação adaptativa: o agente/scripts de MUX só entram no pacote quando
+  # o DMI é ASUS e o último token de product_name é FX507VV (gate exato).
+  if grep -Eqi 'asus' /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/board_vendor /sys/class/dmi/id/product_name 2>/dev/null; then
+    model=$(tr -d '\r\n' < /sys/class/dmi/id/product_name 2>/dev/null || true)
+    last="${model##* }"
+    if [ -n "$last" ]; then
+      mux_host=1
+      IFS='_' read -r -a _parts <<< "$last"
+      for part in "${_parts[@]}"; do
+        [ "$part" = "FX507VV" ] || mux_host=0
+      done
+    fi
+  fi
 
   install -d "$libdir" "$pkgdir/usr/local/bin" "$pkgdir/usr/share/applications" \
     "$pkgdir/usr/lib/systemd/user" "$pkgdir/usr/lib/systemd/system" \
@@ -41,6 +57,11 @@ package() {
   install -m755 build/drm-lut build/mk-icc build/asustuf-control "$libdir/build/"
   install -m755 daemon/target/release/asustufd daemon/target/release/asustuf-helper \
     "$libdir/daemon/target/release/"
+  if [ "$mux_host" = "1" ]; then
+    install -m755 daemon/target/release/asustuf-mux-agent "$libdir/daemon/target/release/"
+  else
+    echo "AVISO: modelo DMI não é FX507VV exato; agente MUX não será empacotado/instalado." >&2
+  fi
   cp -a ui/qml "$libdir/ui/"
   rm -rf "$libdir/ui/qml/icons-original" "$libdir/ui/qml/__pycache__"
   install -m644 packaging/asustuf-control.desktop "$pkgdir/usr/share/applications/"
@@ -58,6 +79,9 @@ package() {
     ln -sf "/usr/local/lib/asustuf-armoury/bin/$name" "$pkgdir/usr/local/bin/$name"
   done
   ln -sf /usr/local/lib/asustuf-armoury/daemon/target/release/asustuf-helper "$pkgdir/usr/local/bin/asustuf-helper"
+  if [ "$mux_host" = "1" ]; then
+    ln -sf /usr/local/lib/asustuf-armoury/daemon/target/release/asustuf-mux-agent "$pkgdir/usr/local/bin/asustuf-mux-agent"
+  fi
   ln -sf /usr/local/lib/asustuf-armoury/build/drm-lut "$pkgdir/usr/local/bin/asustuf-drm-lut"
 
   # Scripts shell calculam a raiz por $0/..: wrappers preservam o caminho real.

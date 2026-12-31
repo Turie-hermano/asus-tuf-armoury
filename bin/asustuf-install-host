@@ -2,18 +2,33 @@
 # Instala o backend do TUF Control no sistema hospedeiro (root-owned) em
 # /usr/local/lib/asustuf-armoury + regra polkit do helper.
 #
-# Uso: ./bin/asustuf-build-all && sudo ./bin/asustuf-install-host
+# Uso: ./bin/asustuf-build-all && sudo ./bin/asustuf-install-host [--install-asusctl]
 #
 # É necessário para o Flatpak (o sandbox só tem a UI) e para o helper rodar via
-# pkexec sem pedir senha a cada ação (regra polkit para o caminho instalado).
+# pkexec/polkit (leituras allowlist + agente MUX estreito; mutações pedem admin).
+# Por padrão NÃO instala asusctl silenciosamente: apenas orienta o usuário.
+# Use explicitamente --install-asusctl em hardware ASUS para autorizar pacman.
 set -eu
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+INSTALL_ASUSCTL=0
+for arg in "$@"; do
+    case "$arg" in
+        --install-asusctl) INSTALL_ASUSCTL=1 ;;
+        -h|--help)
+            echo "Uso: sudo $0 [--install-asusctl]"
+            echo "  --install-asusctl  instala asusctl via pacman (somente ASUS; nunca é o padrão)"
+            exit 0 ;;
+        *)
+            echo "ERRO: argumento desconhecido: $arg (use --install-asusctl para autorizar a instalação de asusctl)" >&2
+            exit 2 ;;
+    esac
+done
 
 if [ "$(id -u)" -ne 0 ]; then
     echo "ERRO: rode com sudo: sudo $0" >&2
     exit 1
 fi
-if [ ! -x "$DIR/build/asustuf-control" ] || [ ! -x "$DIR/daemon/target/release/asustuf-helper" ] || [ ! -x "$DIR/daemon/target/release/asustufd" ]; then
+if [ ! -x "$DIR/build/asustuf-control" ] || [ ! -x "$DIR/daemon/target/release/asustuf-helper" ] || [ ! -x "$DIR/daemon/target/release/asustuf-mux-agent" ] || [ ! -x "$DIR/daemon/target/release/asustufd" ]; then
     echo "ERRO: backend não compilado. Rode primeiro: sh $DIR/bin/asustuf-build-all" >&2
     exit 1
 fi
@@ -27,20 +42,45 @@ is_asus_host() {
     return 1
 }
 
+# Mesmo gate de modelo do MUX ao vivo: DMI ASUS e último token do
+# product_name formado apenas por "FX507VV" separado por "_".
+is_fx507vv_host() {
+    is_asus_host || return 1
+    [ -r /sys/class/dmi/id/product_name ] || return 1
+    model=$(tr -d '\r\n' < /sys/class/dmi/id/product_name)
+    last=${model##* }
+    [ -n "$last" ] || return 1
+    old_ifs=$IFS
+    IFS=_
+    set -- $last
+    IFS=$old_ifs
+    [ "$#" -gt 0 ] || return 1
+    for part in "$@"; do
+        [ "$part" = "FX507VV" ] || return 1
+    done
+    return 0
+}
+
 ensure_asusctl() {
     if command -v asusctl >/dev/null 2>&1; then
         echo "OK: asusctl já instalado"
-        if command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files asusd.service >/dev/null 2>&1; then
+        if is_asus_host && command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files asusd.service >/dev/null 2>&1; then
             systemctl start asusd.service 2>/dev/null || true
         fi
         return 0
     fi
     if ! is_asus_host; then
-        echo "AVISO: hardware não-ASUS detectado; o TUF Control ainda oferece suporte apenas a notebooks ASUS. asusctl não será instalado automaticamente (substituto para Nitro V15 e outros fabricantes está planejado)." >&2
+        echo "AVISO: hardware não-ASUS detectado; o TUF Control ainda oferece suporte apenas a notebooks ASUS. asusctl não será instalado automaticamente." >&2
+        return 0
+    fi
+    if [ "$INSTALL_ASUSCTL" != "1" ]; then
+        echo "AVISO: asusctl/asusd não encontrado; NÃO instalando pacotes silenciosamente." >&2
+        echo "      Instale manualmente (ex.: sudo pacman -S asusctl) e inicie asusd," >&2
+        echo "      ou rode novamente com a flag explícita: sudo $0 --install-asusctl" >&2
         return 0
     fi
     if command -v pacman >/dev/null 2>&1; then
-        echo "== instalando asusctl (pacote do sistema) =="
+        echo "== instalando asusctl (pacote do sistema; autorizado por --install-asusctl) =="
         if pacman -S --needed --noconfirm asusctl; then
             if command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files asusd.service >/dev/null 2>&1; then
                 systemctl start asusd.service 2>/dev/null || true
@@ -54,9 +94,14 @@ ensure_asusctl() {
     fi
 }
 
+MUX_HOST=0
+if is_fx507vv_host; then
+    MUX_HOST=1
+fi
+
 DEST=/usr/local/lib/asustuf-armoury
 install -d "$DEST" "$DEST/bin" "$DEST/build" "$DEST/daemon/target/release" \
-    "$DEST/ui" "$DEST/gamevisual" "$DEST/tools" "$DEST/docs" "$DEST/driver/bin" "$DEST/driver/kernel" "$DEST/audio"
+    "$DEST/ui" "$DEST/gamevisual" "$DEST/tools" "$DEST/docs" "$DEST/audio"
 
 # Scripts e recursos (cópias root-owned; sem a pasta local de ícones originais)
 cp -a "$DIR/bin/." "$DEST/bin/"
@@ -75,6 +120,9 @@ cp -a "$DIR/README.md" "$DIR/LICENSE" "$DEST/"
 
 install -m755 "$DIR/build/drm-lut" "$DIR/build/mk-icc" "$DIR/build/asustuf-control" "$DEST/build/"
 install -m755 "$DIR/daemon/target/release/asustuf-helper" "$DEST/daemon/target/release/asustuf-helper"
+if [ "$MUX_HOST" = "1" ]; then
+    install -m755 "$DIR/daemon/target/release/asustuf-mux-agent" "$DEST/daemon/target/release/asustuf-mux-agent"
+fi
 install -m755 "$DIR/daemon/target/release/asustufd" "$DEST/daemon/target/release/asustufd"
 install -m755 "$DIR/bin/asustuf-keyboard-rgb" "$DIR/bin/asustuf-cpu-cores" "$DIR/bin/asustuf-display-mode" \
     "$DIR/bin/asustuf-brightness" "$DEST/bin/"
@@ -82,11 +130,45 @@ if [ -f "$DIR/bin/asustuf-install-audio" ]; then
     install -m755 "$DIR/bin/asustuf-install-audio" "$DEST/bin/asustuf-install-audio"
 fi
 
-# Driver: scripts e módulo (quando o submódulo estiver presente)
-if [ -d "$DIR/driver/bin" ]; then
-    cp -a "$DIR/driver/bin/." "$DEST/driver/bin/"
-    cp -a "$DIR/driver/kernel/." "$DEST/driver/kernel/" 2>/dev/null || true
-    cp -a "$DIR/driver/README.md" "$DIR/driver/LICENSE" "$DEST/driver/" 2>/dev/null || true
+# Driver MUX: instalado somente no modelo validado FX507VV. Em outros modelos
+# nenhum script/módulo/agente de MUX é copiado (o gate permanece fail-closed).
+if [ "$MUX_HOST" = "1" ]; then
+    if [ -d "$DIR/driver/bin" ]; then
+        install -d "$DEST/driver/bin" "$DEST/driver/kernel"
+        cp -a "$DIR/driver/bin/." "$DEST/driver/bin/"
+        cp -a "$DIR/driver/kernel/." "$DEST/driver/kernel/" 2>/dev/null || true
+        cp -a "$DIR/driver/README.md" "$DIR/driver/LICENSE" "$DEST/driver/" 2>/dev/null || true
+    fi
+    # Fontes + registro DKMS para sobreviver a atualizações de kernel. Copia
+    # apenas fontes/configuração (sem carregar módulo nem criar modules-load).
+    # Se dkms/headers não existirem, avisa e mantém o fallback missing_module.
+    if [ -f "$DIR/driver/kernel/asustufmux.c" ]; then
+        SRC_DKMS=/usr/src/asustufmux-0.1.0
+        install -d "$SRC_DKMS"
+        install -m644 "$DIR/driver/kernel/asustufmux.c" \
+            "$DIR/driver/kernel/Makefile" \
+            "$DIR/driver/kernel/dkms.conf" \
+            "$DIR/driver/kernel/gen-symvers.sh" "$SRC_DKMS/"
+        chown -R root:root "$SRC_DKMS"
+        if command -v dkms >/dev/null 2>&1; then
+            if dkms status -m asustufmux -v 0.1.0 2>/dev/null | grep -q 'asustufmux/0.1.0'; then
+                echo "== DKMS asustufmux/0.1.0 já registrado; recompilando/instalando =="
+                if ! dkms install -m asustufmux -v 0.1.0 --force; then
+                    echo "AVISO: DKMS falhou ao compilar/instalar asustufmux/0.1.0; até resolver headers/NVIDIA o fallback missing_module será usado." >&2
+                fi
+            else
+                if dkms add -m asustufmux -v 0.1.0 && dkms build -m asustufmux -v 0.1.0 && dkms install -m asustufmux -v 0.1.0; then
+                    echo "OK: DKMS asustufmux/0.1.0 registrado/compilado/instalado (sem carregar o módulo)"
+                else
+                    echo "AVISO: DKMS não registrou/compilou asustufmux/0.1.0; até instalar DKMS/headers o fallback missing_module será usado." >&2
+                fi
+            fi
+        else
+            echo "AVISO: dkms não encontrado; fontes copiadas para $SRC_DKMS, mas o módulo não foi compilado para os kernels. O fallback missing_module será usado até instalar dkms/headers." >&2
+        fi
+    fi
+else
+    echo "AVISO: modelo DMI não é FX507VV exato; driver/agente MUX não serão instalados (apenas leituras e recursos ASUS detectados)." >&2
 fi
 
 # Regra polkit: helper instalado pode rodar via pkexec sem senha para wheel local ativo.
@@ -116,6 +198,9 @@ for pair in \
     fi
 done
 ln -sf "$DEST/daemon/target/release/asustuf-helper" /usr/local/bin/asustuf-helper
+if [ "$MUX_HOST" = "1" ]; then
+    ln -sf "$DEST/daemon/target/release/asustuf-mux-agent" /usr/local/bin/asustuf-mux-agent
+fi
 
 # Garante que o dono seja root e que usuários não possam alterar o helper/scripts.
 chown -R root:root "$DEST"
@@ -125,6 +210,6 @@ chmod 644 /usr/share/polkit-1/rules.d/50-asustuf-helper.rules
 ensure_asusctl
 
 echo "OK: backend instalado em $DEST"
-echo "Regra polkit: /usr/share/polkit-1/rules.d/50-asustuf-helper.rules"
+echo "Regra polkit: /usr/share/polkit-1/rules.d/50-asustuf-helper.rules (leituras allowlist + agente MUX estreito; mutações pedem admin)"
 echo "Daemon (host/Flatpak): systemctl --user enable --now asustufd.service"
 echo "Efeitos de áudio (usuário comum): $DEST/bin/asustuf-install-audio"

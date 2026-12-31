@@ -11,7 +11,7 @@ Rectangle {
     property bool active: false
     signal clicked()
 
-    implicitHeight: 66
+    implicitHeight: 56
     radius: 2
     color: active ? theme.accentSelected : (mouse.containsMouse ? theme.surfaceHover2 : "transparent")
     border.color: active ? theme.accentSelectedBorder : (mouse.containsMouse ? theme.borderHover : theme.lineSoft)
@@ -28,11 +28,11 @@ Rectangle {
 
     ColumnLayout {
         anchors.centerIn: parent
-        spacing: 4
+        spacing: 3
         AppIcon {
             Layout.alignment: Qt.AlignHCenter
-            implicitWidth: 32
-            implicitHeight: 32
+            implicitWidth: 28
+            implicitHeight: 28
             name: chip.iconName
             activeName: chip.iconOn
             active: chip.active
