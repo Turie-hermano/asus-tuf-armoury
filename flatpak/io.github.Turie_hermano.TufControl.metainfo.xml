@@ -22,6 +22,15 @@
   <url type="homepage">https://github.com/Turie-hermano/asus-tuf-armoury</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.1" date="2026-12-30">
+      <description>
+        <ul>
+          <li>Integração estável com asusctl/asusd: limite de carga da bateria (20–100%), carga completa (oneshot) e Overdrive do painel na interface, mantendo o MUX ao vivo próprio separado</li>
+          <li>Helper: comandos battery info|limit|oneshot e panel-overdrive status|set com validação, leitura via asusctl/asusd e fallback sysfs apenas sem asusd</li>
+          <li>Documentação do mapa de integração asusctl e fronteira das extensões próprias</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-12-30">
       <description>
         <ul>

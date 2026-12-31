@@ -141,6 +141,8 @@ atualizar as cópias instaladas. A regra fica em
   opt-in, instalada mas não habilitada).
 - `tools/`: `mk-icc.c`, `drm-lut.c`, extrator de LUTs.
 - `docs/`: [software.md](docs/software.md),
+  [integracao-asusctl-mapa.md](docs/integracao-asusctl-mapa.md),
+  [integracao-asusctl-extensoes.md](docs/integracao-asusctl-extensoes.md),
   [design-armoury-gpt-6-luna.md](docs/design-armoury-gpt-6-luna.md),
   [checklist-implementacao.md](docs/checklist-implementacao.md),
   [pesquisa-recursos-asus.md](docs/pesquisa-recursos-asus.md),
@@ -240,6 +242,7 @@ A página **Definições do sistema** (acessível pelo notebook na Visão geral 
 - **Configuração do sistema:** núcleos P-Core/E-Core online, touchpad (KWin D-Bus), atalho da Tecla AC (em integração), suspensão assistida opt-in (`suspend-then-hibernate` do systemd), sincronização do modo de energia (política automática AC↔bateria) e 60 Hz somente no modo Eco.
 - **Memória:** processos do usuário que não são do sistema, com seleção e botão **Liberar** (SIGTERM com confirmação e proteção de processos críticos).
 - **Desempenho da GPU:** quatro modos mutuamente exclusivos, cada um com explicação simples em texto: **Ultimate** (dGPU conduz a tela direto), **Standard** (iGPU conduz a tela o tempo todo; dGPU renderiza sob demanda, inclusive em jogos), **Eco** (dGPU bloqueada) e **Otimizado** (na tomada a RTX assume a tela quando um jogo adicionado na aba Jogos roda; na bateria age como Eco), além dos processos usando a RTX 4060. A pesquisa oficial/foruns indica que o Otimizado do Armoury Crate é Eco na bateria + Standard na tomada e a troca de MUX por jogo é semelhante ao Advanced Optimus; no projeto ela é feita pela UI com o MUX ao vivo já suportado no FX507VV, somente para os jogos adicionados e com o TUF Control aberto.
+- **Bateria e painel (asusctl/asusd):** limite de carga da bateria (20–100%) e carga completa (oneshot) na página **Bateria**; **Overdrive do painel** em Notebook → Desempenho da GPU; chamadas via `asusctl battery`/`asusctl armoury` com fallback sysfs somente quando o `asusd` está inativo. O MUX de firmware com reboot do asusctl continua separado do MUX ao vivo próprio.
 - **Iluminação:** efeitos do RGB do teclado (Estático, Intermitente, Estroboscópio e Ciclo de cor), cor escolhida em círculo de cores + brilho da cor; tempo e brilho do teclado 0–3 agora usam sliders de pontos (`StepSlider`) com os nomes abaixo de cada marcação, via interface sysfs do `asus-nb-wmi`; o brilho da tela continua separado em Exibição → Tela e brilho.
 - **Áudio:** Easy Effects (presets de alto-falantes e microfone, `.irs`, autoload e bypass) migrado para dentro do notebook; o instalador do Flatpak instala o Easy Effects pelo Flathub e copia os presets do projeto (com backup em `~/.config/asustuf/backups/`), e a aba Áudio ganhou o botão **Instalar Easy Effects e efeitos** quando o serviço não está disponível.
 - **Monitor de recursos:** histórico local de CPU/RAM, temperaturas, ventoinhas, estado da GPU, memória/armazenamento e atalhos de diagnóstico.

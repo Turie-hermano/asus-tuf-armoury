@@ -463,3 +463,12 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
   checklist registram que o suporte é somente ASUS e que Acer Nitro V15/outros
   exigirão substituto/abstração do `asusctl` (perfis, ventoinhas, limites,
   RGB) e adaptação do driver/MUX.
+
+
+## Rodada 18 (2026-12-30): integração estável asusctl/asusd (bateria e Overdrive do painel)
+
+- Mesclados os branches `ui-asusctl` (0ab18de), `ext-asusctl` (55d850a) e `map-asusctl` (7217ce1) + correções de integração (964823c) na `main` (v0.4.1).
+- Interface: Bateria → Limite de carga (20–100% + Carga completa/oneshot) e Notebook → Desempenho da GPU → Overdrive do painel, mantendo o fluxo visual v0.4.
+- Backend/helper: `battery info|limit|oneshot` e `panel-overdrive status|set` usando `asusctl`/`asusd`; fallback sysfs somente com `asusd` inativo; `battery oneshot` sem argumento (o argumento no asusctl 6.5.0 altera o limite-base).
+- Mapa técnico: `docs/integracao-asusctl-mapa.md` (D-Bus/CLI, atributos do FX507VV, MUX firmware com reboot x MUX ao vivo, fases e riscos); fronteira das extensões em `docs/integracao-asusctl-extensoes.md`.
+- Validação: `cargo test` 26/26; `final-test --static` 22 PASS; controles reais de bateria/overdrive testados e restaurados; screenshots Flatpak Bateria/Overdrive sem avisos QML; MUX ao vivo permanece separado (preflight PASS, sem troca ao vivo).
