@@ -6,16 +6,22 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
+#include <QLocalServer>
+#include <QLocalSocket>
 #include <QMetaObject>
+#include <QPointer>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQmlError>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QStandardPaths>
 #include <QTimer>
+#include <QWindow>
 
 #include <cstdio>
 #include <cstring>
+#include <unistd.h>
 
 int main(int argc, char *argv[])
 {
@@ -62,6 +68,52 @@ int main(int argc, char *argv[])
         }
     }
 
+    // Instância única: um segundo acionamento (atalho, menu, launcher) apenas
+    // traz a janela já aberta para frente em vez de criar outro processo.
+    // Modos de teste/instalação continuam independentes para não quebrar CI.
+    const bool utilityMode = smoke || !shotPath.isEmpty();
+    QLocalServer *singleServer = nullptr;
+    QPointer<QQuickWindow> mainWindow;
+    if (!utilityMode) {
+        const QString runtimeDir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+        const QString serverPath = (runtimeDir.isEmpty() ? QDir::tempPath() : runtimeDir)
+            + QStringLiteral("/asustuf-control-%1.sock").arg(static_cast<qulonglong>(::getuid()));
+        QLocalSocket probe;
+        probe.connectToServer(serverPath);
+        if (probe.waitForConnected(250)) {
+            const QByteArray token = qgetenv("XDG_ACTIVATION_TOKEN");
+            probe.write("activate\n" + token + "\n");
+            probe.flush();
+            probe.waitForBytesWritten(250);
+            probe.disconnectFromServer();
+            return 0;
+        }
+        QLocalServer::removeServer(serverPath);
+        singleServer = new QLocalServer(&app);
+        singleServer->setSocketOptions(QLocalServer::UserAccessOption);
+        if (!singleServer->listen(serverPath)) {
+            fprintf(stderr, "aviso: single-instance indisponivel: %s\n", qPrintable(singleServer->errorString()));
+            delete singleServer;
+            singleServer = nullptr;
+        } else {
+            QObject::connect(singleServer, &QLocalServer::newConnection, &app, [singleServer, &mainWindow]() {
+                while (QLocalSocket *conn = singleServer->nextPendingConnection()) {
+                    conn->readAll();
+                    conn->disconnectFromServer();
+                    conn->deleteLater();
+                }
+                if (mainWindow) {
+                    if (mainWindow->visibility() == QWindow::Minimized)
+                        mainWindow->showNormal();
+                    else if (!mainWindow->isVisible())
+                        mainWindow->show();
+                    mainWindow->raise();
+                    mainWindow->requestActivate();
+                }
+            });
+        }
+    }
+
     Backend backend;
     Theme theme;
     QQmlApplicationEngine engine;
@@ -86,6 +138,7 @@ int main(int argc, char *argv[])
         fprintf(stderr, "falha ao carregar a interface\n");
         return 1;
     }
+    mainWindow = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
 
     if (!shotPath.isEmpty()) {
         QQuickWindow *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());

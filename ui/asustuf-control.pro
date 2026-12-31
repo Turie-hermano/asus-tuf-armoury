@@ -1,4 +1,4 @@
-QT += quick quickcontrols2 qml dbus gui
+QT += quick quickcontrols2 qml dbus gui network
 CONFIG += c++17 release
 TEMPLATE = app
 TARGET = asustuf-control

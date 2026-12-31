@@ -22,6 +22,14 @@
   <url type="homepage">https://github.com/Turie-hermano/asus-tuf-armoury</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.5" date="2026-12-31">
+      <description>
+        <ul>
+          <li>Tecla AC corrigida: o atalho físico agora abre o TUF Control (o componente de serviço é ativado com SetPresent/NoAutoloading no KGlobalAccel, em vez de ficar apenas visível ao invokeShortcut); o atalho do ROG Control Center continua preservado com backup e restauração pelo disable</li>
+          <li>Instância única: acionar o aplicativo novamente (atalho, menu ou launcher) traz a janela existente para frente em vez de abrir vários processos</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.4" date="2026-12-31">
       <description>
         <ul>

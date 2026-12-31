@@ -1202,25 +1202,50 @@ pub fn reload_live_enable(user: &DesktopUser) -> Value {
             "sycoca": sycoca,
         });
     }
-    let st = shortcut_state_at(&user.home);
-    let mut rog_cleared = false;
-    if st["rog_section_present"] == true {
-        if let Ok(_) = gdbus_call(
-            user,
-            "setForeignShortcut",
-            &[rog_action_id(), "@ai []".to_string()],
-        ) {
-            rog_cleared = true;
-        }
-    }
+    // O componente de serviço é registrado com doRegister e ativado com
+    // setShortcut usando SetPresent(2) | NoAutoloading(4). setForeignShortcut
+    // não envia SetPresent: o atalho aparecia em shortcutKeys e o
+    // invokeShortcut funcionava, mas processKey() o ignorava na tecla física
+    // porque o GlobalShortcut continuava com isPresent/isActive falsos.
     let keys = key_codes_gvariant(&[LAUNCH3_KEY_CODE]);
-    if let Err(e) = gdbus_call(user, "setForeignShortcut", &[tuf.clone(), keys]) {
+    let set_out = match gdbus_call(
+        user,
+        "setShortcut",
+        &[tuf.clone(), keys.clone(), "6".to_string()],
+    ) {
+        Ok(out) => out,
+        Err(e) => {
+            return json!({
+                "ok": false,
+                "method": "dbus",
+                "error": e,
+                "sycoca": sycoca,
+            });
+        }
+    };
+    if !set_out.contains(&LAUNCH3_KEY_CODE.to_string()) {
         return json!({
             "ok": false,
             "method": "dbus",
-            "error": e,
+            "error": format!("setShortcut não confirmou a tecla: {set_out}"),
             "sycoca": sycoca,
         });
+    }
+
+    // Só libera o ROG depois que o TUF já está ativo; assim uma falha no
+    // registro do TUF não deixa a tecla sem dono.
+    let st = shortcut_state_at(&user.home);
+    let mut rog_cleared = false;
+    if st["rog_section_present"] == true {
+        if gdbus_call(
+            user,
+            "setForeignShortcut",
+            &[rog_action_id(), "@ai []".to_string()],
+        )
+        .is_ok()
+        {
+            rog_cleared = true;
+        }
     }
     thread::sleep(Duration::from_millis(750));
     let verify = gdbus_call(user, "shortcutKeys", &[tuf]).ok();
@@ -1231,6 +1256,8 @@ pub fn reload_live_enable(user: &DesktopUser) -> Value {
     json!({
         "ok": true,
         "method": "dbus",
+        "setter": "setShortcut",
+        "flags": 6,
         "component": "asustuf-control.desktop",
         "component_path": "/component/asustuf_control_desktop",
         "registered": true,
