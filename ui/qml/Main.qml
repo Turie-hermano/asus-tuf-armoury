@@ -940,21 +940,35 @@ Kirigami.ApplicationWindow {
                 anchors.margins: 12
                 spacing: 3
 
-                RowLayout {
+                Item {
+                    id: brandRow
                     Layout.fillWidth: true
+                    Layout.preferredHeight: 40
                     Layout.bottomMargin: 12
-                    spacing: 10
-                    Rectangle {
-                        width: 40; height: 40; radius: 2
-                        color: root.cSelected
-                        border.color: root.cAmberBorder
-                        border.width: 1
-                        Text { anchors.centerIn: parent; text: "T"; color: root.cAmber; font.pixelSize: 24; font.weight: Font.Black }
+                    RowLayout {
+                        anchors.fill: parent
+                        spacing: 10
+                        Rectangle {
+                            width: 40; height: 40; radius: 2
+                            color: root.cSelected
+                            border.color: root.cAmberBorder
+                            border.width: 1
+                            Text { anchors.centerIn: parent; text: "T"; color: root.cAmber; font.pixelSize: 24; font.weight: Font.Black }
+                        }
+                        ColumnLayout {
+                            spacing: 0
+                            Text { text: "TUF CONTROL"; color: root.cText; font.pixelSize: 14; font.weight: Font.Bold; font.letterSpacing: 1.1 }
+                            Text { text: "ASUS TUF Gaming F15"; color: root.cMuted; font.pixelSize: 10 }
+                        }
+                        Item { Layout.fillWidth: true }
                     }
-                    ColumnLayout {
-                        spacing: 0
-                        Text { text: "TUF CONTROL"; color: root.cText; font.pixelSize: 14; font.weight: Font.Bold; font.letterSpacing: 1.1 }
-                        Text { text: "ASUS TUF Gaming F15"; color: root.cMuted; font.pixelSize: 10 }
+                    // Arraste da janela pela área do logo (Wayland/X11)
+                    MouseArea {
+                        anchors.fill: parent
+                        acceptedButtons: Qt.LeftButton
+                        hoverEnabled: true
+                        cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                        onPressed: root.startSystemMove()
                     }
                 }
 
@@ -1034,10 +1048,20 @@ Kirigami.ApplicationWindow {
             Layout.fillHeight: true
             spacing: 0
             Rectangle {
+                id: topBar
                 Layout.fillWidth: true
                 Layout.preferredHeight: 76
                 color: root.cBg
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.line }
+                // Permite arrastar a janela pelo cabeçalho (o MouseArea dos botões
+                // fica acima e continua recebendo cliques normalmente).
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.LeftButton
+                    hoverEnabled: true
+                    cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                    onPressed: root.startSystemMove()
+                }
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 28; anchors.rightMargin: 28

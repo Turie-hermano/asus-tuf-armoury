@@ -472,3 +472,9 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
 - Backend/helper: `battery info|limit|oneshot` e `panel-overdrive status|set` usando `asusctl`/`asusd`; fallback sysfs somente com `asusd` inativo; `battery oneshot` sem argumento (o argumento no asusctl 6.5.0 altera o limite-base).
 - Mapa técnico: `docs/integracao-asusctl-mapa.md` (D-Bus/CLI, atributos do FX507VV, MUX firmware com reboot x MUX ao vivo, fases e riscos); fronteira das extensões em `docs/integracao-asusctl-extensoes.md`.
 - Validação: `cargo test` 26/26; `final-test --static` 22 PASS; controles reais de bateria/overdrive testados e restaurados; screenshots Flatpak Bateria/Overdrive sem avisos QML; MUX ao vivo permanece separado (preflight PASS, sem troca ao vivo).
+
+
+## Rodada 19 (2026-12-30): janela movível
+
+- `ui/qml/Main.qml`: áreas de arraste com `root.startSystemMove()` no cabeçalho superior e na área do logo da barra lateral (cursor mão aberta/fechada); botões continuam recebendo cliques normalmente. Layout/visual preservados.
+- Screenshots offscreen das páginas 0, 1 e 4 sem avisos QML; Flatpak 0.4.2 reconstruído/instalado.
