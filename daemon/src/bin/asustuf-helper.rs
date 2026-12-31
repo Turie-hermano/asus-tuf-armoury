@@ -16,6 +16,8 @@
 //!   asustuf-helper [--root DIR] cardwire start|stop|status|set <integrated|hybrid>
 //!   asustuf-helper [--root DIR] eco status|enable [--dry-run]|disable [--dry-run]
 //!   asustuf-helper [--root DIR] gpu-mode status|set <ultimate|standard|eco|optimized>|auto-mux <dgpu|igpu>
+//!   asustuf-helper [--root DIR] battery info|limit <20..100>|oneshot [percent]
+//!   asustuf-helper [--root DIR] panel-overdrive status|set <0|1|true|false>
 //!   asustuf-helper [--root DIR] policy auto status|enable [--dry-run]|disable [--dry-run]
 //!   asustuf-helper [--root DIR] policy (--dry-run|--execute) [--simulate-ac auto|1|0]
 //!
@@ -2748,6 +2750,70 @@ fn selftest(root: &Path) -> Value {
     })
 }
 
+fn battery_cmd(rest: &[&str]) -> Value {
+    match rest.first().copied() {
+        Some("info") | None => asusctl::battery_info(),
+        Some("limit") => {
+            if let Err(e) = need_root("battery limit") {
+                return e;
+            }
+            let arg = rest.get(1).copied().unwrap_or("");
+            let Ok(percent) = arg.parse::<i64>() else {
+                return json!({
+                    "ok": false,
+                    "error": format!("percentual inválido: {arg} (use 20..100)"),
+                });
+            };
+            asusctl::battery_limit(percent)
+        }
+        Some("oneshot") => {
+            if let Err(e) = need_root("battery oneshot") {
+                return e;
+            }
+            let percent = match rest.get(1).copied() {
+                Some(arg) => match arg.parse::<i64>() {
+                    Ok(v) => Some(v),
+                    Err(_) => {
+                        return json!({
+                            "ok": false,
+                            "error": format!("percentual inválido: {arg} (use 20..100)"),
+                        });
+                    }
+                },
+                None => None,
+            };
+            asusctl::battery_oneshot(percent)
+        }
+        Some(other) => json!({
+            "ok": false,
+            "error": format!("subcomando battery inválido: {other}"),
+        }),
+    }
+}
+
+fn panel_overdrive_cmd(rest: &[&str]) -> Value {
+    match rest.first().copied() {
+        Some("status") | None => asusctl::panel_overdrive_status(),
+        Some("set") => {
+            if let Err(e) = need_root("panel-overdrive set") {
+                return e;
+            }
+            let arg = rest.get(1).copied().unwrap_or("");
+            let Some(enabled) = asusctl::parse_bool_flag(arg) else {
+                return json!({
+                    "ok": false,
+                    "error": format!("valor inválido: {arg} (use 0|1|true|false)"),
+                });
+            };
+            asusctl::panel_overdrive_set(enabled)
+        }
+        Some(other) => json!({
+            "ok": false,
+            "error": format!("subcomando panel-overdrive inválido: {other}"),
+        }),
+    }
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     let mut root = root_dir();
@@ -2806,6 +2872,8 @@ fn main() {
             }
             _ => json!({"ok": false, "error": "uso: cardwire start|stop|status|set <integrated|hybrid>"}),
         },
+        "battery" => battery_cmd(&rest),
+        "panel-overdrive" => panel_overdrive_cmd(&rest),
         "profile" => match rest.first().copied() {
             Some("set") => {
                 if let Err(e) = need_root("profile set") {
@@ -2859,7 +2927,7 @@ fn main() {
         _ => json!({
             "ok": false,
             "error": "comando desconhecido",
-            "usage": "asustuf-helper [--root DIR] status|selftest|wake-check|mux ...|gpu-mode ...|brightness ...|keyboard-rgb ...|cpu-cores ...|cardwire ...|eco ...|policy auto ...|policy ...",
+            "usage": "asustuf-helper [--root DIR] status|selftest|wake-check|mux ...|gpu-mode ...|battery ...|panel-overdrive ...|brightness ...|keyboard-rgb ...|cpu-cores ...|cardwire ...|eco ...|policy auto ...|policy ...",
         }),
     };
     println!("{}", serde_json::to_string_pretty(&out).unwrap_or_else(|_| "{}".into()));
