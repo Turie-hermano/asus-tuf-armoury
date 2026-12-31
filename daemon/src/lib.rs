@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub mod asusctl;
 pub mod processes;
 
 pub const EXPECTED_DSDT_SHA256: &str =
