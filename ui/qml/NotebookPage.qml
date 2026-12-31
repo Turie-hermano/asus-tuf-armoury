@@ -55,6 +55,15 @@ Item {
     property var gpuSelected: ({})
     readonly property var visibleGpu: nb.gpuProcs.filter(function(p) { return !p.critical; })
 
+    // overdrive do painel
+    property bool odSupported: false
+    property bool odChecked: false
+    property bool odEnabled: false
+    property bool odLoading: false
+    property bool odBusy: false
+    property string odNote: ""
+    property double odLastCheck: 0
+
     property var pendingPids: []
     property string pendingKind: ""
     property real pendingMb: 0
@@ -166,6 +175,38 @@ Item {
         nb.gpuSelected = {};
         nb.gpuLoading = false;
     }
+    function refreshPanelOverdrive(force) {
+        if (nb.odLoading) return;
+        var now = Date.now();
+        if (!force && nb.odChecked && (now - nb.odLastCheck) < 4000) return;
+        nb.odLoading = true;
+        var r = parse(backend.runHelper(["panel-overdrive", "status"]));
+        nb.odLoading = false;
+        nb.odChecked = true;
+        nb.odLastCheck = Date.now();
+        if (r && r.ok === true && r.supported === true) {
+            nb.odSupported = true;
+            nb.odEnabled = r.enabled === true;
+            nb.odNote = "";
+        } else {
+            nb.odSupported = false;
+            nb.odEnabled = false;
+            nb.odNote = (r && r.supported === false)
+                ? "Este painel não oferece controle de overdrive."
+                : "Não foi possível consultar o overdrive do painel agora.";
+        }
+    }
+    function setPanelOverdrive(want) {
+        if (!app || app.busy || nb.odLoading || nb.odBusy || !nb.odSupported) return;
+        nb.odBusy = true;
+        var r = app.runHelper("Painel Overdrive", ["panel-overdrive", "set", want ? "1" : "0"]);
+        nb.odBusy = false;
+        if (r && r.ok === true) {
+            nb.odSupported = true;
+            nb.odEnabled = (r.enabled !== undefined && r.enabled !== null) ? r.enabled === true : want;
+            nb.odNote = "";
+        }
+    }
     function syncLighting(force) {
         if (!force && nb.lightLoaded && nb.lightMode.length > 0) return;
         if (kbdCfg && kbdCfg.ok === true) {
@@ -213,7 +254,7 @@ Item {
     onCurrentTabChanged: {
         if (currentTab === 0 && !nb.cpuDirty) resetCpuDraft();
         if (currentTab === 1) refreshMemory();
-        if (currentTab === 2) refreshGpu();
+        if (currentTab === 2) { refreshGpu(); refreshPanelOverdrive(false); }
         if (currentTab === 3) { nb.lightLoaded = false; syncLighting(true); }
         if (currentTab === 4 && app) app.refreshAudio();
         if (currentTab === 5) refreshGpu();
@@ -645,6 +686,58 @@ Item {
                             }
                             RowLayout { Layout.fillWidth: true; spacing: 8
                                 AppButton { text: app.ecoEnabled ? "Desativar Eco ao iniciar" : "Ativar Eco ao iniciar"; variant: app.ecoEnabled ? "ghost" : "primary"; enabled: !app.busy; onClicked: app.openEcoConfirm(!app.ecoEnabled) }
+                            }
+                        }
+                    }
+
+                    Card {
+                        Layout.fillWidth: true
+                        title: "Overdrive do painel"
+                        subtitle: "Brilho máximo e tempo de resposta do painel interno"
+                        icon: "brightness"; iconFallback: "video-display"
+                        RowLayout {
+                            Layout.fillWidth: true; spacing: 12
+                            Pill {
+                                visible: nb.odSupported
+                                label: nb.odEnabled ? "ATIVADO" : "DESATIVADO"
+                                tone: nb.odEnabled ? theme.accent : theme.textDim
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: nb.odSupported
+                                      ? (nb.odEnabled ? "O overdrive do painel está ativo." : "O overdrive do painel está desativado.")
+                                      : (nb.odNote.length > 0 ? nb.odNote :
+                                         (nb.odLoading ? "Consultando overdrive do painel…" : "Overdrive do painel indisponível neste sistema."))
+                                color: nb.odSupported ? theme.textSoft : theme.muted
+                                font.pixelSize: nb.odSupported ? 12 : 11
+                                wrapMode: Text.Wrap
+                            }
+                            Rectangle {
+                                visible: nb.odSupported
+                                width: 44; height: 22; radius: 2
+                                color: nb.odEnabled ? theme.accent : theme.border
+                                border.color: nb.odEnabled ? theme.accent : theme.borderBright
+                                border.width: 1
+                                opacity: (nb.odBusy || app.busy) ? 0.5 : 1
+                                Rectangle {
+                                    width: 16; height: 16; radius: 1
+                                    y: 3
+                                    x: nb.odEnabled ? 25 : 3
+                                    color: nb.odEnabled ? theme.onAccent : theme.text2
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    enabled: nb.odSupported && !nb.odBusy && !app.busy
+                                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    onClicked: nb.setPanelOverdrive(!nb.odEnabled)
+                                }
+                            }
+                            AppButton {
+                                text: "Atualizar"
+                                iconName: "refresh"; iconFallback: "view-refresh"
+                                variant: "ghost"
+                                enabled: !nb.odLoading && !nb.odBusy && !app.busy
+                                onClicked: nb.refreshPanelOverdrive(true)
                             }
                         }
                     }

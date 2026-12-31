@@ -56,6 +56,15 @@ Kirigami.ApplicationWindow {
     property string toastText: ""
     property bool toastOk: true
     property real brightnessDraft: 50
+    property bool batteryLoading: false
+    property bool batteryChecked: false
+    property bool batterySupported: false
+    property int batteryMin: 20
+    property int batteryMax: 100
+    property int batteryLimit: 100
+    property int batteryDraft: 100
+    property string batteryNote: ""
+    property double batteryLastCheck: 0
     property int notebookTab: 0
     property var histCpuLoad: []
     property var histCpuTemp: []
@@ -482,7 +491,7 @@ Kirigami.ApplicationWindow {
         showToast(label, ok, ok ? (r.warning ? String(r.warning) : "Concluído.") : friendlyError(r));
     }
     function runHelper(label, args) {
-        if (busy) return;
+        if (busy) return null;
         busy = true; busyText = label + "…";
         var r = parse(backend.runHelper(args));
         setLast(label, r);
@@ -491,6 +500,49 @@ Kirigami.ApplicationWindow {
         if (a0 === "cardwire" || a0 === "eco" || a0 === "policy" || a0 === "power-sync" || a0 === "mux" || a0 === "gpu-mode") {
             applyEcoRefreshAfterChange();
         }
+        return r;
+    }
+    function loadBatteryLimit(force) {
+        if (root.batteryLoading) return;
+        var now = Date.now();
+        if (!force && root.batteryChecked && (now - root.batteryLastCheck) < 4000) return;
+        root.batteryLoading = true;
+        var r = parse(backend.runHelper(["battery", "info"]));
+        root.batteryLoading = false;
+        root.batteryChecked = true;
+        root.batteryLastCheck = Date.now();
+        if (r && r.ok === true && r.supported === true) {
+            var mn = Number(r.min !== undefined && r.min !== null ? r.min : 20);
+            var mx = Number(r.max !== undefined && r.max !== null ? r.max : 100);
+            var lim = Number(r.limit !== undefined && r.limit !== null ? r.limit : mx);
+            if (!isFinite(mn)) mn = 20;
+            if (!isFinite(mx)) mx = 100;
+            if (!isFinite(lim)) lim = mx;
+            mn = Math.max(1, Math.min(100, Math.round(mn)));
+            mx = Math.max(mn, Math.min(100, Math.round(mx)));
+            root.batteryMin = mn;
+            root.batteryMax = mx;
+            root.batteryLimit = Math.max(mn, Math.min(mx, Math.round(lim)));
+            root.batteryDraft = root.batteryLimit;
+            root.batterySupported = true;
+            root.batteryNote = "";
+        } else {
+            root.batterySupported = false;
+            root.batteryNote = (r && r.supported === false)
+                ? "Este notebook não oferece controle de limite de carga."
+                : "Não foi possível consultar o limite de carga agora.";
+        }
+    }
+    function applyBatteryLimit() {
+        if (root.busy || !root.batterySupported) return;
+        var n = Math.max(root.batteryMin, Math.min(root.batteryMax, Math.round(root.batteryDraft)));
+        var r = root.runHelper("Limite de carga", ["battery", "limit", String(n)]);
+        if (r && r.ok === true) root.loadBatteryLimit(true);
+    }
+    function applyBatteryFullCharge() {
+        if (root.busy || !root.batterySupported) return;
+        var r = root.runHelper("Carga completa", ["battery", "oneshot", "100"]);
+        if (r && r.ok === true) root.loadBatteryLimit(true);
     }
     function installHostBackend() {
         if (root.busy) return;
@@ -848,8 +900,11 @@ Kirigami.ApplicationWindow {
         showToast("Informações do notebook", true, txt);
     }
 
-    Component.onCompleted: { loadModes(); loadAddedGames(); refresh(); applyEcoRefreshAfterChange(); if (root.currentPage === 8) scanInstalledGames(); }
-    onCurrentPageChanged: { if (root.bCurrent() !== null) brightnessDraft = root.bCurrent(); }
+    Component.onCompleted: { loadModes(); loadAddedGames(); refresh(); applyEcoRefreshAfterChange(); if (root.currentPage === 8) scanInstalledGames(); if (root.currentPage === 4) loadBatteryLimit(false); }
+    onCurrentPageChanged: {
+        if (root.bCurrent() !== null) brightnessDraft = root.bCurrent();
+        if (root.currentPage === 4) root.loadBatteryLimit(false);
+    }
     onOptimizedActiveChanged: {
         if (root.optimizedActive) {
             gameStartTimer.restart();
@@ -1033,7 +1088,10 @@ Kirigami.ApplicationWindow {
                             iconFallback: "view-refresh"
                             variant: "ghost"
                             enabled: !root.busy
-                            onClicked: root.refresh()
+                            onClicked: {
+                                root.refresh();
+                                if (root.currentPage === 4) root.loadBatteryLimit(true);
+                            }
                         }
                     }
                 }
@@ -1642,6 +1700,57 @@ Kirigami.ApplicationWindow {
                                     enabled: !root.busy
                                     onClicked: root.openEcoConfirm(!root.ecoEnabled)
                                 }
+                            }
+                        }
+
+                        Card {
+                            Layout.fillWidth: true
+                            title: "Limite de carga da bateria"
+                            subtitle: "Limite máximo de carga para preservar a saúde da bateria"
+                            icon: "battery"; iconFallback: "battery-good"
+                            RowLayout {
+                                visible: root.batterySupported
+                                Layout.fillWidth: true; spacing: 14
+                                ColumnLayout {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    spacing: 0
+                                    Text { text: root.batteryLimit + "%"; color: root.cText; font.pixelSize: 30; font.weight: Font.Black }
+                                    Text { text: "Limite atual"; color: root.cMuted; font.pixelSize: 10 }
+                                }
+                                Stepper {
+                                    Layout.fillWidth: true
+                                    label: "Novo limite"
+                                    hint: root.batteryMin + "% a " + root.batteryMax + "%"
+                                    unit: "%"; labelWidth: 140
+                                    value: root.batteryDraft
+                                    minimum: root.batteryMin
+                                    maximum: root.batteryMax
+                                    enabled: !root.busy
+                                    onChanged: function(v) { root.batteryDraft = v; }
+                                }
+                                AppButton {
+                                    text: "Aplicar"
+                                    variant: "primary"
+                                    enabled: !root.busy && root.batteryDraft !== root.batteryLimit
+                                    onClicked: root.applyBatteryLimit()
+                                }
+                                AppButton {
+                                    text: "Carga completa (100%)"
+                                    variant: "ghost"
+                                    enabled: !root.busy
+                                    onClicked: root.applyBatteryFullCharge()
+                                }
+                            }
+                            Text {
+                                visible: root.batterySupported
+                                text: "A carga completa libera uma carga única até 100% e depois retorna ao limite configurado. O limite pode ser ajustado entre " + root.batteryMin + "% e " + root.batteryMax + "%."
+                                color: root.cText2; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true
+                            }
+                            Text {
+                                visible: !root.batterySupported
+                                text: root.batteryNote.length > 0 ? root.batteryNote :
+                                      (root.batteryLoading ? "Consultando limite de carga…" : "Controle de limite de carga indisponível neste sistema.")
+                                color: root.cMuted; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true
                             }
                         }
                     }
