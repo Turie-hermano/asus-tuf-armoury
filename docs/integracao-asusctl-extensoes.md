@@ -21,14 +21,17 @@ interface D-Bus do `asusd` — nunca escreve diretamente nesses arquivos sysfs.
 | `panel_overdrive` | `asusd` (`asusctl armoury get|set panel_overdrive`) | `asustuf-helper panel-overdrive status|set` |
 | RGB/Aura (teclado, luzes, perfis Aura) | `asusctl aura`/`leds`/`asusd` | alvo de delegação; o helper expõe apenas o contrato estável de estado/aplicação |
 
-Leitura de status pode usar sysfs **somente como fallback de leitura** quando
-`asusctl`/`asusd` não responde:
+Leitura de status usa `asusctl`/`asusd` como fonte de verdade. O fallback
+sysfs é permitido **somente quando o `asusd` está inativo/ausente**:
 
 - bateria: `/sys/class/power_supply/BAT*/charge_control_end_threshold`;
 - `panel_overdrive`: `/sys/class/firmware-attributes/asus-armoury/attributes/panel_overdrive/current_value`.
 
-Escrita em sysfs para atributos gerenciados pelo `asusd` é proibida: evita
-disputa entre escritores, perda de tuning e reaplicação inesperada pelo daemon.
+Se o `asusd` está ativo e a chamada ao `asusctl` falha, o helper devolve
+`{ok:false,error:...}` em vez de cair silenciosamente no sysfs (evita leitura
+divergente enquanto o daemon é dono do atributo). Escrita em sysfs para
+atributos gerenciados pelo `asusd` é proibida: evita disputa entre escritores,
+perda de tuning e reaplicação inesperada pelo daemon.
 
 ## 2. O que permanece extensão própria
 
@@ -78,8 +81,13 @@ Comandos adicionados em `asustuf-helper`:
   Sem bateria/atributo retorna `ok:true, supported:false, limit:null`.
 - `battery limit <20..100>` — exige root (`need_root`); valida a faixa,
   executa `asusctl battery limit <n>` e relê o limite.
-- `battery oneshot [percent]` — exige root; percentual opcional validado em
-  `20..100`; executa `asusctl battery oneshot [pct]`.
+- `battery oneshot [percent]` — exige root; sem percentual (ou `100`) executa
+  `asusctl battery oneshot` **sem argumento**, garantindo carga única até 100%
+  e preservando o limite-base. Percentuais diferentes de 100 são recusados na
+  fase 1: no `asusctl 6.5.0` o argumento de `oneshot` vira o novo limite-base
+  (comportamento confirmado no mapa `docs/integracao-asusctl-mapa.md`), então o
+  fluxo correto é ajustar o limite com `battery limit` e depois chamar
+  `battery oneshot` sem argumento.
 - `panel-overdrive status` — leitura sem root via
   `asusctl armoury get panel_overdrive` com fallback de leitura sysfs;
   ausente retorna `ok:true, supported:false, enabled:null`.

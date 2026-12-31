@@ -33,6 +33,19 @@ pub fn validate_battery_percent(percent: i64) -> Result<i64, String> {
     }
 }
 
+/// Verifica se o asusd está ativo no sistema. O fallback de leitura em sysfs
+/// só é permitido quando o asusd está ausente/inativo; com o asusd ativo, a
+/// fonte de verdade é o asusctl/D-Bus (evita leitura divergente/dupla escrita).
+fn asusd_active() -> bool {
+    let (rc, out, _err) = cmd_output("systemctl", &["is-active", "asusd"]);
+    rc == 0 && out.trim() == "active"
+}
+
+fn missing_attribute_output(text: &str) -> bool {
+    let t = text.to_ascii_lowercase();
+    t.contains("not found") || t.contains("unknown") || t.contains("invalid") || t.contains("não encontrado")
+}
+
 /// Extrai o número da primeira sequência de dígitos de um texto.
 fn first_integer(text: &str) -> Option<i64> {
     let bytes = text.as_bytes();
@@ -82,9 +95,19 @@ pub fn parse_battery_sysfs_value(raw: &str) -> Option<i64> {
 /// percentual opcional antes de executar qualquer comando.
 pub fn build_battery_oneshot_args(percent: Option<i64>) -> Result<Vec<String>, String> {
     let mut args = vec!["battery".to_string(), "oneshot".to_string()];
-    if let Some(p) = percent {
-        let p = validate_battery_percent(p)?;
-        args.push(p.to_string());
+    match percent {
+        None => {}
+        // No asusctl 6.5.0, `battery oneshot 100` grava 100 como novo limite-base.
+        // Para carga única até 100% preservando o limite configurado, o correto
+        // é chamar `asusctl battery oneshot` sem argumento.
+        Some(100) => {}
+        Some(p) => {
+            validate_battery_percent(p)?;
+            return Err(format!(
+                "carga única aceita apenas 100% ou sem percentual (informado {p}); \
+                 no asusctl o argumento percentual altera o limite-base — use `battery limit` antes se necessário"
+            ));
+        }
     }
     Ok(args)
 }
@@ -248,30 +271,62 @@ fn run_asusctl(args: &[String]) -> Result<(String, String), String> {
 /// Contrato de sucesso: `{ok:true,supported:true,limit:N,min:20,max:100}`.
 /// Sem bateria/atributo: `{ok:true,supported:false,limit:null,min:20,max:100}`.
 pub fn battery_info() -> Value {
-    let limit = read_sysfs_battery_limit().or_else(|| {
-        let (rc, out, _err) = cmd_output("asusctl", &["battery", "info"]);
-        if rc == 0 {
-            parse_battery_info_output(&out)
-        } else {
-            None
+    let asusd = asusd_active();
+    let (rc, out, err) = cmd_output("asusctl", &["battery", "info"]);
+    if rc == 0 {
+        if let Some(limit) = parse_battery_info_output(&out) {
+            return json!({
+                "ok": true,
+                "supported": true,
+                "limit": limit,
+                "min": BATTERY_MIN,
+                "max": BATTERY_MAX,
+            });
         }
-    });
-    match limit {
-        Some(limit) => json!({
-            "ok": true,
-            "supported": true,
-            "limit": limit,
-            "min": BATTERY_MIN,
-            "max": BATTERY_MAX,
-        }),
-        None => json!({
+        if !asusd {
+            if let Some(limit) = read_sysfs_battery_limit() {
+                return json!({
+                    "ok": true,
+                    "supported": true,
+                    "limit": limit,
+                    "min": BATTERY_MIN,
+                    "max": BATTERY_MAX,
+                });
+            }
+        }
+        return json!({
             "ok": true,
             "supported": false,
             "limit": Value::Null,
             "min": BATTERY_MIN,
             "max": BATTERY_MAX,
-        }),
+        });
     }
+    // Com asusd inativo/ausente, sysfs é o fallback de leitura permitido.
+    if !asusd {
+        if let Some(limit) = read_sysfs_battery_limit() {
+            return json!({
+                "ok": true,
+                "supported": true,
+                "limit": limit,
+                "min": BATTERY_MIN,
+                "max": BATTERY_MAX,
+            });
+        }
+        return json!({
+            "ok": true,
+            "supported": false,
+            "limit": Value::Null,
+            "min": BATTERY_MIN,
+            "max": BATTERY_MAX,
+        });
+    }
+    // asusd ativo mas a chamada falhou: não usar sysfs como fallback silencioso.
+    let detail = if !err.trim().is_empty() { err.trim() } else { out.trim() };
+    json!({
+        "ok": false,
+        "error": format!("asusctl battery info falhou com asusd ativo (rc={rc}): {detail}"),
+    })
 }
 
 /// Aplica o limite de carga via `asusctl battery limit <n>` e relê o estado.
@@ -326,7 +381,8 @@ pub fn battery_oneshot(percent: Option<i64>) -> Value {
 /// Contrato: `{ok:true,supported:true,enabled:true|false}` ou, sem o atributo,
 /// `{ok:true,supported:false,enabled:null}`.
 pub fn panel_overdrive_status() -> Value {
-    let (rc, out, _err) = cmd_output(
+    let asusd = asusd_active();
+    let (rc, out, err) = cmd_output(
         "asusctl",
         &["armoury", "get", PANEL_OVERDRIVE_PROPERTY],
     );
@@ -338,18 +394,52 @@ pub fn panel_overdrive_status() -> Value {
                 "enabled": enabled,
             });
         }
-    }
-    if let Some(enabled) = read_sysfs_panel_overdrive() {
+        if !asusd {
+            if let Some(enabled) = read_sysfs_panel_overdrive() {
+                return json!({
+                    "ok": true,
+                    "supported": true,
+                    "enabled": enabled,
+                });
+            }
+        }
+        if missing_attribute_output(&out) || !asusd {
+            return json!({
+                "ok": true,
+                "supported": false,
+                "enabled": Value::Null,
+            });
+        }
         return json!({
-            "ok": true,
-            "supported": true,
-            "enabled": enabled,
+            "ok": false,
+            "error": "asusctl armoury get panel_overdrive não retornou um valor reconhecível com asusd ativo",
         });
     }
+    if !asusd {
+        if let Some(enabled) = read_sysfs_panel_overdrive() {
+            return json!({
+                "ok": true,
+                "supported": true,
+                "enabled": enabled,
+            });
+        }
+        return json!({
+            "ok": true,
+            "supported": false,
+            "enabled": Value::Null,
+        });
+    }
+    if missing_attribute_output(&format!("{out}\n{err}")) {
+        return json!({
+            "ok": true,
+            "supported": false,
+            "enabled": Value::Null,
+        });
+    }
+    let detail = if !err.trim().is_empty() { err.trim() } else { out.trim() };
     json!({
-        "ok": true,
-        "supported": false,
-        "enabled": Value::Null,
+        "ok": false,
+        "error": format!("asusctl armoury get panel_overdrive falhou com asusd ativo (rc={rc}): {detail}"),
     })
 }
 
@@ -371,13 +461,14 @@ pub fn panel_overdrive_set(enabled: bool) -> Value {
         return json!({"ok": false, "error": e});
     }
     let st = panel_overdrive_status();
-    if st["supported"].as_bool() == Some(true) {
+    if st["ok"].as_bool() == Some(true) && st["supported"].as_bool() == Some(true) {
         st
     } else {
         json!({
             "ok": true,
             "supported": true,
             "enabled": enabled,
+            "warning": "panel_overdrive aplicado, mas a releitura de status não confirmou o valor",
         })
     }
 }
@@ -436,14 +527,13 @@ mod tests {
             build_battery_oneshot_args(None).unwrap(),
             vec!["battery".to_string(), "oneshot".to_string()]
         );
+        // 100 explicito continua sendo carga unica ate 100% sem mudar o limite-base.
         assert_eq!(
-            build_battery_oneshot_args(Some(80)).unwrap(),
-            vec![
-                "battery".to_string(),
-                "oneshot".to_string(),
-                "80".to_string()
-            ]
+            build_battery_oneshot_args(Some(100)).unwrap(),
+            vec!["battery".to_string(), "oneshot".to_string()]
         );
+        // Percentual diferente de 100 alteraria o limite-base no asusctl 6.5.0.
+        assert!(build_battery_oneshot_args(Some(80)).is_err());
         assert!(build_battery_oneshot_args(Some(19)).is_err());
         assert!(build_battery_oneshot_args(Some(101)).is_err());
     }

@@ -541,7 +541,7 @@ Kirigami.ApplicationWindow {
     }
     function applyBatteryFullCharge() {
         if (root.busy || !root.batterySupported) return;
-        var r = root.runHelper("Carga completa", ["battery", "oneshot", "100"]);
+        var r = root.runHelper("Carga completa", ["battery", "oneshot"]);
         if (r && r.ok === true) root.loadBatteryLimit(true);
     }
     function installHostBackend() {
