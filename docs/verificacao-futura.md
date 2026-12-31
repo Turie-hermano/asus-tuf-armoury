@@ -478,3 +478,10 @@ pronta, revisar lado a lado com as telas/referências do Armoury Crate:
 
 - `ui/qml/Main.qml`: áreas de arraste com `root.startSystemMove()` no cabeçalho superior e na área do logo da barra lateral (cursor mão aberta/fechada); botões continuam recebendo cliques normalmente. Layout/visual preservados.
 - Screenshots offscreen das páginas 0, 1 e 4 sem avisos QML; Flatpak 0.4.2 reconstruído/instalado.
+
+
+## Rodada 20 (2026-12-30): correção do 60 Hz no modo Eco (política Otimizado)
+
+- **Bug:** ao remover a fonte no modo Otimizado, o `asustuf-policy.service` aplicava `cardwire Integrated` + perfil Quiet após o debounce, mas `ApplyEcoRefresh` só era chamado após ações da UI/ao abrir o app; a transição feita pelo serviço de política não acionava o `kscreen-doctor`, então o painel permanecia em 165 Hz.
+- **Correção:** `asustufd` ganhou watcher de sessão (1,5 s) que lê `eco_refresh_desired_target()` (`eco_refresh_state` + `eco_active_now`) e chama `eco_refresh_apply` somente quando o alvo muda (`60` em Eco, `max` fora). Ao desativar a regra, restaura `max` se o painel estava em 60 Hz por essa regra; a UI também restaura `max` imediatamente ao desligar o toggle.
+- **Testes:** com a regra ativada e Otimizado, simulação de Eco via `cardwire set integrated` levou o painel a 60 Hz em poucos segundos; retorno para `hybrid` restaurou 165 Hz; estado final conferido; screenshots sem avisos QML; testes Rust/estáticos passando.

@@ -22,6 +22,14 @@
   <url type="homepage">https://github.com/Turie-hermano/asus-tuf-armoury</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.3" date="2026-12-30">
+      <description>
+        <ul>
+          <li>Corrige 60 Hz no modo Eco: o daemon de sessão observa o estado Eco (cardwire Integrated/D3cold, inclusive via política Otimizado ao remover a fonte) e aplica 60 Hz automaticamente, restaurando a taxa máxima ao sair/desativar</li>
+          <li>Ao desativar a regra na UI, restaura imediatamente a taxa máxima do painel</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.2" date="2026-12-30">
       <description>
         <ul>

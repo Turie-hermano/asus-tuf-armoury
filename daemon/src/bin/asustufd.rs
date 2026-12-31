@@ -177,6 +177,36 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     use std::io::Write;
     let _ = std::io::stdout().flush();
 
+    // Watcher de 60 Hz no modo Eco: aplica/restaura a taxa do painel na
+    // sessão do usuário quando o estado Eco muda (cardwire Integrated/D3cold ou
+    // política AC↔bateria), sem depender de ação da UI. Só chama o
+    // kscreen-doctor quando o alvo muda; quando a regra é desligada, restaura
+    // a taxa máxima se o painel estava em 60 Hz por causa desta regra.
+    let root_bg = root.clone();
+    std::thread::spawn(move || {
+        let mut last: Option<&'static str> = None;
+        loop {
+            let desired = eco_refresh_desired_target();
+            match desired {
+                Some(target) => {
+                    if last != Some(target) {
+                        let r = eco_refresh_apply(&root_bg);
+                        if r["ok"] == true {
+                            last = Some(target);
+                        }
+                    }
+                }
+                None => {
+                    if last == Some("60") {
+                        let _ = display_set_refresh(&root_bg, "max");
+                    }
+                    last = None;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+        }
+    });
+
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     tokio::select! {
         _ = tokio::signal::ctrl_c() => {},

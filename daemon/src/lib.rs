@@ -1751,6 +1751,17 @@ pub fn eco_active_now() -> bool {
         .unwrap_or(false)
 }
 
+/// Alvo de taxa de atualização desejado quando a regra "60 Hz no modo Eco"
+/// está ativa: `"60"` em Eco (cardwire Integrated ou dGPU em D3cold) e
+/// `"max"` fora dele. Retorna None quando a regra está desativada.
+pub fn eco_refresh_desired_target() -> Option<&'static str> {
+    let st = eco_refresh_state();
+    if st["enabled"] != true {
+        return None;
+    }
+    Some(if eco_active_now() { "60" } else { "max" })
+}
+
 pub fn eco_refresh_apply(root: &Path) -> Value {
     let st = eco_refresh_state();
     if st["enabled"] != true {

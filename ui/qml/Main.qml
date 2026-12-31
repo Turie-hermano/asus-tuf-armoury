@@ -583,9 +583,15 @@ Kirigami.ApplicationWindow {
         busy = true; busyText = want ? "Ativando 60 Hz no modo Eco…" : "Desativando 60 Hz no modo Eco…";
         var r = parse(backend.runHelper(["eco-refresh", want ? "enable" : "disable"]));
         if (r.ok === true) {
-            var a = parse(backend.applyEcoRefresh());
-            if (a.ok !== true && a.error) r.warning = String(a.error);
-            else r.warning = want ? "Regra ativada: 60 Hz apenas no modo Eco." : "Regra desativada.";
+            if (want) {
+                var a = parse(backend.applyEcoRefresh());
+                if (a.ok !== true && a.error) r.warning = String(a.error);
+                else r.warning = "Regra ativada: 60 Hz apenas no modo Eco.";
+            } else {
+                var a2 = parse(backend.setDisplayRefresh("max"));
+                r.warning = a2.ok === true ? "Regra desativada; taxa máxima restaurada."
+                                           : "Regra desativada.";
+            }
         }
         setLast("60 Hz no modo Eco", r);
         busy = false; refresh();
