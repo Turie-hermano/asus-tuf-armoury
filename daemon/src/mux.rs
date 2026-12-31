@@ -15,12 +15,74 @@ use std::fs;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const MUX_CONSENT_PATH: &str = "/var/lib/asustuf/mux-consent.json";
 pub const SUPPORTED_MUX_MODEL: &str = "FX507VV";
+pub const MUX_SWITCH_LOCK_PATH: &str = "/run/asustuf-mux/switch.lock";
+const MUX_SWITCH_LOCK_TIMEOUT: Duration = Duration::from_secs(90);
+
+// flock(2) sem crate extra: o lock é mantido pelo fd aberto enquanto a troca
+// (preflight + script + reaplicação de brilho) estiver em andamento e liberado
+// automaticamente pelo kernel se o processo morrer.
+extern "C" {
+    fn flock(fd: i32, operation: i32) -> i32;
+}
+const LOCK_EX: i32 = 2;
+const LOCK_NB: i32 = 4;
+
+/// Serializa trocas de MUX entre auto-mux, helper admin e agente estreito.
+/// Duas chamadas concorrentes para o mesmo alvo são aceitas em fila; a
+/// segunda executa depois e o próprio script detecta que o painel já está no
+/// destino (no-op). Alvos diferentes também são serializados, sem preflights
+/// concorrentes nem carregamento duplo do módulo.
+fn acquire_mux_switch_lock_at(path: &Path, timeout: Duration) -> Result<fs::File, String> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("criar diretório do lock {}: {e}", parent.display()))?;
+        }
+    }
+    let file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .open(path)
+        .map_err(|e| format!("abrir lock {}: {e}", path.display()))?;
+    let started = Instant::now();
+    loop {
+        let rc = unsafe { flock(file.as_raw_fd(), LOCK_EX | LOCK_NB) };
+        if rc == 0 {
+            let _ = file.set_len(0);
+            let mut f = &file;
+            let _ = writeln!(
+                f,
+                "pid={} started={}",
+                std::process::id(),
+                now_epoch()
+            );
+            let _ = f.sync_all();
+            return Ok(file);
+        }
+        let err = std::io::Error::last_os_error();
+        let would_block = err.kind() == std::io::ErrorKind::WouldBlock
+            || err.raw_os_error() == Some(11);
+        if !would_block {
+            return Err(format!("flock {}: {err}", path.display()));
+        }
+        if started.elapsed() >= timeout {
+            return Err(format!(
+                "outra troca de MUX já está em andamento (lock {} ocupado há {}s)",
+                path.display(),
+                timeout.as_secs()
+            ));
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+}
 
 /// Raiz do driver usada por caminhos privilegiados: não honra variáveis de
 /// ambiente que poderiam apontar para scripts controlados pelo usuário.
@@ -369,6 +431,20 @@ pub fn execute_mux_switch(root: &Path, target: &str) -> Value {
     if target != "dgpu" && target != "igpu" {
         return json!({"ok": false, "error": format!("alvo invalido: {target}")});
     }
+    let _switch_lock = match acquire_mux_switch_lock_at(
+        Path::new(MUX_SWITCH_LOCK_PATH),
+        MUX_SWITCH_LOCK_TIMEOUT,
+    ) {
+        Ok(f) => f,
+        Err(e) => {
+            return json!({
+                "ok": false,
+                "code": "MUX_BUSY",
+                "error": e,
+                "target": target,
+            });
+        }
+    };
     let script = driver_root_trusted(root).join("bin/asustuf-mux-switch");
     if !script.is_file() {
         return json!({"ok": false, "error": format!("script ausente: {}", script.display())});
@@ -884,6 +960,35 @@ mod tests {
         assert_eq!(gpu_mode_needs_mux("optimized", "igpu"), true);
         assert_eq!(gpu_mode_needs_mux("optimized", "dgpu"), true);
         assert_eq!(gpu_mode_needs_mux("invalid", "dgpu"), false);
+    }
+
+    #[test]
+    fn lock_de_troca_serializa_e_libera_ao_soltar() {
+        let d = temp_dir("switch-lock");
+        let path = d.join("switch.lock");
+        let first = acquire_mux_switch_lock_at(&path, Duration::from_millis(200)).unwrap();
+        // Segunda aquisição não pode entrar enquanto o primeiro fd segura o lock.
+        let blocked = acquire_mux_switch_lock_at(&path, Duration::from_millis(250));
+        assert!(blocked.is_err());
+        assert!(blocked.unwrap_err().contains("outra troca de MUX"));
+        // Outra thread espera e só adquire depois que o primeiro solta.
+        let path2 = path.clone();
+        let handle = thread::spawn(move || {
+            let started = Instant::now();
+            let lock = acquire_mux_switch_lock_at(&path2, Duration::from_secs(2)).unwrap();
+            drop(lock);
+            started.elapsed()
+        });
+        thread::sleep(Duration::from_millis(250));
+        drop(first);
+        let waited = handle.join().unwrap();
+        assert!(waited >= Duration::from_millis(200));
+        // Depois de liberado, adquire normalmente e o conteúdo registra o pid.
+        let again = acquire_mux_switch_lock_at(&path, Duration::from_millis(500)).unwrap();
+        drop(again);
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("pid="));
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

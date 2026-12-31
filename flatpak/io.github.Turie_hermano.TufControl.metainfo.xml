@@ -22,6 +22,14 @@
   <url type="homepage">https://github.com/Turie-hermano/asus-tuf-armoury</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.6" date="2026-12-31">
+      <description>
+        <ul>
+          <li>Trava de exclusão mútua (flock) no helper serializa trocas de MUX entre auto-mux, agente estreito e helper admin; chamadas concorrentes aguardam a vez e a segunda vira no-op se o painel já estiver no destino, evitando preflights/módulo concorrentes</li>
+          <li>Investigação do WARNING nvidia_drm: o timeout de 3 s do evento de flip em commit atômico do KWin não reapareceu no ciclo real serializado; teste real iGPU→dGPU→iGPU validado com a trava, sem Xid/UVM</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.5" date="2026-12-31">
       <description>
         <ul>
