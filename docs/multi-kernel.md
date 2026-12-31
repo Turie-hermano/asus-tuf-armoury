@@ -2,7 +2,7 @@
 
 ## Arquitetura
 
-O software (`asus-tuf-armoury` v0.4.3+) e o driver (`asus-tuf-control`) são
+O software (`asus-tuf-armoury` v0.4.4+) e o driver (`asus-tuf-control`) são
 separados por uma fronteira somente leitura: `driver/bin/asustuf-mux-compat`
 decide se o MUX ao vivo pode ser usado no kernel atual, sem root, rede ou
 efeitos colaterais. Ele nunca chama `insmod`/`modprobe`/`rmmod`.

@@ -4,11 +4,11 @@
   <metadata_license>MIT</metadata_license>
   <project_license>MIT</project_license>
   <name>TUF Control</name>
-  <summary>Central de controle para ASUS TUF Gaming F15 FX507VV</summary>
-  <summary xml:lang="pt_BR">Central de controle para ASUS TUF Gaming F15 FX507VV</summary>
+  <summary>Central de controle para notebooks ASUS TUF/ROG (validado no FX507VV)</summary>
+  <summary xml:lang="pt_BR">Central de controle para notebooks ASUS TUF/ROG (validado no FX507VV)</summary>
   <description>
-    <p>Controle de GPU/MUX (Ultimate, Standard, Eco e Otimizado), GameVisual, perfis de energia, áudio (Easy Effects), bateria, economia da RTX 4060 e atualizações do sistema.</p>
-    <p>Inclui página própria do notebook com abas de Configuração do sistema (núcleos P/E, touchpad, suspensão assistida, sincronização de energia e 60 Hz no Eco), Memória, Desempenho da GPU, Iluminação RGB do teclado, Áudio e Monitor de recursos, além do Modo manual por perfil com curvas de ventoinha.</p>
+    <p>Controle de GPU/MUX (Ultimate, Standard, Eco e Otimizado), Efeitos de Painel, perfis de energia, áudio (Easy Effects), bateria, economia da GPU dedicada e atualizações do sistema. A interface multi-modelo é experimental e oculta recursos sem backend/suporte detectado; o MUX ao vivo continua validado apenas no FX507VV.</p>
+    <p>Inclui página própria do notebook com abas de Configuração do sistema (núcleos P/E, touchpad, suspensão assistida, sincronização de energia, 60 Hz no Eco e atalho da Tecla AC), Memória, Desempenho da GPU, Iluminação RGB do teclado, Áudio e Monitor de recursos, além do Modo manual por perfil com curvas de ventoinha preenchidas pelos valores atuais do asusd.</p>
     <p>Interface própria para Linux com estética inspirada no Armoury Crate. O pacote Flatpak inclui a interface e o backend do software; na primeira execução o aplicativo instala o backend root-owned no sistema hospedeiro via pkexec e inicia o serviço local. O driver de MUX e os pacotes do sistema continuam sendo dependências do host.</p>
   </description>
   <launchable type="desktop-id">io.github.Turie_hermano.TufControl.desktop</launchable>
@@ -22,6 +22,16 @@
   <url type="homepage">https://github.com/Turie-hermano/asus-tuf-armoury</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.4" date="2026-12-31">
+      <description>
+        <ul>
+          <li>Compatibilidade multi-kernel: gate de modelo, kernel/vermagic e ABI NVIDIA, fallback seguro quando o módulo não está disponível e instalação de fontes DKMS com build/install por kernel sem carregamento automático</li>
+          <li>Segurança da issue #1: allowlist no polkit, consentimento administrativo único para MUX experimental com agente estreito sem senha nas trocas seguintes, backup/restauração do Modern Standby, instalação explícita do asusctl, testes e CI</li>
+          <li>Interface multi-modelo experimental com detecção por DMI/asusd/atributos reais, ocultação de controles sem suporte e preenchimento de curvas/tunings pelos valores atuais do asusd</li>
+          <li>UX: Efeitos de Painel, Modos de desempenho/Performance, alinhamento de Início/GPU/Bateria, frequência da GPU e VRAM, ícones da Bateria em 170%, listas de processos corrigidas e diálogos de Ajuda; Tecla AC abre o TUF Control com backup do atalho do ROG Control Center</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.3" date="2026-12-30">
       <description>
         <ul>
