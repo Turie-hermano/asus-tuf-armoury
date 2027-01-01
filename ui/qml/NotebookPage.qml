@@ -637,13 +637,32 @@ Item {
                     width: tab2.availableWidth - 56; x: 28; y: 20; spacing: 14
 
                     Card {
-                        visible: app.capLiveMux !== true && app.capDisplayMux === true
+                        visible: app.capLiveMux !== true
+                            && (app.capDisplayMux === true || (app.capIsAsus === true && app.capModelSupported === true))
                         Layout.fillWidth: true
-                        title: "Painel com MUX físico detectado"
-                        subtitle: "Troca ao vivo não validada para este modelo"
+                        title: app.capDisplayMux !== true
+                            ? "MUX indisponível"
+                            : (app.capModelSupported !== true
+                                ? "Painel com MUX físico detectado"
+                                : "MUX indisponível no momento")
+                        subtitle: app.capDisplayMux !== true
+                            ? "Detecção do painel interno incompleta"
+                            : (app.capModelSupported !== true
+                                ? "Troca ao vivo não validada para este modelo"
+                                : "Gate de compatibilidade: " + String(app.caps.compat_state || "indisponível"))
                         Text {
                             Layout.fillWidth: true
-                            text: "O hardware indica um MUX de display, mas o modelo " + app.deviceName() + " não está na lista de modelos validados para troca ao vivo. Por segurança, os controles de MUX, Ultimate, Otimizado e auto-MUX ficam ocultos."
+                            text: {
+                                if (app.capDisplayMux !== true) {
+                                    return "O hardware não expôs o painel interno como eDP nas duas GPUs e o atributo gpu_mux_mode do asus-wmi não está presente. Por segurança, os controles de MUX, Ultimate, Otimizado e auto-MUX ficam ocultos.";
+                                }
+                                if (app.capModelSupported !== true) {
+                                    return "O hardware indica um MUX de display, mas o modelo " + app.deviceName() + " não está na lista de modelos validados para troca ao vivo. Por segurança, os controles de MUX, Ultimate, Otimizado e auto-MUX ficam ocultos.";
+                                }
+                                var rs = app.caps.compat_reasons || [];
+                                var extra = rs.length > 0 ? " Motivo: " + rs.join("; ") + "." : "";
+                                return "A troca ao vivo do MUX está bloqueada pelo gate de compatibilidade (" + String(app.caps.compat_state || "indisponível") + ")." + extra + " Os controles de MUX, Ultimate, Otimizado e auto-MUX ficam ocultos até a compatibilidade ser restaurada.";
+                            }
                             color: theme.textSoft; font.pixelSize: 12; wrapMode: Text.Wrap
                         }
                     }

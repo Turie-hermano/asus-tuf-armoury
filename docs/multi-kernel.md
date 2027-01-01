@@ -16,7 +16,10 @@ efeitos colaterais. Ele nunca chama `insmod`/`modprobe`/`rmmod`.
   - `model_supported`: `true` somente para DMI ASUS + modelo validado
     (atualmente `FX507VV`); é trava de validação de software.
   - `display_mux_detected`: detecção física independente do modelo — `true`
-    se houver conector eDP na iGPU e na dGPU (por vendor PCI + sysfs DRM).
+    se houver conector eDP na iGPU e na dGPU (por vendor PCI + sysfs DRM),
+    ou se houver eDP em uma GPU + atributo `gpu_mux_mode` do asus-wmi
+    (boot direto no MUX dGPU: o i915 pode desabilitar o conector eDP, mas o
+    firmware continua expondo o MUX).
   - `available`: **somente** `true` com `model_supported=true` +
     `display_mux_detected=true` + kernel/vermagic + ABI NVIDIA + demais
     condições OK. Um FA607NUQ/ROG com mux físico fica
@@ -56,7 +59,7 @@ a superfície estreita (`igpu|dgpu`) e usa esse mesmo caminho.
 | `missing_module` | Sem módulo instalado compatível e sem `.ko` local | `false` | 1 | Nada de `insmod`; compilar via DKMS/headers ou usar fallback WMI opt-in |
 | `kernel_mismatch` | `.ko` de outro kernel (vermagic divergente/ilegível) | `false` | 1 | Nada de `insmod`; rebuild DKMS para o kernel atual |
 | `nvidia_abi_mismatch` | Driver NVIDIA difere de `620.85.02` ou versão ilegível | `false` | 1 | Nada de `insmod`; revisar structs RM/ABI em nova versão do módulo |
-| `no_display_mux` | Sem conector eDP nas duas GPUs (sem mux físico detectado) | `false` | 1 | Nada de `insmod`/troca; modelo pode ser suportado, mas falta hardware |
+| `no_display_mux` | Sem eDP nas duas GPUs/em uma GPU com `gpu_mux_mode` (sem mux físico detectado) | `false` | 1 | Nada de `insmod`/troca; modelo pode ser suportado, mas falta hardware |
 | `proc_missing` | Módulo carregado mas `/proc/asustufmux` ausente | `false` | 1 | Recusar; não prosseguir para troca |
 
 Incompatibilidade nunca é resolvida com `force=1` para mutação. O módulo só

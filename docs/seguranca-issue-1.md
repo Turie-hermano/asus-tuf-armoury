@@ -146,7 +146,7 @@ Os campos abaixo vêm de `capabilities` (backend) e são consumidos pela UI:
 | Capacidade | FX507VV (modelo validado) | FA607NUQ (A16) | Não-ASUS |
 |---|---|---|---|
 | `live_mux` | Somente com DMI FX507VV exato, compat `available=true` e estado `ready`/`loaded`, MUX de display detectado. O consentimento válido (`mux_consent`) é exigido separadamente pelo agente/helper e pela UI antes de trocar | Sempre `false` (mesmo com `display_mux_detected=true`) | Sempre `false` |
-| `display_mux_detected` | Derivado dos conectores eDP iGPU+dGPU e do compat | Pode ser `true` como fato de hardware; não habilita troca | `false` |
+| `display_mux_detected` | Derivado dos conectores eDP iGPU+dGPU (ou eDP em uma GPU + `gpu_mux_mode`) e do compat | Pode ser `true` como fato de hardware; não habilita troca | `false` |
 | `cardwire` | Binário/serviço/estado real | `false` quando ausente (esconde Eco) | `false` |
 | `asusd` / `fan_curves` | Serviço/unidade e `asusctl fan-curve --get-enabled` reais | Só se realmente presentes | `false` |
 | `manual_mode` | Exige `asusd`, fan curves e atributos `ppt_pl1_spl`, `ppt_pl2_sppt`, `nv_dynamic_boost`, `nv_temp_target` presentes em sysfs real ou `armoury list` somente leitura | Só se todos existirem | `false` |

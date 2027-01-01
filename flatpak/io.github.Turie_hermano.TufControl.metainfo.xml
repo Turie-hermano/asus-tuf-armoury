@@ -22,6 +22,15 @@
   <url type="homepage">https://github.com/Turie-hermano/asus-tuf-armoury</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.8" date="2027-01-01">
+      <description>
+        <ul>
+          <li>MUX: corrige a detecção do display MUX quando o boot é direto na dGPU (o i915 desabilita o conector eDP com “failed to retrieve link info, disabling eDP”); passa a aceitar eDP em uma GPU + atributo gpu_mux_mode do asus-wmi, que só é exposto em notebooks com MUX</li>
+          <li>Instalador do backend host: sem DKMS, compila o asustufmux para o kernel em execução usando os headers instalados (ou usa o .ko do checkout se o vermagic casar), evitando módulo antigo após atualização de kernel</li>
+          <li>UI: quando o gate de compatibilidade bloqueia o MUX (ex.: kernel_mismatch), mostra um aviso com o motivo e os controles ficam ocultos de forma explícita</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.7" date="2027-01-01">
       <description>
         <ul>

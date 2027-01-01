@@ -100,6 +100,39 @@ if is_fx507vv_host; then
 fi
 
 DEST=/usr/local/lib/asustuf-armoury
+# Compila o asustufmux para o kernel em execução quando não há DKMS (ou o DKMS
+# falhou). O .ko é instalado junto ao backend (fallback local do compat) e não
+# é colocado em modules-load/udev: continua sem auto-probe e sem troca sem opt-in.
+try_build_module_current_kernel() {
+    _kver=$(uname -r)
+    _kdir="/lib/modules/$_kver/build"
+    if [ ! -d "$_kdir" ]; then
+        echo "AVISO: headers do kernel $_kver ausentes em $_kdir; módulo não compilado para o kernel atual." >&2
+        return 1
+    fi
+    if ! command -v make >/dev/null 2>&1; then
+        echo "AVISO: make ausente; módulo não compilado para o kernel $_kver." >&2
+        return 1
+    fi
+    _tmp=$(mktemp -d) || return 1
+    if ! install -m644 "$DIR/driver/kernel/asustufmux.c" "$DIR/driver/kernel/Makefile" \
+        "$DIR/driver/kernel/gen-symvers.sh" "$_tmp/"; then
+        rm -rf "$_tmp"
+        return 1
+    fi
+    if (cd "$_tmp" && make KVER="$_kver" KDIR="$_kdir") >"$_tmp/build.log" 2>&1 && \
+        [ -f "$_tmp/asustufmux.ko" ]; then
+        install -m644 "$_tmp/asustufmux.ko" "$DEST/driver/kernel/asustufmux.ko"
+        echo "OK: asustufmux.ko compilado para $_kver e instalado em $DEST/driver/kernel/"
+        rm -rf "$_tmp"
+        return 0
+    fi
+    echo "AVISO: falha ao compilar asustufmux para $_kver; fim do log:" >&2
+    tail -n 20 "$_tmp/build.log" >&2 || true
+    rm -rf "$_tmp"
+    return 1
+}
+
 install -d "$DEST" "$DEST/bin" "$DEST/build" "$DEST/daemon/target/release" \
     "$DEST/ui" "$DEST/gamevisual" "$DEST/tools" "$DEST/docs" "$DEST/audio"
 
@@ -150,21 +183,43 @@ if [ "$MUX_HOST" = "1" ]; then
             "$DIR/driver/kernel/dkms.conf" \
             "$DIR/driver/kernel/gen-symvers.sh" "$SRC_DKMS/"
         chown -R root:root "$SRC_DKMS"
+        MODULE_BUILD_OK=0
         if command -v dkms >/dev/null 2>&1; then
             if dkms status -m asustufmux -v 0.1.0 2>/dev/null | grep -q 'asustufmux/0.1.0'; then
                 echo "== DKMS asustufmux/0.1.0 já registrado; recompilando/instalando =="
-                if ! dkms install -m asustufmux -v 0.1.0 --force; then
-                    echo "AVISO: DKMS falhou ao compilar/instalar asustufmux/0.1.0; até resolver headers/NVIDIA o fallback missing_module será usado." >&2
+                if dkms install -m asustufmux -v 0.1.0 --force; then
+                    MODULE_BUILD_OK=1
+                else
+                    echo "AVISO: DKMS falhou ao compilar/instalar asustufmux/0.1.0; tentando compilação direta para o kernel atual." >&2
                 fi
             else
                 if dkms add -m asustufmux -v 0.1.0 && dkms build -m asustufmux -v 0.1.0 && dkms install -m asustufmux -v 0.1.0; then
                     echo "OK: DKMS asustufmux/0.1.0 registrado/compilado/instalado (sem carregar o módulo)"
+                    MODULE_BUILD_OK=1
                 else
-                    echo "AVISO: DKMS não registrou/compilou asustufmux/0.1.0; até instalar DKMS/headers o fallback missing_module será usado." >&2
+                    echo "AVISO: DKMS não registrou/compilou asustufmux/0.1.0; tentando compilação direta para o kernel atual." >&2
                 fi
             fi
         else
-            echo "AVISO: dkms não encontrado; fontes copiadas para $SRC_DKMS, mas o módulo não foi compilado para os kernels. O fallback missing_module será usado até instalar dkms/headers." >&2
+            echo "AVISO: dkms não encontrado; fontes copiadas para $SRC_DKMS; usando fallback de compilação para o kernel atual." >&2
+        fi
+        if [ "$MODULE_BUILD_OK" != 1 ]; then
+            # Fallback: usa o .ko pré-compilado do checkout se o vermagic casar;
+            # senão compila contra os headers do kernel em execução (ex.: após
+            # atualização de kernel sem DKMS, o .ko antigo não pode ser usado).
+            _pre_ko="$DIR/driver/kernel/asustufmux.ko"
+            _pre_kv=""
+            if [ -f "$_pre_ko" ] && command -v modinfo >/dev/null 2>&1; then
+                _pre_kv=$(modinfo -F vermagic "$_pre_ko" 2>/dev/null | awk '{print $1}')
+            fi
+            if [ "$_pre_kv" = "$(uname -r)" ]; then
+                install -m644 "$_pre_ko" "$DEST/driver/kernel/asustufmux.ko"
+                echo "OK: módulo pré-compilado do checkout compatível com $(uname -r) instalado em $DEST/driver/kernel/"
+            elif try_build_module_current_kernel; then
+                :
+            else
+                echo "AVISO: backend instalado, mas sem asustufmux.ko compatível com $(uname -r); o fallback missing_module será usado até compilar/instalar o módulo." >&2
+            fi
         fi
     fi
 else
