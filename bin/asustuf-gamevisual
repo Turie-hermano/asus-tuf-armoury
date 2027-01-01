@@ -334,19 +334,46 @@ def cmd_list(as_json: bool) -> int:
     return 0
 
 
+def mode_from_kwin(color: dict) -> str:
+    """Deduz o modo GameVisual ativo olhando o ICC realmente atribuido no KWin.
+
+    O state.json pode ficar defasado (ex.: falha de validacao depois de o
+    kscreen-doctor ja ter aplicado o ICC); nesse caso a UI deve refletir o que
+    esta de fato em uso e permitir restaurar o padrao.
+    """
+    if color.get("color_profile_source") != "ICC":
+        return "default"
+    icc_raw = (color.get("icc_profile") or "").strip()
+    if not icc_raw or icc_raw.lower() in ("none", "(nenhum)"):
+        return "default"
+    try:
+        icc = Path(icc_raw).resolve()
+        cdir = cache_dir().resolve()
+        if icc.parent == cdir and icc.suffix == ".icc":
+            mode_id = icc.stem
+            ids = {m.get("id") for m in json.loads(INDEX.read_text()).get("modes", [])}
+            if mode_id in ids and mode_id != "default":
+                return mode_id
+    except Exception:
+        pass
+    return "default"
+
+
 def cmd_status(as_json: bool) -> int:
     connector = detect_connector()
     color = kwin_color_state(connector)
     drm = drm_lut()
     state = load_state()
     entry = state.get("connectors", {}).get(connector, {})
+    effective_mode = mode_from_kwin(color)
     result = {
         "ok": True,
         "timestamp": now(),
         "connector": connector,
         "kwin": color,
         "drm": lut_stats(drm),
-        "gamevisual_mode": entry.get("current_mode", "original"),
+        "gamevisual_mode": effective_mode,
+        "recorded_mode": entry.get("current_mode", "default"),
         "original": entry.get("original"),
         "state_file": str(state_path()),
     }
@@ -409,16 +436,26 @@ def cmd_apply(mode_id: str, tradeoff: str, as_json: bool, connector_opt: str | N
     # registrado em checks["kms_gamma_lut_programmed"] e em mode_effective.
     kms_ok = checks["kms_gamma_lut_programmed"]
     require_kms = tr == "preferEfficiency"
+    kwin_ok = all(v for k, v in checks.items() if k != "kms_gamma_lut_programmed")
     ok = all(v for k, v in checks.items() if (k != "kms_gamma_lut_programmed" or require_kms))
-    if ok:
+    warning = None
+    if kwin_ok and not ok:
+        warning = ("Perfil aplicado no KWin, mas o GAMMA_LUT do KMS não foi confirmado "
+                   "(preferEfficiency); o perfil segue ativo e pode ser restaurado.")
+    # Persiste o modo sempre que o KWin confirma a atribuicao do ICC, mesmo que
+    # a checagem de offload KMS tenha falhado; caso contrario a UI ficaria em
+    # "Padrão" com o perfil visivelmente aplicado e sem botao para restaurar.
+    if kwin_ok:
         entry["current_mode"] = mode_id
         entry["tradeoff"] = tr
         entry["kms_offload"] = bool(kms_ok)
         entry["icc"] = str(icc)
         entry["applied_at"] = now()
+        entry.pop("reverted_at", None)
         save_state(state)
     result = {
         "ok": ok,
+        "warning": warning,
         "timestamp": now(),
         "connector": connector,
         "mode": mode_id,
@@ -487,7 +524,8 @@ def cmd_revert(as_json: bool, connector_opt: str | None) -> int:
         "kms_lut_cleared": drm.get("blob_id", 0) in (0, None) or drm.get("identity") is True,
     }
     ok = all(checks.values())
-    if ok:
+    kwin_ok = all(v for k, v in checks.items() if k != "kms_lut_cleared")
+    if kwin_ok:
         entry["current_mode"] = "default"
         entry["reverted_at"] = now()
         save_state(state)

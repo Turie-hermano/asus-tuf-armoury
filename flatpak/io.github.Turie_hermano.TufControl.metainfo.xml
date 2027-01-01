@@ -22,6 +22,14 @@
   <url type="homepage">https://github.com/Turie-hermano/asus-tuf-armoury</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.7" date="2027-01-01">
+      <description>
+        <ul>
+          <li>GameVisual: corrige a detecção de cards DRM quando /dev/dri/card0 não existe (ex.: painel na dGPU como card2), que fazia a validação do GAMMA_LUT falhar e impedia salvar o perfil ativo na UI</li>
+          <li>GameVisual: o status agora deduz o modo ativo pelo ICC realmente atribuído no KWin e o estado é persistido quando o KWin confirma a aplicação/restauração, mantendo o botão “Restaurar padrão” disponível mesmo após falha parcial de validação KMS</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.6" date="2026-12-31">
       <description>
         <ul>

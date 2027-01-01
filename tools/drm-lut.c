@@ -104,14 +104,15 @@ int main(int argc, char **argv) {
         else { fprintf(stderr, "uso: %s [--json] [--card /dev/dri/cardN]\n", argv[0]); return 2; }
     }
 
-    const char *candidates[8];
+    const char *candidates[64];
     int ncand = 0;
-    char paths[8][32];
+    char paths[64][32];
     if (card) {
         candidates[ncand++] = card;
     } else {
-        for (int i = 0; i < 8; i++) {
-            if (access("/dev/dri/card0", F_OK) != 0 && i == 0) break;
+        /* Os minors do DRM nem sempre comecam em card0 (p.ex. apos troca de
+         * MUX ou sem simpledrm): enumera todos os /dev/dri/cardN existentes. */
+        for (int i = 0; i < 64; i++) {
             snprintf(paths[i], sizeof(paths[i]), "/dev/dri/card%d", i);
             if (access(paths[i], F_OK) == 0) candidates[ncand++] = paths[i];
         }
