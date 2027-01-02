@@ -1,6 +1,6 @@
 # asus-tuf-armoury
 
-**Português (Brasil)** | [English overview](#english-overview)
+**Português (Brasil)** | [English](README.en.md)
 
 Projeto pessoal desenvolvido com assistência de IA, validado em hardware próprio.
 
@@ -15,6 +15,9 @@ obrigatório **[asus-tuf-control](https://github.com/Turie-hermano/asus-tuf-cont
 incluído aqui como submódulo em `driver/`.
 
 ## English overview
+
+> Full English documentation: [README.en.md](README.en.md). Technical docs
+> under `docs/` have a [bilingual index](docs/README.md).
 
 Personal project developed with AI assistance, validated on my own hardware.
 
@@ -156,7 +159,7 @@ atualizar as cópias instaladas. A regra fica em
 - `systemd/`: `asustufd.service` (usuário) e `asustuf-policy.service` (sistema,
   opt-in, instalada mas não habilitada).
 - `tools/`: `mk-icc.c`, `drm-lut.c`, extrator de LUTs.
-- `docs/`: [software.md](docs/software.md),
+- `docs/`: [índice bilíngue](docs/README.md), [software.md](docs/software.md),
   [integracao-asusctl-mapa.md](docs/integracao-asusctl-mapa.md),
   [integracao-asusctl-extensoes.md](docs/integracao-asusctl-extensoes.md),
   [design-armoury-gpt-6-luna.md](docs/design-armoury-gpt-6-luna.md),

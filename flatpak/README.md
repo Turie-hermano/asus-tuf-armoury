@@ -1,5 +1,7 @@
 # Flatpak — TUF Control
 
+**Português (Brasil)** | [English](README.en.md)
+
 O pacote Flatpak inclui a **interface** do TUF Control (Qt6/QML + Kirigami), o
 **backend do software** (daemon `asustufd`, helper `asustuf-helper`, scripts,
 regras polkit, units systemd, GameVisual, ferramentas, scripts do driver) e os
