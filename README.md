@@ -1,5 +1,7 @@
 # asus-tuf-armoury
 
+**Português (Brasil)** | [English overview](#english-overview)
+
 Projeto pessoal desenvolvido com assistência de IA, validado em hardware próprio.
 
 **Armoury recriado / TUF Control** — central de controle Linux para o
@@ -11,6 +13,20 @@ Este repositório é o **software**. O driver de MUX ao vivo (módulo de kernel
 `asustufmux` + preflight/status/switch + fallback WMI) vive no repositório
 obrigatório **[asus-tuf-control](https://github.com/Turie-hermano/asus-tuf-control)**,
 incluído aqui como submódulo em `driver/`.
+
+## English overview
+
+Personal project developed with AI assistance, validated on my own hardware.
+
+**Recreated Armoury / TUF Control** — Linux control center for the
+**ASUS TUF Gaming F15 FX507VV** (Qt6/QML + Kirigami, Rust D-Bus daemon,
+privileged helper, real GameVisual color profiles, audio, battery/power
+policy, per-MUX-mode brightness, wake checks and updates).
+
+This repository contains the **software**. The live MUX driver (`asustufmux`
+kernel module + preflight/status/switch + WMI fallback) lives in the required
+**[asus-tuf-control](https://github.com/Turie-hermano/asus-tuf-control)**
+repository, included here as the `driver/` submodule.
 
 
 ## Capturas da interface
